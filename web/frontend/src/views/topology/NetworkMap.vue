@@ -25,6 +25,7 @@ import {
   aggregateBySite,
   applyLaidOutEndpoints,
   clusterModeForZoom,
+  siteRingRadiusDeg,
 } from '@/utils/mapClusters'
 import SiteAssignPanel from './SiteAssignPanel.vue'
 
@@ -276,17 +277,10 @@ function statusColor(status) {
 // Devices with no coordinates of their own inherit their site's (see
 // models.Device.Latitude/Longitude), so every device at one site starts
 // out on the exact same point. Fan same-point devices out around that
-// point instead of leaving them stacked. The ring keeps about the same
-// gap between neighbors, so three devices stay tight and twenty spread
-// onto a wider circle. 0.0009° is about 100 m.
-const SITE_RING_GAP_DEG = 0.0009
-
-function siteRingRadiusDeg(n) {
-  if (n < 2) return 0
-  return SITE_RING_GAP_DEG / (2 * Math.sin(Math.PI / n))
-}
-
-function layoutDevices(devices) {
+// point instead of leaving them stacked. The gap is in screen pixels and
+// tightens as `zoom` rises (see siteRingRadiusDeg), so the ring shrinks
+// toward the site instead of covering more of the map.
+function layoutDevices(devices, zoom) {
   const groups = new Map()
   for (const d of devices) {
     const key = `${d.latitude.toFixed(4)},${d.longitude.toFixed(4)}`
@@ -297,7 +291,7 @@ function layoutDevices(devices) {
   const out = []
   for (const group of groups.values()) {
     const n = group.length
-    const radiusDeg = siteRingRadiusDeg(n)
+    const radiusDeg = siteRingRadiusDeg(n, group[0].latitude, zoom)
     group.forEach((d, i) => {
       if (n === 1) {
         out.push({ ...d, mapLat: d.latitude, mapLng: d.longitude })
@@ -632,7 +626,8 @@ function rebuild() {
     : rawServiceLinks.value.filter((l) => l.kind !== 'capacity')
   // Fit still uses every device, including ones folded into a site marker,
   // so the opening view covers the network rather than only the site pins.
-  const laidOutDevices = layoutDevices(devices)
+  const zoom = map?.getZoom?.()
+  const laidOutDevices = layoutDevices(devices, zoom)
   let layers
   if (clusterSites.value) {
     const overview = aggregateBySite({
@@ -641,7 +636,7 @@ function rebuild() {
       edges: rawEdges.value,
       serviceLinks,
     })
-    const individuals = layoutDevices(overview.individuals)
+    const individuals = layoutDevices(overview.individuals, zoom)
     layers = buildLayers(
       individuals,
       applyLaidOutEndpoints(overview.arcs, individuals),
@@ -697,9 +692,12 @@ function openCluster(cluster) {
 function onMapZoom() {
   if (!map) return
   const next = clusterModeForZoom(clusterSites.value, map.getZoom())
-  if (next === clusterSites.value) return
-  clusterSites.value = next
-  rebuild()
+  const modeChanged = next !== clusterSites.value
+  if (modeChanged) clusterSites.value = next
+  // The per-device ring is sized in screen pixels from the current zoom,
+  // so it has to be laid out again while the gesture is still moving.
+  // An overview that stays clustered has no ring to resize.
+  if (modeChanged || !clusterSites.value) rebuild()
 }
 
 function toggleRole(role) {

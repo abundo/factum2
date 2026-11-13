@@ -10,6 +10,43 @@ const CLUSTER_HYSTERESIS = 0.35
 // pan actually leaves the site marker and draws the devices.
 export const SITE_OPEN_ZOOM = 15
 
+// Web-mercator ground resolution at the equator, zoom 0. One pixel there
+// is this many meters; it halves with every zoom level and shrinks by
+// cos(latitude).
+const METERS_PER_PIXEL_Z0 = 156543.03392
+const METERS_PER_DEG_LAT = 111320
+
+// Gap between neighboring dots at SITE_DETAIL_ZOOM. That is about 100 m
+// at latitude 66°, which is the spacing the ring used when it was a fixed
+// ground distance. Each zoom level past the threshold keeps three quarters
+// of that screen gap, so the ring pulls in toward the site instead of
+// spreading across the block. The floor is the device-dot diameter: closer
+// than that and the dots cover each other.
+const SITE_RING_GAP_PX_AT_DETAIL = 26
+const SITE_RING_GAP_SHRINK = 0.75
+const SITE_RING_GAP_PX_MIN = 12
+
+export function siteRingGapPx(zoom) {
+  const z = Number.isFinite(zoom) ? zoom : SITE_DETAIL_ZOOM
+  const steps = Math.max(0, z - SITE_DETAIL_ZOOM)
+  const gap = SITE_RING_GAP_PX_AT_DETAIL * SITE_RING_GAP_SHRINK ** steps
+  return Math.max(SITE_RING_GAP_PX_MIN, gap)
+}
+
+// Latitude degrees from the site center to a device on the ring. Layout
+// then divides the longitude step by cos(latitude) so the circle stays
+// round on the mercator map.
+export function siteRingRadiusDeg(n, latitude, zoom) {
+  if (!(n >= 2)) return 0
+  const gapPx = siteRingGapPx(zoom)
+  const radiusPx = gapPx / (2 * Math.sin(Math.PI / n))
+  const lat = Number.isFinite(latitude) ? latitude : 0
+  const z = Number.isFinite(zoom) ? zoom : SITE_DETAIL_ZOOM
+  const cos = Math.cos((lat * Math.PI) / 180)
+  const metersPerPixel = (METERS_PER_PIXEL_Z0 * Math.abs(cos)) / 2 ** z
+  return (radiusPx * metersPerPixel) / METERS_PER_DEG_LAT
+}
+
 export function clusterModeForZoom(clustered, zoom) {
   if (clustered) return zoom < SITE_DETAIL_ZOOM + CLUSTER_HYSTERESIS
   return zoom < SITE_DETAIL_ZOOM - CLUSTER_HYSTERESIS

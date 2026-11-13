@@ -7,6 +7,8 @@ import {
   applyLaidOutEndpoints,
   clusterModeForZoom,
   isPlaceholderSite,
+  siteRingGapPx,
+  siteRingRadiusDeg,
 } from './mapClusters.js'
 
 const site = (name, latitude, longitude) => ({ name, latitude, longitude })
@@ -25,6 +27,25 @@ test('placeholder sites are Default and blank', () => {
   assert.equal(isPlaceholderSite('Default'), true)
   assert.equal(isPlaceholderSite('default'), true)
   assert.equal(isPlaceholderSite('Ankarskatan'), false)
+})
+
+test('the site ring gets smaller on screen as the map zooms in', () => {
+  const lat = 65.8
+  const n = 16
+  // Screen size tracks radiusDeg * 2^zoom (meters-per-pixel halves each level).
+  const screen = (z) => siteRingRadiusDeg(n, lat, z) * 2 ** z
+  assert.ok(screen(15) < screen(14))
+  assert.ok(screen(16) < screen(15))
+  assert.ok(screen(17) < screen(16))
+  // Ground radius must fall by more than half, or the ring would stay the
+  // same sticker while the map grew under it.
+  assert.ok(siteRingRadiusDeg(n, lat, 15) < siteRingRadiusDeg(n, lat, 14) / 2)
+  // One device has nothing to fan out.
+  assert.equal(siteRingRadiusDeg(1, lat, 16), 0)
+  // The gap stops shrinking once dots would cover each other, and the
+  // on-screen ring then holds its size.
+  assert.equal(siteRingGapPx(30), siteRingGapPx(24))
+  assert.ok(Math.abs(screen(30) - screen(24)) / screen(24) < 1e-6)
 })
 
 test('cluster mode stays put across the zoom boundary', () => {
