@@ -12,7 +12,8 @@ package main
 import (
 	"os"
 
-	"github.com/GiGurra/boa/pkg/boa"
+	"github.com/alecthomas/kong"
+
 	cmdbase "github.com/abundo/factum2/cmd"
 	"github.com/abundo/factum2/internal/buildinfo"
 	devicesync "github.com/abundo/factum2/internal/device-sync"
@@ -21,69 +22,62 @@ import (
 	"github.com/abundo/factum2/internal/jobevent"
 	"github.com/abundo/factum2/internal/netbox"
 	"github.com/abundo/factum2/internal/util"
-	"github.com/spf13/cobra"
 )
 
 type Params struct {
-	cmdbase.ParamsAgent
+	cmdbase.ParamsAgent `embed:""`
 }
 
-type SyncParams struct {
-	Params
-	Job        bool   `descr:"Emit structured job events (JSON lines) on stdout instead of human-readable output" optional:"true"`
-	Name       string `descr:"Sync only the device with this name" optional:"true"`
-	Platform   string `descr:"Sync only devices with this Netbox platform" optional:"true"`
-	Unattended bool   `descr:"Don't prompt before deleting an interface or address" optional:"true"`
+type syncCmd struct {
+	Params     `embed:""`
+	Job        bool   `short:"j" help:"${job}"`
+	Name       string `short:"n" help:"Sync only the device with this name"`
+	Platform   string `short:"p" help:"Sync only devices with this Netbox platform"`
+	Unattended bool   `short:"u" help:"Don't prompt before deleting an interface or address"`
+}
+
+type CLI struct {
+	Version    kong.VersionFlag           `short:"v" help:"Print version and quit"`
+	ShowConfig cmdbase.ShowConfigAgentCmd `cmd:"" help:"Show configuration"`
+	Sync       syncCmd                    `cmd:"" help:"Sync devices with Netbox"`
+}
+
+func (c *syncCmd) Run() error {
+	cmdbase.SetupLog(c.CommonParams)
+	if err := drivers.InitSSHPoolFromDriver(c.Config.Driver); err != nil {
+		return err
+	}
+
+	// REST to factum2-web, not the co-located worker socket.
+	factumCfg := util.WithoutHubSocket(c.Config.Factum)
+
+	// nb is write-only now: reads come from factum (already
+	// synced from Netbox), see internal/device-sync's package
+	// doc comment.
+	nb, err := netbox.RemoteClient(&factumCfg)
+	if err != nil {
+		return err
+	}
+	factumClient := factum.NewFactumClient(&factumCfg)
+	cfg, err := devicesync.FetchRemoteConfig(&factumCfg)
+	if err != nil {
+		return err
+	}
+
+	var reporter jobevent.Reporter = jobevent.NewConsoleReporter(os.Stdout)
+	if c.Job {
+		reporter = jobevent.NewStdoutReporter(os.Stdout)
+	}
+
+	return devicesync.Sync(nb, factumClient, cfg, reporter, devicesync.SyncOptions{
+		Name:     c.Name,
+		Platform: c.Platform,
+		// A --job run's stdout is JSON lines, not a place
+		// to put an interactive y/n prompt.
+		Unattended: c.Unattended || c.Job,
+	})
 }
 
 func main() {
-	cmdbase.SetupCLI()
-
-	cmdbase.Run(boa.CmdT[Params]{
-		Use:     "factum2-device-sync",
-		Version: buildinfo.Version,
-		Short:   "Sync device interfaces/addresses/connections with Netbox",
-
-		SubCmds: boa.SubCmds(
-			cmdbase.ShowConfigAgent(),
-			boa.CmdT[SyncParams]{
-				Use:   "sync",
-				Short: "Sync devices with Netbox",
-				RunFuncE: func(p *SyncParams, cmd *cobra.Command, args []string) error {
-					cmdbase.SetupLog(p.CommonParams)
-					if err := drivers.InitSSHPoolFromDriver(p.Config.Driver); err != nil {
-						return err
-					}
-
-					// REST to factum2-web, not the co-located worker socket.
-					factumCfg := util.WithoutHubSocket(p.Config.Factum)
-
-					// nb is write-only now: reads come from factum (already
-					// synced from Netbox), see internal/device-sync's package
-					// doc comment.
-					nb, err := netbox.RemoteClient(&factumCfg)
-					if err != nil {
-						return err
-					}
-					factumClient := factum.NewFactumClient(&factumCfg)
-					cfg, err := devicesync.FetchRemoteConfig(&factumCfg)
-					if err != nil {
-						return err
-					}
-
-					var reporter jobevent.Reporter = jobevent.NewConsoleReporter(os.Stdout)
-					if p.Job {
-						reporter = jobevent.NewStdoutReporter(os.Stdout)
-					}
-
-					return devicesync.Sync(nb, factumClient, cfg, reporter, devicesync.SyncOptions{
-						Name:     p.Name,
-						Platform: p.Platform,
-						// A --job run's stdout is JSON lines, not a place
-						// to put an interactive y/n prompt.
-						Unattended: p.Unattended || p.Job,
-					})
-				},
-			}),
-	})
+	cmdbase.Run(&CLI{}, os.Args[1:], "factum2-device-sync", "Sync device interfaces/addresses/connections with Netbox", buildinfo.Version)
 }

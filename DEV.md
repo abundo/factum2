@@ -142,33 +142,32 @@ Directory writes dial the primary host only.
 
 ## Binaries (`cmd/...`, built to `build/`)
 
-| Binary                         | Source                     | Purpose                                                                                                      |
-| ------------------------------ | -------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `factum2`                      | `cmd/factum2`              | Query the factum HTTP API (`get-device`, `get-devices`, `show-config`); also `migrate` (uses `factum2.yaml`) |
-| `factum2-driver`               | `cmd/driver`               | Run device-driver commands over the Factum API (`exec`, `version`, ...)                                      |
-| `factum2-certs`                | `cmd/certs`                | Write lego `.lego.yaml` / `.env` and run lego (`sync`)                                                       |
-| `factum2-dns`                  | `cmd/dns`                  | Push device data into DNS (`update`)                                                                         |
-| `factum2-device-sync`          | `cmd/device-sync`          | Read on-device interfaces, addresses, and services into NetBox (`sync`)                                      |
-| `factum2-icinga`               | `cmd/icinga`               | Sync Icinga with factum (`get-hosts-down`, `get-services-down`, `show-events`, `sync`)                       |
-| `factum2-icinga-notifications` | `cmd/icinga-notifications` | Icinga2 `NotificationCommand` - builds and sends the HTML alert email for a host/service notification        |
-| `factum2-lime`                 | `cmd/lime`                 | Sync customers from Lime CRM (`sync`)                                                                        |
-| `factum2-librenms`             | `cmd/librenms`             | Sync/query LibreNMS with factum (`sync`, `get-devices`, `get-device`, `get-device-ports`, `get-locations`)   |
-| `factum2-becs`                 | `cmd/becs`                 | Sync BECS elements into Netbox (then factum) (`get-element`, `sync`)                                         |
+| Binary                         | Source                     | Purpose                                                                                                            |
+| ------------------------------ | -------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `factum2`                      | `cmd/factum2`              | Query the factum HTTP API (`get-device`, `get-devices`, `show-config`); also `migrate` (uses `factum2.yaml`)       |
+| `factum2-driver`               | `cmd/driver`               | Run device-driver commands over the Factum API (`exec`, `version`, ...)                                            |
+| `factum2-certs`                | `cmd/certs`                | Write lego `.lego.yaml` / `.env` and run lego (`sync`)                                                             |
+| `factum2-dns`                  | `cmd/dns`                  | Push device data into DNS (`update`)                                                                               |
+| `factum2-device-sync`          | `cmd/device-sync`          | Read on-device interfaces, addresses, and services into NetBox (`sync`)                                            |
+| `factum2-icinga`               | `cmd/icinga`               | Sync Icinga with factum (`get-hosts-down`, `get-services-down`, `show-events`, `sync`)                             |
+| `factum2-icinga-notifications` | `cmd/icinga-notifications` | Icinga2 `NotificationCommand` - builds and sends the HTML alert email for a host/service notification              |
+| `factum2-lime`                 | `cmd/lime`                 | Sync customers from Lime CRM (`sync`)                                                                              |
+| `factum2-librenms`             | `cmd/librenms`             | Sync/query LibreNMS with factum (`sync`, `get-devices`, `get-device`, `get-device-ports`, `get-locations`)         |
+| `factum2-becs`                 | `cmd/becs`                 | Sync BECS elements into Netbox (then factum) (`get-element`, `sync`)                                               |
 | `factum2-netbox`               | `cmd/netbox`               | Query/sync NetBox (`get-device`, `get-devices`, `get-device-type`, `sync`, `sync --delta` / `sync-delta`, `check`) |
-| `factum2-oxidized`             | `cmd/oxidized`             | Sync Oxidized with factum (`sync`)                                                                           |
-| `factum2-prometheus`           | `cmd/prometheus`           | Sync Prometheus snmp_exporter targets with factum (`sync`)                                                   |
-| `factum2-storage`              | `cmd/storage`              | Software image repository (`start`, `ls`/`mkdir`/`mv`/`rm`, `copy` to devices over HTTP/TFTP/SCP/SFTP)      |
-| `factum2-web`                  | `cmd/web`                  | Web GUI + API server (`start`, `createadmin`, `migrate`)                                                     |
-| `factum2-worker`               | `cmd/worker`               | Hub-transport task runner/agent (`start`, `run`, `show-config`)                                              |
+| `factum2-oxidized`             | `cmd/oxidized`             | Sync Oxidized with factum (`sync`)                                                                                 |
+| `factum2-prometheus`           | `cmd/prometheus`           | Sync Prometheus snmp_exporter targets with factum (`sync`)                                                         |
+| `factum2-storage`              | `cmd/storage`              | Software image repository (`start`, `ls`/`mkdir`/`mv`/`rm`, `copy` to devices over HTTP/TFTP/SCP/SFTP)             |
+| `factum2-web`                  | `cmd/web`                  | Web GUI + API server (`start`, `createadmin`, `migrate`)                                                           |
+| `factum2-worker`               | `cmd/worker`               | Hub-transport task runner/agent (`start`, `run`, `show-config`)                                                    |
 
-CLIs are built with `github.com/GiGurra/boa` on top of `spf13/cobra`
-(`boa.CmdT[...]`), not raw cobra - `factum2-icinga-notifications` is the one
-exception: Icinga2 invokes it with its own fixed flag shape (`-d`, `-l`,
-`-r`, `-t`, `--HOSTNAME`, a bare `--SERVICE` sentinel, ...), which collides
-with boa's global `-d`/`-l` (Debug/Loglevel, present on every other `cmd/*`
-binary). It parses `os.Args` directly with `github.com/jessevdk/go-flags`
-instead, using the same short/long flag names as the Python script it
-replaced.
+CLIs are built with `github.com/alecthomas/kong`.
+`factum2-icinga-notifications` is the one exception: Icinga2 invokes it
+with its own fixed flag shape (`-d`, `-l`, `-r`, `-t`, `--HOSTNAME`, a
+bare `--SERVICE` sentinel, ...), which collides with the shared `-d`/`-l`
+(Debug/Loglevel, present on every other `cmd/*` binary). It parses
+`os.Args` directly with `github.com/jessevdk/go-flags` instead, using the
+same short/long flag names as the Python script it replaced.
 
 `factum2-oxidized sync` writes oxidized's `router.db` from factum devices
 (filtered by enabled/`CfBackupOxidized`/`Settings.OxidizedIgnore*` plus a
@@ -583,19 +582,19 @@ large"}` without putting that body on the websocket (gorilla would close
   history) instead of plain console output — it's per-entry opt-in, not
   automatic, since `worker.commands` can run arbitrary shell commands, not
   just the five sync tools that understand the flag:
-    ```yaml
-    worker:
-        listen: ":8443"
-        token: "<shared secret, matches this node's WorkerNode.Token>"
-        tls_cert: /etc/factum2/hub.crt
-        tls_key: /etc/factum2/hub.key
-        commands:
-            librenms:
-                cmd: /path/to/factum2-librenms
-                args: ["sync", "--job"]
-    ```
-    See `AGENTS.md`'s "Sync jobs" bullet for how the agent decides a stdout
-    line is a structured event rather than plain text.
+  ```yaml
+  worker:
+    listen: ":8443"
+    token: "<shared secret, matches this node's WorkerNode.Token>"
+    tls_cert: /etc/factum2/hub.crt
+    tls_key: /etc/factum2/hub.key
+    commands:
+      librenms:
+        cmd: /path/to/factum2-librenms
+        args: ["sync", "--job"]
+  ```
+  See `AGENTS.md`'s "Sync jobs" bullet for how the agent decides a stdout
+  line is a structured event rather than plain text.
 
 See [README.md § Installing a worker node](README.md#installing-a-worker-node)
 for how to set up a `factum2-worker` instance on a remote host (inbound

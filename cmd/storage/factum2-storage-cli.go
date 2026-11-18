@@ -8,7 +8,8 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/GiGurra/boa/pkg/boa"
+	"github.com/alecthomas/kong"
+
 	cmdbase "github.com/abundo/factum2/cmd"
 	"github.com/abundo/factum2/internal/buildinfo"
 	devicesync "github.com/abundo/factum2/internal/device-sync"
@@ -17,139 +18,140 @@ import (
 	"github.com/abundo/factum2/internal/jobevent"
 	"github.com/abundo/factum2/internal/storage"
 	"github.com/abundo/factum2/internal/util"
-	"github.com/spf13/cobra"
 )
 
 type Params struct {
-	cmdbase.ParamsAgent
+	cmdbase.ParamsAgent `embed:""`
 }
 
-type pathParams struct {
-	Params
-	Path string `short:"p" descr:"Repository path" optional:"false"`
+type pathCmd struct {
+	Params `embed:""`
+	Path   string `short:"p" required:"" help:"Repository path"`
 }
 
-type moveParams struct {
-	Params
-	From string `descr:"Source path" optional:"false"`
-	To   string `descr:"Destination path" optional:"false"`
+type lsCmd struct {
+	pathCmd `embed:""`
 }
 
-type copyParams struct {
-	Params
-	Name        string `short:"n" descr:"Device name" optional:"false"`
-	Path        string `descr:"Repository file path" optional:"false"`
-	Protocol    string `alts:"http,tftp,scp,sftp" optional:"false"`
-	Destination string `descr:"On-device destination path (default: basename)" optional:"true"`
-	Job         bool   `descr:"Emit structured job events on stdout" optional:"true"`
+type mkdirCmd struct {
+	pathCmd `embed:""`
+}
+
+type rmCmd struct {
+	pathCmd `embed:""`
+}
+
+type moveCmd struct {
+	Params `embed:""`
+	From   string `required:"" help:"Source path"`
+	To     string `short:"t" required:"" help:"Destination path"`
+}
+
+type copyCmd struct {
+	Params      `embed:""`
+	Name        string `short:"n" required:"" help:"Device name"`
+	Path        string `short:"p" required:"" help:"Repository file path"`
+	Protocol    string `required:"" enum:"http,tftp,scp,sftp"`
+	Destination string `help:"On-device destination path (default: basename)"`
+	Job         bool   `short:"j" help:"Emit structured job events on stdout"`
+}
+
+type startCmd struct {
+	Params `embed:""`
+}
+
+type CLI struct {
+	Version    kong.VersionFlag           `short:"v" help:"Print version and quit"`
+	Copy       copyCmd                    `cmd:"" help:"Copy a repository file to a device (http/tftp pull, scp/sftp push)"`
+	Ls         lsCmd                      `cmd:"" help:"List a repository directory"`
+	Mkdir      mkdirCmd                   `cmd:"" help:"Create a repository directory"`
+	Mv         moveCmd                    `cmd:"" help:"Move or rename a repository path"`
+	Rm         rmCmd                      `cmd:"" help:"Delete a repository file or empty directory"`
+	ShowConfig cmdbase.ShowConfigAgentCmd `cmd:"" help:"Show configuration"`
+	Start      startCmd                   `cmd:"" help:"Serve the repository (unix API plus device HTTP/TFTP/SFTP)"`
+}
+
+func (c *startCmd) Run() error {
+	cmdbase.SetupLog(c.CommonParams)
+	cfg, err := storage.FetchRemoteConfig(&c.Config.Factum)
+	if err != nil {
+		return err
+	}
+	root, err := storage.ResolveRoot(c.Config.Worker.Paths, cfg)
+	if err != nil {
+		return err
+	}
+	repo, err := storage.NewRepo(root)
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return (&storage.Server{
+		Repo:   repo,
+		Config: *cfg,
+		Socket: storage.StorageSocketPath(c.Config.Storage.Socket),
+	}).Run(ctx)
+}
+
+func (c *lsCmd) Run() error {
+	cmdbase.SetupLog(c.CommonParams)
+	repo, err := openRepo(&c.Params)
+	if err != nil {
+		return err
+	}
+	ents, err := repo.List(c.Path)
+	if err != nil {
+		return err
+	}
+	util.Pprint(ents)
+	return nil
+}
+
+func (c *mkdirCmd) Run() error {
+	cmdbase.SetupLog(c.CommonParams)
+	repo, err := openRepo(&c.Params)
+	if err != nil {
+		return err
+	}
+	return repo.Mkdir(c.Path)
+}
+
+func (c *rmCmd) Run() error {
+	cmdbase.SetupLog(c.CommonParams)
+	repo, err := openRepo(&c.Params)
+	if err != nil {
+		return err
+	}
+	return repo.Remove(c.Path)
+}
+
+func (c *moveCmd) Run() error {
+	cmdbase.SetupLog(c.CommonParams)
+	repo, err := openRepo(&c.Params)
+	if err != nil {
+		return err
+	}
+	return repo.Move(c.From, c.To)
+}
+
+func (c *copyCmd) Run() error {
+	cmdbase.SetupLog(c.CommonParams)
+	if err := drivers.InitSSHPoolFromDriver(c.Config.Driver); err != nil {
+		return err
+	}
+	defer drivers.CloseSSHPool()
+	var reporter jobevent.Reporter = jobevent.NewConsoleReporter(os.Stdout)
+	if c.Job {
+		reporter = jobevent.NewStdoutReporter(os.Stdout)
+	}
+	return runCopy(&c.Params, reporter, c.Name, c.Path, c.Protocol, c.Destination)
 }
 
 func main() {
-	cmdbase.SetupCLI()
-
-	cmdbase.Run(boa.CmdT[boa.NoParams]{
-		Use:     "factum2-storage",
-		Short:   "Software image repository and copy-to-device",
-		Version: buildinfo.Version,
-		SubCmds: boa.SubCmds(
-			cmdbase.ShowConfigAgent(func(fc *util.ConfigFactum) (any, error) { return storage.FetchRemoteConfig(fc) }),
-			boa.CmdT[Params]{
-				Use:   "start",
-				Short: "Serve the repository (unix API plus device HTTP/TFTP/SFTP)",
-				RunFuncE: func(p *Params, cmd *cobra.Command, args []string) error {
-					cmdbase.SetupLog(p.CommonParams)
-					cfg, err := storage.FetchRemoteConfig(&p.Config.Factum)
-					if err != nil {
-						return err
-					}
-					root, err := storage.ResolveRoot(p.Config.Worker.Paths, cfg)
-					if err != nil {
-						return err
-					}
-					repo, err := storage.NewRepo(root)
-					if err != nil {
-						return err
-					}
-					ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-					defer stop()
-					return (&storage.Server{
-						Repo:   repo,
-						Config: *cfg,
-						Socket: storage.StorageSocketPath(p.Config.Storage.Socket),
-					}).Run(ctx)
-				},
-			},
-			boa.CmdT[pathParams]{
-				Use:   "ls",
-				Short: "List a repository directory",
-				RunFuncE: func(p *pathParams, cmd *cobra.Command, args []string) error {
-					cmdbase.SetupLog(p.CommonParams)
-					repo, err := openRepo(&p.Params)
-					if err != nil {
-						return err
-					}
-					ents, err := repo.List(p.Path)
-					if err != nil {
-						return err
-					}
-					util.Pprint(ents)
-					return nil
-				},
-			},
-			boa.CmdT[pathParams]{
-				Use:   "mkdir",
-				Short: "Create a repository directory",
-				RunFuncE: func(p *pathParams, cmd *cobra.Command, args []string) error {
-					cmdbase.SetupLog(p.CommonParams)
-					repo, err := openRepo(&p.Params)
-					if err != nil {
-						return err
-					}
-					return repo.Mkdir(p.Path)
-				},
-			},
-			boa.CmdT[pathParams]{
-				Use:   "rm",
-				Short: "Delete a repository file or empty directory",
-				RunFuncE: func(p *pathParams, cmd *cobra.Command, args []string) error {
-					cmdbase.SetupLog(p.CommonParams)
-					repo, err := openRepo(&p.Params)
-					if err != nil {
-						return err
-					}
-					return repo.Remove(p.Path)
-				},
-			},
-			boa.CmdT[moveParams]{
-				Use:   "mv",
-				Short: "Move or rename a repository path",
-				RunFuncE: func(p *moveParams, cmd *cobra.Command, args []string) error {
-					cmdbase.SetupLog(p.CommonParams)
-					repo, err := openRepo(&p.Params)
-					if err != nil {
-						return err
-					}
-					return repo.Move(p.From, p.To)
-				},
-			},
-			boa.CmdT[copyParams]{
-				Use:   "copy",
-				Short: "Copy a repository file to a device (http/tftp pull, scp/sftp push)",
-				RunFuncE: func(p *copyParams, cmd *cobra.Command, args []string) error {
-					cmdbase.SetupLog(p.CommonParams)
-					if err := drivers.InitSSHPoolFromDriver(p.Config.Driver); err != nil {
-						return err
-					}
-					defer drivers.CloseSSHPool()
-					var reporter jobevent.Reporter = jobevent.NewConsoleReporter(os.Stdout)
-					if p.Job {
-						reporter = jobevent.NewStdoutReporter(os.Stdout)
-					}
-					return runCopy(&p.Params, reporter, p.Name, p.Path, p.Protocol, p.Destination)
-				},
-			},
-		),
-	})
+	cli := &CLI{}
+	cli.ShowConfig.Fetch = func(fc *util.ConfigFactum) (any, error) { return storage.FetchRemoteConfig(fc) }
+	cmdbase.Run(cli, os.Args[1:], "factum2-storage", "Software image repository and copy-to-device", buildinfo.Version)
 }
 
 func openRepo(p *Params) (*storage.Repo, error) {

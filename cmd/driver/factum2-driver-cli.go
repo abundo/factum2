@@ -17,15 +17,14 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/GiGurra/boa/pkg/boa"
-	"github.com/spf13/cobra"
+	"github.com/alecthomas/kong"
 
 	cmdbase "github.com/abundo/factum2/cmd"
 	"github.com/abundo/factum2/internal/buildinfo"
 	"github.com/abundo/factum2/internal/drivers"
 	"github.com/abundo/factum2/internal/factum"
-	"github.com/abundo/factum2/internal/util"
 	"github.com/abundo/factum2/internal/netboxtool"
+	"github.com/abundo/factum2/internal/util"
 )
 
 // Params embeds cmdbase.ParamsAgent, not cmdbase.Params - this binary only
@@ -33,21 +32,73 @@ import (
 // over REST), so requiring a full ConfigRoot would force db/web/librenms
 // values into the config file of every host running it.
 type Params struct {
-	cmdbase.ParamsAgent
+	cmdbase.ParamsAgent `embed:""`
 }
 
-type DeviceNameParams struct {
-	Params
-	Name     string
-	Username string `env:"FACTUM_DRIVER_USERNAME"`
-	Password string `env:"FACTUM_DRIVER_PASSWORD"`
+type deviceName struct {
+	Params   `embed:""`
+	Name     string `short:"n" required:""`
+	Username string `short:"u" required:"" env:"FACTUM_DRIVER_USERNAME"`
+	Password string `short:"p" required:"" env:"FACTUM_DRIVER_PASSWORD"`
 }
 
-// ---------------------------------------------------------------------------
+type execCmd struct {
+	deviceName `embed:""`
+	Cmd        string `required:""`
+}
 
-type deviceExecParams struct {
-	DeviceNameParams
-	Cmd string
+type versionCmd struct {
+	deviceName `embed:""`
+}
+
+type runningConfigGetCmd struct {
+	deviceName `embed:""`
+	Json       bool `short:"j"`
+}
+
+type runningConfigSaveCmd struct {
+	deviceName `embed:""`
+}
+
+type interfacesGetStatusCmd struct {
+	deviceName `embed:""`
+}
+
+type setInterfaceDescriptionCmd struct {
+	deviceName  `embed:""`
+	Ifname      string `short:"i" required:"" help:"Interface name"`
+	Description string `required:"" help:"Interface description"`
+}
+
+type getAllConfigCmd struct {
+	deviceName `embed:""`
+}
+
+type opticalInventoryCmd struct {
+	deviceName `embed:""`
+}
+
+type opticalInventoryApplyCmd struct {
+	deviceName `embed:""`
+}
+
+type startCmd struct {
+	Params `embed:""`
+}
+
+type CLI struct {
+	Version                 kong.VersionFlag           `short:"v" help:"Print version and quit"`
+	Exec                    execCmd                    `cmd:"" help:"Exec command on device"`
+	GetAllConfig            getAllConfigCmd            `cmd:"" name:"get-all-config" help:"Get all device config, parsed"`
+	InterfacesGetStatus     interfacesGetStatusCmd     `cmd:"" name:"interfaces-get-status" help:"Get interfaces status"`
+	OpticalInventory        opticalInventoryCmd        `cmd:"" name:"optical-inventory" help:"Get Open ROADM optical inventory (ports, xconnects)"`
+	OpticalInventoryApply   opticalInventoryApplyCmd   `cmd:"" name:"optical-inventory-apply" help:"Read Open ROADM inventory and persist it in Factum"`
+	RunningConfigGet        runningConfigGetCmd        `cmd:"" name:"running-config-get" help:"Get device running-config"`
+	RunningConfigSave       runningConfigSaveCmd       `cmd:"" name:"running-config-save" help:"Save running-config"`
+	SetInterfaceDescription setInterfaceDescriptionCmd `cmd:"" name:"set-interface-description" help:"Set interface descriptions"`
+	ShowConfig              cmdbase.ShowConfigAgentCmd `cmd:"" help:"Show configuration"`
+	Start                   startCmd                   `cmd:"" help:"Serve the SSH session pool (unix socket by default)"`
+	VersionCmd              versionCmd                 `cmd:"" name:"version" help:"Show device version"`
 }
 
 func initDriverSSHPool(p *cmdbase.ParamsAgent) error {
@@ -64,286 +115,191 @@ func initDriverSSHPoolStart(p *cmdbase.ParamsAgent) error {
 	return drivers.InitSSHPoolFromDriver(d)
 }
 
-func deviceStart() boa.CmdIfc {
-	return boa.CmdT[Params]{
-		Use:   "start",
-		Short: "Serve the SSH session pool (unix socket by default)",
-		RunFuncE: func(p *Params, cmd *cobra.Command, args []string) error {
-			cmdbase.SetupLog(p.CommonParams)
-			if err := initDriverSSHPoolStart(&p.ParamsAgent); err != nil {
-				return err
-			}
-			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-			defer stop()
-			defer drivers.CloseSSHPool()
-			return drivers.ServeSSHSession(ctx, p.Config.Driver)
-		},
+func (c *startCmd) Run() error {
+	cmdbase.SetupLog(c.CommonParams)
+	if err := initDriverSSHPoolStart(&c.ParamsAgent); err != nil {
+		return err
 	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	defer drivers.CloseSSHPool()
+	return drivers.ServeSSHSession(ctx, c.Config.Driver)
 }
 
-func deviceExec() boa.CmdIfc {
-	return boa.CmdT[deviceExecParams]{
-		Use:   "exec",
-		Short: "Exec command on device",
-		RunFuncE: func(p *deviceExecParams, cmd *cobra.Command, args []string) error {
-			cmdbase.SetupLog(p.CommonParams)
-			if err := initDriverSSHPool(&p.ParamsAgent); err != nil {
-				return err
-			}
-			dm, err := drivers.NewDriverName(&p.Config.Factum, p.Name, p.Username, p.Password)
-			if err != nil {
-				return err
-			}
-			data, err := dm.Exec(p.Cmd)
-			if err != nil {
-				return err
-			}
-			util.Pprint(data)
-			return nil
-		},
+func (c *execCmd) Run() error {
+	cmdbase.SetupLog(c.CommonParams)
+	if err := initDriverSSHPool(&c.ParamsAgent); err != nil {
+		return err
 	}
-}
-
-// ---------------------------------------------------------------------------
-
-func deviceVersion() boa.CmdIfc {
-	return boa.CmdT[DeviceNameParams]{
-		Use:   "version",
-		Short: "Show device version",
-		RunFuncE: func(p *DeviceNameParams, cmd *cobra.Command, args []string) error {
-			cmdbase.SetupLog(p.CommonParams)
-			if err := initDriverSSHPool(&p.ParamsAgent); err != nil {
-				return err
-			}
-			dm, err := drivers.NewDriverName(&p.Config.Factum, p.Name, p.Username, p.Password)
-			if err != nil {
-				return err
-			}
-			data, err := dm.Version()
-			if err != nil {
-				return err
-			}
-			util.Pprint(data)
-			return nil
-		},
+	dm, err := drivers.NewDriverName(&c.Config.Factum, c.Name, c.Username, c.Password)
+	if err != nil {
+		return err
 	}
-}
-
-// ---------------------------------------------------------------------------
-type deviceRunningConfigParams struct {
-	DeviceNameParams
-	Json bool `optional:"true"`
-}
-
-func deviceGetRunningConfig() boa.CmdIfc {
-	return boa.CmdT[deviceRunningConfigParams]{
-		Use:   "running-config-get",
-		Short: "Get device running-config",
-		RunFuncE: func(p *deviceRunningConfigParams, cmd *cobra.Command, args []string) error {
-			cmdbase.SetupLog(p.CommonParams)
-			if err := initDriverSSHPool(&p.ParamsAgent); err != nil {
-				return err
-			}
-			dm, err := drivers.NewDriverName(&p.Config.Factum, p.Name, p.Username, p.Password)
-			if err != nil {
-				return err
-			}
-			data, err := dm.RunningConfigGet(p.Json)
-			if err != nil {
-				return err
-			}
-			util.Pprint(data)
-			return nil
-		},
+	data, err := dm.Exec(c.Cmd)
+	if err != nil {
+		return err
 	}
+	util.Pprint(data)
+	return nil
 }
 
-func deviceSaveRunningConfig() boa.CmdIfc {
-	return boa.CmdT[DeviceNameParams]{
-		Use:   "running-config-save",
-		Short: "Save running-config",
-		RunFuncE: func(p *DeviceNameParams, cmd *cobra.Command, args []string) error {
-			cmdbase.SetupLog(p.CommonParams)
-			if err := initDriverSSHPool(&p.ParamsAgent); err != nil {
-				return err
-			}
-			dm, err := drivers.NewDriverName(&p.Config.Factum, p.Name, p.Username, p.Password)
-			if err != nil {
-				return err
-			}
-			err = dm.RunningConfigSave()
-			if err != nil {
-				return err
-			}
-			return nil
-		},
+func (c *versionCmd) Run() error {
+	cmdbase.SetupLog(c.CommonParams)
+	if err := initDriverSSHPool(&c.ParamsAgent); err != nil {
+		return err
 	}
-}
-
-// ---------------------------------------------------------------------------
-
-func deviceInterfaceGetDescription() boa.CmdIfc {
-	return boa.CmdT[DeviceNameParams]{
-		Use:   "interfaces-get-status",
-		Short: "Get interfaces status",
-		RunFuncE: func(p *DeviceNameParams, cmd *cobra.Command, args []string) error {
-			cmdbase.SetupLog(p.CommonParams)
-			if err := initDriverSSHPool(&p.ParamsAgent); err != nil {
-				return err
-			}
-			dm, err := drivers.NewDriverName(&p.Config.Factum, p.Name, p.Username, p.Password)
-			if err != nil {
-				return err
-			}
-			data, err := dm.GetInterfacesStatus()
-			if err != nil {
-				return err
-			}
-			util.Pprint(data)
-			return nil
-		},
+	dm, err := drivers.NewDriverName(&c.Config.Factum, c.Name, c.Username, c.Password)
+	if err != nil {
+		return err
 	}
-}
-
-type deviceSetInterfaceDescriptionParams struct {
-	DeviceNameParams
-	Ifname      string `descr:"Interface name" short:"i"`
-	Description string `descr:"Interface description"`
-}
-
-func deviceSetInterfaceDescription() boa.CmdIfc {
-	return boa.CmdT[deviceSetInterfaceDescriptionParams]{
-		Use:   "set-interface-description",
-		Short: "Set interface descriptions",
-		RunFuncE: func(p *deviceSetInterfaceDescriptionParams, cmd *cobra.Command, args []string) error {
-			cmdbase.SetupLog(p.CommonParams)
-			if err := initDriverSSHPool(&p.ParamsAgent); err != nil {
-				return err
-			}
-			dm, err := drivers.NewDriverName(&p.Config.Factum, p.Name, p.Username, p.Password)
-			if err != nil {
-				return err
-			}
-			intf := netboxtool.NBInterface{
-				Name:        p.Ifname,
-				Description: p.Description,
-			}
-			err = dm.SetInterfaceDescription(&intf)
-			if err != nil {
-				return err
-			}
-			util.Pprint(err)
-			return nil
-		},
+	data, err := dm.Version()
+	if err != nil {
+		return err
 	}
+	util.Pprint(data)
+	return nil
 }
-func deviceGetConfig() boa.CmdIfc {
-	return boa.CmdT[DeviceNameParams]{
-		Use:   "get-all-config",
-		Short: "Get all device config, parsed",
-		RunFuncE: func(p *DeviceNameParams, cmd *cobra.Command, args []string) error {
-			cmdbase.SetupLog(p.CommonParams)
-			if err := initDriverSSHPool(&p.ParamsAgent); err != nil {
-				return err
-			}
-			dm, err := drivers.NewDriverName(&p.Config.Factum, p.Name, p.Username, p.Password)
-			if err != nil {
-				return err
-			}
 
-			dconf, err := dm.GetDeviceConfig()
-			if err != nil {
-				return err
-			}
-			util.Pprint(dconf)
-			return nil
-		},
+func (c *runningConfigGetCmd) Run() error {
+	cmdbase.SetupLog(c.CommonParams)
+	if err := initDriverSSHPool(&c.ParamsAgent); err != nil {
+		return err
 	}
-}
-
-func deviceOpticalInventory() boa.CmdIfc {
-	return boa.CmdT[DeviceNameParams]{
-		Use:   "optical-inventory",
-		Short: "Get Open ROADM optical inventory (ports, xconnects)",
-		RunFuncE: func(p *DeviceNameParams, cmd *cobra.Command, args []string) error {
-			cmdbase.SetupLog(p.CommonParams)
-			if err := initDriverSSHPool(&p.ParamsAgent); err != nil {
-				return err
-			}
-			dm, err := drivers.NewDriverName(&p.Config.Factum, p.Name, p.Username, p.Password)
-			if err != nil {
-				return err
-			}
-			oc, ok := dm.(drivers.OpticalClient)
-			if !ok {
-				return errors.New("optical inventory is not supported on this platform")
-			}
-			inv, err := oc.GetOpticalInventory()
-			if err != nil {
-				return err
-			}
-			util.Pprint(inv)
-			return nil
-		},
+	dm, err := drivers.NewDriverName(&c.Config.Factum, c.Name, c.Username, c.Password)
+	if err != nil {
+		return err
 	}
-}
-
-func deviceOpticalInventoryApply() boa.CmdIfc {
-	return boa.CmdT[DeviceNameParams]{
-		Use:   "optical-inventory-apply",
-		Short: "Read Open ROADM inventory and persist it in Factum",
-		RunFuncE: func(p *DeviceNameParams, cmd *cobra.Command, args []string) error {
-			cmdbase.SetupLog(p.CommonParams)
-			if err := initDriverSSHPool(&p.ParamsAgent); err != nil {
-				return err
-			}
-			fc := factum.NewFactumClient(&p.Config.Factum)
-			device, err := fc.GetDeviceByName(p.Name)
-			if err != nil {
-				return err
-			}
-			dm, err := drivers.NewDriverName(&p.Config.Factum, p.Name, p.Username, p.Password)
-			if err != nil {
-				return err
-			}
-			oc, ok := dm.(drivers.OpticalClient)
-			if !ok {
-				return errors.New("optical inventory is not supported on this platform")
-			}
-			inv, err := oc.GetOpticalInventory()
-			if err != nil {
-				return err
-			}
-			res, err := fc.ApplyOpticalInventory(device.ID, inv.ApplyInventory())
-			if err != nil {
-				return err
-			}
-			util.Pprint(res)
-			return nil
-		},
+	data, err := dm.RunningConfigGet(c.Json)
+	if err != nil {
+		return err
 	}
+	util.Pprint(data)
+	return nil
 }
 
-// ---------------------------------------------------------------------------
+func (c *runningConfigSaveCmd) Run() error {
+	cmdbase.SetupLog(c.CommonParams)
+	if err := initDriverSSHPool(&c.ParamsAgent); err != nil {
+		return err
+	}
+	dm, err := drivers.NewDriverName(&c.Config.Factum, c.Name, c.Username, c.Password)
+	if err != nil {
+		return err
+	}
+	err = dm.RunningConfigSave()
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+func (c *interfacesGetStatusCmd) Run() error {
+	cmdbase.SetupLog(c.CommonParams)
+	if err := initDriverSSHPool(&c.ParamsAgent); err != nil {
+		return err
+	}
+	dm, err := drivers.NewDriverName(&c.Config.Factum, c.Name, c.Username, c.Password)
+	if err != nil {
+		return err
+	}
+	data, err := dm.GetInterfacesStatus()
+	if err != nil {
+		return err
+	}
+	util.Pprint(data)
+	return nil
+}
+
+func (c *setInterfaceDescriptionCmd) Run() error {
+	cmdbase.SetupLog(c.CommonParams)
+	if err := initDriverSSHPool(&c.ParamsAgent); err != nil {
+		return err
+	}
+	dm, err := drivers.NewDriverName(&c.Config.Factum, c.Name, c.Username, c.Password)
+	if err != nil {
+		return err
+	}
+	intf := netboxtool.NBInterface{
+		Name:        c.Ifname,
+		Description: c.Description,
+	}
+	err = dm.SetInterfaceDescription(&intf)
+	if err != nil {
+		return err
+	}
+	util.Pprint(err)
+	return nil
+}
+
+func (c *getAllConfigCmd) Run() error {
+	cmdbase.SetupLog(c.CommonParams)
+	if err := initDriverSSHPool(&c.ParamsAgent); err != nil {
+		return err
+	}
+	dm, err := drivers.NewDriverName(&c.Config.Factum, c.Name, c.Username, c.Password)
+	if err != nil {
+		return err
+	}
+
+	dconf, err := dm.GetDeviceConfig()
+	if err != nil {
+		return err
+	}
+	util.Pprint(dconf)
+	return nil
+}
+
+func (c *opticalInventoryCmd) Run() error {
+	cmdbase.SetupLog(c.CommonParams)
+	if err := initDriverSSHPool(&c.ParamsAgent); err != nil {
+		return err
+	}
+	dm, err := drivers.NewDriverName(&c.Config.Factum, c.Name, c.Username, c.Password)
+	if err != nil {
+		return err
+	}
+	oc, ok := dm.(drivers.OpticalClient)
+	if !ok {
+		return errors.New("optical inventory is not supported on this platform")
+	}
+	inv, err := oc.GetOpticalInventory()
+	if err != nil {
+		return err
+	}
+	util.Pprint(inv)
+	return nil
+}
+
+func (c *opticalInventoryApplyCmd) Run() error {
+	cmdbase.SetupLog(c.CommonParams)
+	if err := initDriverSSHPool(&c.ParamsAgent); err != nil {
+		return err
+	}
+	fc := factum.NewFactumClient(&c.Config.Factum)
+	device, err := fc.GetDeviceByName(c.Name)
+	if err != nil {
+		return err
+	}
+	dm, err := drivers.NewDriverName(&c.Config.Factum, c.Name, c.Username, c.Password)
+	if err != nil {
+		return err
+	}
+	oc, ok := dm.(drivers.OpticalClient)
+	if !ok {
+		return errors.New("optical inventory is not supported on this platform")
+	}
+	inv, err := oc.GetOpticalInventory()
+	if err != nil {
+		return err
+	}
+	res, err := fc.ApplyOpticalInventory(device.ID, inv.ApplyInventory())
+	if err != nil {
+		return err
+	}
+	util.Pprint(res)
+	return nil
+}
 
 func main() {
-	cmdbase.SetupCLI()
-	cmdbase.Run(boa.CmdT[boa.NoParams]{
-		Use:     "factum2-driver",
-		Short:   "driver",
-		Version: buildinfo.Version,
-		SubCmds: boa.SubCmds(
-			deviceStart(),
-			deviceExec(),
-			deviceVersion(),
-			deviceGetRunningConfig(),
-			deviceSaveRunningConfig(),
-			deviceInterfaceGetDescription(),
-			deviceSetInterfaceDescription(),
-			deviceGetConfig(),
-			deviceOpticalInventory(),
-			deviceOpticalInventoryApply(),
-			cmdbase.ShowConfigAgent(),
-		),
-	})
+	cmdbase.Run(&CLI{}, os.Args[1:], "factum2-driver", "driver", buildinfo.Version)
 }

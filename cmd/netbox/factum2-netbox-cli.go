@@ -11,54 +11,62 @@ import (
 	"fmt"
 	"os"
 
-	cmdbase "github.com/abundo/factum2/cmd"
-	"github.com/abundo/factum2/internal/netboxtool"
+	"github.com/alecthomas/kong"
 
-	"github.com/GiGurra/boa/pkg/boa"
+	cmdbase "github.com/abundo/factum2/cmd"
 	"github.com/abundo/factum2/internal/buildinfo"
 	"github.com/abundo/factum2/internal/jobevent"
 	"github.com/abundo/factum2/internal/netbox"
+	"github.com/abundo/factum2/internal/netboxtool"
 	"github.com/abundo/factum2/internal/util"
-	"github.com/spf13/cobra"
 )
 
 type Params struct {
-	cmdbase.Params
+	cmdbase.Params `embed:""`
 }
 
-type GetDeviceParams struct {
-	Params
-	Name string `descr:"Name" short:"n" optional:"true"`
-	ID   int    `descr:"Device id" short:"i" optional:"true"`
+type getDeviceCmd struct {
+	Params `embed:""`
+	Name   string `short:"n" help:"Name"`
+	ID     int    `short:"i" help:"Device id"`
 }
 
-type DeviceTypeParams struct {
-	Params
-	Manufacturer string ``
-	Model        string ``
+type getDevicesCmd struct {
+	cmdbase.Params `embed:""`
 }
 
-type DeviceInterfaceParams struct {
-	Params
-	Name   string
-	IFName string
+type deviceTypeCmd struct {
+	Params       `embed:""`
+	Manufacturer string `short:"m" required:""`
+	Model        string `required:""`
 }
 
-type ParamsSync struct {
-	Params
-	Name  string `required:"false"`
-	Job   bool   `descr:"Emit structured job events (JSON lines) on stdout instead of human-readable output" optional:"true"`
-	Delta bool   `descr:"Apply NetBox changes since the last sync instead of a full inventory" optional:"true"`
+type syncCmd struct {
+	Params `embed:""`
+	Name   string `short:"n"`
+	Job    bool   `short:"j" help:"${job}"`
+	Delta  bool   `help:"Apply NetBox changes since the last sync instead of a full inventory"`
 }
 
-type ParamsDelta struct {
-	Params
-	Job bool `descr:"Emit structured job events (JSON lines) on stdout instead of human-readable output" optional:"true"`
+type syncDeltaCmd struct {
+	Params `embed:""`
+	Job    bool `short:"j" help:"${job}"`
 }
 
-type ParamsCheck struct {
-	Params
-	Update bool `descr:"Create or update webhooks, event rules and custom fields that are missing or drifted" optional:"true"`
+type checkCmd struct {
+	Params `embed:""`
+	Update bool `short:"u" help:"Create or update webhooks, event rules and custom fields that are missing or drifted"`
+}
+
+type CLI struct {
+	Version       kong.VersionFlag      `short:"v" help:"Print version and quit"`
+	Check         checkCmd              `cmd:"" help:"Verify Netbox webhooks, event rules and custom fields; --update creates/updates them"`
+	GetDevice     getDeviceCmd          `cmd:"" name:"get-device"`
+	GetDeviceType deviceTypeCmd         `cmd:"" name:"get-device-type"`
+	GetDevices    getDevicesCmd         `cmd:"" name:"get-devices"`
+	ShowConfig    cmdbase.ShowConfigCmd `cmd:"" help:"Show configuration"`
+	Sync          syncCmd               `cmd:"" help:"Sync Netbox with factum (full inventory, or --delta for changes since the last sync)"`
+	SyncDelta     syncDeltaCmd          `cmd:"" name:"sync-delta" help:"Apply NetBox changes since the last sync (same as sync --delta)"`
 }
 
 // newNetbox connects to the database to read the Netbox API URL/token from
@@ -79,7 +87,7 @@ func newNetbox(c *util.ConfigDB) (*netboxtool.NetboxClient, error) {
 	})
 }
 
-func runNetboxSync(p *Params, name string, job, delta bool) error {
+func runNetboxSync(p *cmdbase.Params, name string, job, delta bool) error {
 	cmdbase.SetupLog(p.CommonParams)
 	var reporter jobevent.Reporter = jobevent.NewConsoleReporter(os.Stdout)
 	if job {
@@ -94,96 +102,66 @@ func runNetboxSync(p *Params, name string, job, delta bool) error {
 	return netbox.Sync(&p.Config, name, reporter)
 }
 
+func (c *getDeviceCmd) Run() error {
+	cmdbase.SetupLog(c.CommonParams)
+	if c.Name == "" && c.ID == 0 {
+		fmt.Println("Error:Specify name or id")
+		return nil
+	}
+	nb, err := newNetbox(&c.Config.DB)
+	if err != nil {
+		return err
+	}
+	device, err := nb.GetDevice(c.Name, c.ID)
+	if err != nil {
+		return err
+	}
+	util.Pprint(device)
+	return nil
+}
+
+func (c *getDevicesCmd) Run() error {
+	cmdbase.SetupLog(c.CommonParams)
+	nb, err := newNetbox(&c.Config.DB)
+	if err != nil {
+		return err
+	}
+	device, err := nb.GetDevices()
+	if err != nil {
+		return err
+	}
+	util.Pprint(device)
+	return nil
+}
+
+func (c *deviceTypeCmd) Run() error {
+	cmdbase.SetupLog(c.CommonParams)
+	nb, err := newNetbox(&c.Config.DB)
+	if err != nil {
+		return err
+	}
+	deviceType, err := nb.GetDeviceType(c.Manufacturer, c.Model)
+	if err != nil {
+		return err
+	}
+	util.Pprint(deviceType)
+	return nil
+}
+
+func (c *syncCmd) Run() error {
+	return runNetboxSync(&c.Params.Params, c.Name, c.Job, c.Delta)
+}
+
+func (c *syncDeltaCmd) Run() error {
+	return runNetboxSync(&c.Params.Params, "", c.Job, true)
+}
+
+func (c *checkCmd) Run() error {
+	cmdbase.SetupLog(c.CommonParams)
+	opts := netbox.CheckOptions{Update: c.Update}
+	return netbox.Check(&c.Config, opts, jobevent.NewConsoleReporter(os.Stdout))
+}
+
 func main() {
-	cmdbase.SetupCLI()
-
-	cmdbase.Run(boa.CmdT[struct{}]{
-		Use:     "factum2-netbox",
-		Short:   "Manage Netbox",
-		Version: buildinfo.Version,
-		SubCmds: boa.SubCmds(
-			cmdbase.ShowConfig(),
-
-			boa.CmdT[GetDeviceParams]{
-				Use: "get-device",
-				RunFuncE: func(p *GetDeviceParams, cmd *cobra.Command, args []string) error {
-					cmdbase.SetupLog(p.CommonParams)
-					if p.Name == "" && p.ID == 0 {
-						fmt.Println("Error:Specify name or id")
-						return nil
-					}
-					nb, err := newNetbox(&p.Config.DB)
-					if err != nil {
-						return err
-					}
-					device, err := nb.GetDevice(p.Name, p.ID)
-					if err != nil {
-						return err
-					}
-					util.Pprint(device)
-					return nil
-				},
-			},
-
-			boa.CmdT[cmdbase.Params]{
-				Use: "get-devices",
-				RunFuncE: func(p *cmdbase.Params, cmd *cobra.Command, args []string) error {
-					cmdbase.SetupLog(p.CommonParams)
-					nb, err := newNetbox(&p.Config.DB)
-					if err != nil {
-						return err
-					}
-					device, err := nb.GetDevices()
-					if err != nil {
-						return err
-					}
-					util.Pprint(device)
-					return nil
-				},
-			},
-
-			boa.CmdT[DeviceTypeParams]{
-				Use: "get-device-type",
-				RunFuncE: func(p *DeviceTypeParams, cmd *cobra.Command, args []string) error {
-					cmdbase.SetupLog(p.CommonParams)
-					nb, err := newNetbox(&p.Config.DB)
-					if err != nil {
-						return err
-					}
-					deviceType, err := nb.GetDeviceType(p.Manufacturer, p.Model)
-					if err != nil {
-						return err
-					}
-					util.Pprint(deviceType)
-					return nil
-				},
-			},
-			boa.CmdT[ParamsSync]{
-				Use:   "sync",
-				Short: "Sync Netbox with factum (full inventory, or --delta for changes since the last sync)",
-				RunFuncE: func(p *ParamsSync, cmd *cobra.Command, args []string) error {
-					return runNetboxSync(&p.Params, p.Name, p.Job, p.Delta)
-				},
-			},
-
-			boa.CmdT[ParamsDelta]{
-				Use:   "sync-delta",
-				Short: "Apply NetBox changes since the last sync (same as sync --delta)",
-				RunFuncE: func(p *ParamsDelta, cmd *cobra.Command, args []string) error {
-					return runNetboxSync(&p.Params, "", p.Job, true)
-				},
-			},
-
-			boa.CmdT[ParamsCheck]{
-				Use:   "check",
-				Short: "Verify Netbox webhooks, event rules and custom fields; --update creates/updates them",
-				RunFuncE: func(p *ParamsCheck, cmd *cobra.Command, args []string) error {
-					cmdbase.SetupLog(p.CommonParams)
-					opts := netbox.CheckOptions{Update: p.Update}
-					return netbox.Check(&p.Config, opts, jobevent.NewConsoleReporter(os.Stdout))
-				},
-			},
-		),
-	})
-
+	cmdbase.Run(&CLI{}, os.Args[1:], "factum2-netbox", "Manage Netbox", buildinfo.Version)
 }

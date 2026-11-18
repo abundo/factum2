@@ -22,8 +22,8 @@ import (
 )
 
 type GuiParams struct {
-	cmdbase.Params
-	Bind string `default:":8090"`
+	cmdbase.Params `embed:""`
+	Bind           string `short:"b" default:":8090"`
 }
 
 const staticDir = "./web/static"

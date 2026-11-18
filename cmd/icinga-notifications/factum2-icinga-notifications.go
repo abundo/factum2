@@ -7,9 +7,9 @@
 // factum2-worker unix socket (HTTPS bearer is the fallback).
 //
 // Unlike every other cmd/* binary, this one does NOT use
-// github.com/GiGurra/boa/spf13/cobra - Icinga invokes it with its own fixed
+// github.com/alecthomas/kong — Icinga invokes it with its own fixed
 // flag shape (-d, -l, -r, -t, --HOSTNAME, a bare --SERVICE sentinel, ...),
-// which collides with boa's global -d/-l (Debug/Loglevel, present on every
+// which collides with the shared -d/-l (Debug/Loglevel, present on every
 // other cmd/* binary). Args are parsed directly with
 // github.com/jessevdk/go-flags instead, using the same short/long flag
 // names as the Python script this replaces so existing Icinga2

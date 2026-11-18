@@ -460,8 +460,7 @@ line is not executed. Folders are `ldap_ous`; a role can contain other
 roles (`role_members`). `member` is direct. `memberOf` is the transitive
 closure, and the AD in-chain rule `1.2.840.113556.1.4.1941` walks the
 direct edges. `GET /api/ldap-config` (ldap role only) is cached at
-`worker.ldap_state` (default `/var/lib/factum2/ldap/cache.json`, mode
-0600) and holds bcrypt hashes plus the service bind password. LDAPS
+`worker.ldap_state` (default `/var/lib/factum2/ldap/cache.json`, mode 0600) and holds bcrypt hashes plus the service bind password. LDAPS
 uses `settings.ldap_internal_tls_certificate_id` when set: the worker
 loads that certificate's first domain from `worker.paths.lego_storage`
 (`certificates/<stem>.crt` and `.key`, `*` as `_`). An empty choice
@@ -693,28 +692,33 @@ The unix API path cannot be disabled on the listener (`none`/`0` fails
 
 ### CLI framework
 
-All `cmd/*` binaries are built with `github.com/GiGurra/boa`
-(`boa.CmdT[ParamsStruct]{...}`) on top of `spf13/cobra`, not raw cobra
+All `cmd/*` binaries are built with `github.com/alecthomas/kong`
 (`factum2-icinga-notifications` is the exception: Icinga2's flag shape
-collides with boa, so it uses `jessevdk/go-flags`). Params structs
-normally embed `cmdbase.Params` (`cmd/cmd_base.go`), which supplies `-f`
-(not `-c`) config-file loading into the full `util.ConfigRoot` (`db`/
+collides with the shared `-d`/`-l`, so it uses `jessevdk/go-flags`).
+Each command embeds `cmdbase.Params` or `cmdbase.ParamsAgent`
+(`cmd/cmd_base.go`). `Params` supplies `-f` / `--config-file` (default
+`/etc/factum2/factum2.yaml`) and loads the full `util.ConfigRoot` (`db`/
 `factum`/`web`/`worker`/`ldap_writeback` — NetBox/Lime/DNS/Icinga/LibreNMS/
-Oxidized settings live in the `Settings` DB row, not YAML) and
-`--debug`/`--loglevel`. boa treats most fields as required by default, so
-embedding the full root forces a config file to fill in every section
-regardless of whether the binary actually reads it. Binaries that run off
-the primary (`factum2-worker`, `factum2-dns`, `factum2-icinga`,
-`factum2-librenms`, `factum2-oxidized`, `factum2-prometheus`,
-`factum2-driver`, `factum2`) embed `cmdbase.ParamsAgent` instead, which loads
-the leaner `util.ConfigAgentRoot` (`factum`/`worker` only, default file
-`/etc/factum2/factum2-worker.yaml`). `factum2-device-sync` also embeds
+Oxidized settings live in the `Settings` DB row, not YAML). `ParamsAgent`
+loads the leaner `util.ConfigAgentRoot` (`factum`/`worker` only, default
+`/etc/factum2/factum2-worker.yaml`). The config struct is `kong:"-"`: YAML
+keys are not flags, and a missing file is an error from `AfterApply`.
+Both also supply `-d` / `--debug` and `-l` / `--loglevel`
+(`error`, `warn`, `info`, `debug`). A string flag with no default is
+`required:""`; bools are optional. `-f` before the subcommand (the systemd
+units) is moved onto the leaf before parse, because Kong accepts a
+command's flags only after the command name. `factum2 migrate` embeds
+`Params` (full `factum2.yaml`) even though that binary's other commands
+embed `ParamsAgent`. Binaries that run off the primary (`factum2-worker`,
+`factum2-dns`, `factum2-icinga`, `factum2-librenms`, `factum2-oxidized`,
+`factum2-prometheus`, `factum2-driver`, `factum2`, `factum2-certs`,
+`factum2-storage`) embed `ParamsAgent`. `factum2-device-sync` also embeds
 `ParamsAgent` but runs on the primary and uses REST (`util.WithoutHubSocket`)
-rather than the hub unix socket. `cmdbase.ShowConfig()` is the
-`show-config` for full-`Params` binaries; `cmdbase.ShowConfigAgent`
-(optional remote-config fetch) is the matching helper for `ParamsAgent`
-binaries. Follow this pattern (typed params struct + `RunFuncE`) rather
-than hand-rolling cobra commands.
+rather than the hub unix socket. `cmdbase.ShowConfigCmd` is `show-config`
+for full-`Params` binaries; `cmdbase.ShowConfigAgentCmd` (optional
+`Fetch` for remote config) is the matching command for `ParamsAgent`
+binaries. Add a command as a struct with `cmd:""` and a `Run() error`
+method.
 
 ### Frontend (`web/frontend`)
 

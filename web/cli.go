@@ -30,8 +30,8 @@ var standardRoles = map[string]string{
 // CreateAdminParams is the createadmin CLI. Password may come from -p,
 // FACTUM_ADMIN_PASSWORD, or an interactive prompt (in that order).
 type CreateAdminParams struct {
-	cmdbase.Params
-	Password string `short:"p" optional:"true" descr:"Admin password (FACTUM_ADMIN_PASSWORD or prompt if omitted)"`
+	cmdbase.Params `embed:""`
+	Password       string `short:"p" help:"Admin password (FACTUM_ADMIN_PASSWORD or prompt if omitted)"`
 }
 
 // CreateAdmin seeds roles and (re)creates the admin user.

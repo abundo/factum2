@@ -10,50 +10,45 @@ package main
 import (
 	"os"
 
-	"github.com/GiGurra/boa/pkg/boa"
+	"github.com/alecthomas/kong"
+
 	cmdbase "github.com/abundo/factum2/cmd"
 	"github.com/abundo/factum2/internal/buildinfo"
 	"github.com/abundo/factum2/internal/jobevent"
 	"github.com/abundo/factum2/internal/prometheus"
 	"github.com/abundo/factum2/internal/util"
-	"github.com/spf13/cobra"
 )
 
 type Params struct {
-	cmdbase.ParamsAgent
+	cmdbase.ParamsAgent `embed:""`
 }
 
-type SyncParams struct {
-	Params
-	Job bool `descr:"Emit structured job events (JSON lines) on stdout instead of human-readable output" optional:"true"`
+type syncCmd struct {
+	Params `embed:""`
+	Job    bool `short:"j" help:"${job}"`
+}
+
+type CLI struct {
+	Version    kong.VersionFlag           `short:"v" help:"Print version and quit"`
+	ShowConfig cmdbase.ShowConfigAgentCmd `cmd:"" help:"Show configuration"`
+	Sync       syncCmd                    `cmd:"" help:"Sync Prometheus snmp_exporter targets with factum"`
+}
+
+func (c *syncCmd) Run() error {
+	cmdbase.SetupLog(c.CommonParams)
+	client, err := prometheus.NewFactumPrometheusClient(&c.Config)
+	if err != nil {
+		return err
+	}
+	var reporter jobevent.Reporter = jobevent.NewConsoleReporter(os.Stdout)
+	if c.Job {
+		reporter = jobevent.NewStdoutReporter(os.Stdout)
+	}
+	return client.Sync(reporter)
 }
 
 func main() {
-	cmdbase.SetupCLI()
-
-	cmdbase.Run(boa.CmdT[boa.NoParams]{
-		Use:     "factum2-prometheus",
-		Short:   "Manage Prometheus snmp_exporter targets",
-		Version: buildinfo.Version,
-		SubCmds: boa.SubCmds(
-			cmdbase.ShowConfigAgent(func(fc *util.ConfigFactum) (any, error) { return prometheus.FetchRemoteConfig(fc) }),
-
-			boa.CmdT[SyncParams]{
-				Use:   "sync",
-				Short: "Sync Prometheus snmp_exporter targets with factum",
-				RunFuncE: func(p *SyncParams, cmd *cobra.Command, args []string) error {
-					cmdbase.SetupLog(p.CommonParams)
-					client, err := prometheus.NewFactumPrometheusClient(&p.Config)
-					if err != nil {
-						return err
-					}
-					var reporter jobevent.Reporter = jobevent.NewConsoleReporter(os.Stdout)
-					if p.Job {
-						reporter = jobevent.NewStdoutReporter(os.Stdout)
-					}
-					return client.Sync(reporter)
-				},
-			},
-		),
-	})
+	cli := &CLI{}
+	cli.ShowConfig.Fetch = func(fc *util.ConfigFactum) (any, error) { return prometheus.FetchRemoteConfig(fc) }
+	cmdbase.Run(cli, os.Args[1:], "factum2-prometheus", "Manage Prometheus snmp_exporter targets", buildinfo.Version)
 }

@@ -17,11 +17,11 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/GiGurra/boa/pkg/boa"
+	"github.com/alecthomas/kong"
+
 	cmdbase "github.com/abundo/factum2/cmd"
 	"github.com/abundo/factum2/internal/buildinfo"
 	"github.com/abundo/factum2/internal/worker"
-	"github.com/spf13/cobra"
 )
 
 // Params embeds cmdbase.ParamsAgent, not cmdbase.Params - factum2-worker
@@ -30,65 +30,60 @@ import (
 // there's no reason to force an operator to fill in unrelated required
 // fields (web.jwtsecret etc.) just to run this binary.
 type Params struct {
-	cmdbase.ParamsAgent
+	cmdbase.ParamsAgent `embed:""`
 }
 
-type RunParams struct {
-	Params
-	Command string `descr:"Name of the predefined command to run"`
+type startCmd struct {
+	Params `embed:""`
+}
+
+type runCmd struct {
+	Params  `embed:""`
+	Command string   `required:"" help:"Name of the predefined command to run"`
+	Args    []string `arg:"" optional:"" name:"arg"`
+}
+
+type CLI struct {
+	Version    kong.VersionFlag           `short:"v" help:"Print version and quit"`
+	Run        runCmd                     `cmd:"" help:"Ask the primary to dispatch a predefined command to every agent configured for it and stream output back"`
+	ShowConfig cmdbase.ShowConfigAgentCmd `cmd:"" help:"Show configuration"`
+	Start      startCmd                   `cmd:"" help:"Start the worker and run until stopped. worker.commands may be empty"`
+}
+
+func (c *startCmd) Run() error {
+	cmdbase.SetupLog(c.CommonParams)
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	w := worker.New(&c.Config.Worker)
+	w.SetStorageSocket(c.Config.Storage.Socket)
+	return w.Start(ctx)
+}
+
+func (c *runCmd) Run() error {
+	cmdbase.SetupLog(c.CommonParams)
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	exitCode, err := worker.RunRemote(ctx, &c.Config.Factum, c.Command, c.Args, func(msg worker.LogMsg) {
+		switch msg.Stream {
+		case worker.StreamStdout:
+			fmt.Println(msg.Data)
+		case worker.StreamStderr:
+			fmt.Fprintln(os.Stderr, msg.Data)
+		}
+	})
+	if err != nil {
+		return err
+	}
+	if exitCode != 0 {
+		os.Exit(exitCode)
+	}
+	return nil
 }
 
 func main() {
-	cmdbase.SetupCLI()
-
-	cmdbase.Run(boa.CmdT[boa.NoParams]{
-		Use:     "factum2-worker",
-		Short:   "Run factum background tasks dispatched by the primary over the hub transport",
-		Version: buildinfo.Version,
-		SubCmds: boa.SubCmds(
-			cmdbase.ShowConfigAgent(),
-
-			boa.CmdT[Params]{
-				Use:   "start",
-				Short: "Start the worker and run until stopped. worker.commands may be empty",
-				RunFuncE: func(p *Params, cmd *cobra.Command, args []string) error {
-					cmdbase.SetupLog(p.CommonParams)
-
-					ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-					defer stop()
-
-					w := worker.New(&p.Config.Worker)
-					w.SetStorageSocket(p.Config.Storage.Socket)
-					return w.Start(ctx)
-				},
-			},
-
-			boa.CmdT[RunParams]{
-				Use:   "run",
-				Short: "Ask the primary to dispatch a predefined command to every agent configured for it and stream output back",
-				RunFuncE: func(p *RunParams, cmd *cobra.Command, args []string) error {
-					cmdbase.SetupLog(p.CommonParams)
-
-					ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-					defer stop()
-
-					exitCode, err := worker.RunRemote(ctx, &p.Config.Factum, p.Command, args, func(msg worker.LogMsg) {
-						switch msg.Stream {
-						case worker.StreamStdout:
-							fmt.Println(msg.Data)
-						case worker.StreamStderr:
-							fmt.Fprintln(os.Stderr, msg.Data)
-						}
-					})
-					if err != nil {
-						return err
-					}
-					if exitCode != 0 {
-						os.Exit(exitCode)
-					}
-					return nil
-				},
-			},
-		),
-	})
+	cmdbase.Run(&CLI{}, os.Args[1:], "factum2-worker", "Run factum background tasks dispatched by the primary over the hub transport", buildinfo.Version)
 }
