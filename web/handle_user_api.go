@@ -203,7 +203,16 @@ func mePayload(db *gorm.DB, u models.User) map[string]any {
 		"dhcp_enabled":         ipam.DhcpEnabled(db),
 		"certs_enabled":        certs.Enabled(db),
 		"storage_enabled":      storage.Enabled(db),
+		"netbox_enabled":       netboxIntegrationEnabled(db),
 	}
+}
+
+func netboxIntegrationEnabled(db *gorm.DB) bool {
+	s, err := util.GetOrCreateSettings(db)
+	if err != nil || s == nil {
+		return false
+	}
+	return strings.TrimSpace(s.NetboxApiURL) != "" && strings.TrimSpace(s.NetboxApiToken) != ""
 }
 
 func toUserDTO(u models.User) models.UserDTO {

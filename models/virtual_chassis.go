@@ -16,6 +16,10 @@ type VirtualChassis struct {
 	MasterDeviceID uint `json:"master_device_id" gorm:"index"`
 }
 
+// TableName is the goose table. GORM would otherwise pluralize the
+// "sis" ending and query virtual_chasses.
+func (VirtualChassis) TableName() string { return "virtual_chassis" }
+
 const (
 	// VCMemberController is the NetBox virtual-chassis master.
 	VCMemberController = "controller"

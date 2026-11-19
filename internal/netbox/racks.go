@@ -114,12 +114,13 @@ func outerDimMM(n *int, unit netboxChoiceString) int {
 }
 
 type nbDeviceTypeREST struct {
-	ID          uint    `json:"id"`
-	Model       string  `json:"model"`
-	UHeight     float64 `json:"u_height"`
-	IsFullDepth bool    `json:"is_full_depth"`
-	FrontImage  *string `json:"front_image"`
-	RearImage   *string `json:"rear_image"`
+	ID              uint          `json:"id"`
+	Model           string        `json:"model"`
+	UHeight         float64       `json:"u_height"`
+	IsFullDepth     bool          `json:"is_full_depth"`
+	FrontImage      *string       `json:"front_image"`
+	RearImage       *string       `json:"rear_image"`
+	DefaultPlatform *nbNestedName `json:"default_platform"`
 }
 
 type nbDeviceRackREST struct {
@@ -165,6 +166,15 @@ func syncDeviceTypePhysical(db *gorm.DB, nb *netboxtool.NetboxClient, reporter j
 			dt.RearImage = *row.RearImage
 		}
 		if err := db.Model(&dt).Select("HeightTicks", "FullDepth", "FrontImage", "RearImage").Updates(&dt).Error; err != nil {
+			return err
+		}
+		var platformName string
+		var platformID uint
+		if row.DefaultPlatform != nil {
+			platformName = row.DefaultPlatform.Name
+			platformID = row.DefaultPlatform.ID
+		}
+		if err := applyDeviceTypePlatform(db, &dt, platformName, platformID); err != nil {
 			return err
 		}
 	}

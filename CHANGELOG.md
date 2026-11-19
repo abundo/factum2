@@ -5,8 +5,35 @@ here (`dev/release-notes.sh`); the full list is `git log <previous tag>..<tag>`.
 
 ## Unreleased
 
+### Fixed
+
+- NetBox sync looks up virtual chassis in `virtual_chassis`. GORM was
+  querying `virtual_chasses`, which does not exist.
+- Creating a device in NetBox reuses the interfaces NetBox already made
+  from the device type. Posting those names again returned
+  "Interface with this Device and Name already exists."
+
+### Changed
+
+- The new-device wizard asks whether to create the device in NetBox on
+  the manufacturer and device type step. Name is marked required. Site
+  and role are marked required when the device is also created in NetBox.
+- NetBox sync copies a device type's default platform onto the Factum
+  device type. Clearing that default in NetBox clears it here. Creating
+  a device fills that platform in.
+
 ### New
 
+- Creating or editing a Factum device picks its role from **DCIM → Device
+  roles**. Creating a device fills the platform from the device type.
+- **Devices → New** and **Provisioning → Config → New device** create a
+  device from its manufacturer and type, then its fields, then its
+  interface templates. Each interface can take an address from the prefix
+  tree. Search matches the prefix, description, VRF, and namespace.
+  Saving with no primary IP asks whether to continue or go back. When
+  NetBox is configured, **Also create in NetBox** creates the device,
+  interfaces, and addresses there and links the Factum row. A NetBox
+  failure leaves no Factum device.
 - NetBox rendered config context `snmp.community_ro` is stored on the
   device. Prometheus writes one snmp_exporter auth per distinct community
   (`worker.paths.prometheus_auths_file`) and selects it on that target.

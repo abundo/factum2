@@ -268,3 +268,53 @@ func TestSyncDeviceTypeTemplates(t *testing.T) {
 		t.Fatalf("templates = %d, want 1 (deduped)", n)
 	}
 }
+
+func TestSyncDeviceTypeDefaultPlatform(t *testing.T) {
+	db := newImportTestDB(t)
+	mfr := models.Manufacturer{Name: "Arista", Slug: "arista", Source: "netbox"}
+	if err := db.Create(&mfr).Error; err != nil {
+		t.Fatal(err)
+	}
+	dt := models.DeviceType{ManufacturerID: mfr.ID, Model: "DCS-7050", Slug: "dcs-7050", Source: "netbox", NetboxID: 12}
+	if err := db.Create(&dt).Error; err != nil {
+		t.Fatal(err)
+	}
+	local := models.Platform{Name: "Arista EOS", Slug: "arista-eos", Source: "factum"}
+	if err := db.Create(&local).Error; err != nil {
+		t.Fatal(err)
+	}
+	src := fakeDeviceTypeSrc{detail: &netboxtool.NetboxDeviceTypeDetail{
+		DefaultPlatform: &netboxtool.NetboxPlatform{ID: 9, Name: "Arista EOS"},
+	}}
+	devices := []*netboxtool.NBDevice{{Manufacturer: "Arista", ModelName: "DCS-7050"}}
+	if err := syncDeviceTypeTemplates(db, src, devices); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.First(&dt, dt.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if dt.PlatformID != local.ID {
+		t.Fatalf("platform_id = %d, want adopted %d", dt.PlatformID, local.ID)
+	}
+	var plat models.Platform
+	if err := db.First(&plat, local.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if plat.NetboxID != 9 || plat.Source != "netbox" || plat.Slug != "arista-eos" {
+		t.Fatalf("platform = %+v", plat)
+	}
+
+	src.detail.DefaultPlatform = nil
+	if err := syncDeviceTypeTemplates(db, src, devices); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.First(&dt, dt.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if dt.PlatformID != 0 {
+		t.Fatalf("platform_id = %d after NetBox cleared the default, want 0", dt.PlatformID)
+	}
+	if err := db.First(&plat, local.ID).Error; err != nil {
+		t.Fatal("clearing the device-type default deleted the platform row")
+	}
+}

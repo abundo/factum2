@@ -14,6 +14,7 @@ import {
   createInterface,
   deleteAddress,
   deleteInterface,
+  getDeviceRoles,
   getDeviceTypes,
   getManufacturers,
   getPlatforms,
@@ -101,7 +102,7 @@ function emptyDeviceForm() {
     platform_id: 0,
     site: '',
     site_id: 0,
-    role: '',
+    role: 0,
     status: 'active',
     comments: '',
     enabled: true,
@@ -120,6 +121,7 @@ const createForm = ref(emptyDeviceForm())
 const manufacturers = ref([])
 const deviceTypes = ref([])
 const platforms = ref([])
+const deviceRoles = ref([])
 const deletingDevice = ref(false)
 
 const isLocalDevice = computed(
@@ -141,6 +143,27 @@ const platformItems = computed(() => [
   { label: 'None', value: 0 },
   ...platforms.value.map((p) => ({ label: `${p.name} (${p.slug})`, value: p.id })),
 ])
+function roleName(value) {
+  if (value == null || value === '' || value === 0) return ''
+  return String(value).trim()
+}
+
+const roleItems = computed(() => {
+  const items = [{ label: 'None', value: 0 }]
+  const seen = new Set()
+  const sorted = deviceRoles.value.slice().sort((a, b) => a.name.localeCompare(b.name))
+  for (const role of sorted) {
+    const name = (role.name || '').trim()
+    if (!name || seen.has(name.toLowerCase())) continue
+    seen.add(name.toLowerCase())
+    items.push({ label: name, value: name })
+  }
+  const current = roleName(createForm.value.role)
+  if (current && !seen.has(current.toLowerCase())) {
+    items.push({ label: current, value: current })
+  }
+  return items
+})
 const statusItems = [
   { label: 'active', value: 'active' },
   { label: 'offline', value: 'offline' },
@@ -212,7 +235,7 @@ function deviceWritePayload(form) {
     platform_id: form.platform_id || 0,
     site_id: form.site_id || 0,
     site: form.site.trim(),
-    role: form.role.trim(),
+    role: roleName(form.role),
     status: form.status,
     comments: form.comments.trim(),
     enabled: !!form.enabled,
@@ -239,7 +262,7 @@ function fillFormFromDevice(d) {
     platform_id: plat?.id || 0,
     site: d.site ?? '',
     site_id: d.site_id || 0,
-    role: d.role ?? '',
+    role: d.role || 0,
     status: d.status || 'active',
     comments: d.comments ?? '',
     enabled: d.enabled !== false,
@@ -554,12 +577,19 @@ function loadDevice(row) {
       snapshotDescriptions()
       resetXcForm(data.optical_kind)
       const local = !data.netbox_id && data.cf_source !== 'netbox'
-      Promise.all([getManufacturers(), getDeviceTypes(), getPlatforms(), getSites()])
-        .then(([mfrs, types, plats, siteRows]) => {
+      Promise.all([
+        getManufacturers(),
+        getDeviceTypes(),
+        getPlatforms(),
+        getSites(),
+        getDeviceRoles(),
+      ])
+        .then(([mfrs, types, plats, siteRows, roleRows]) => {
           manufacturers.value = mfrs ?? []
           deviceTypes.value = types ?? []
           platforms.value = plats ?? []
           sites.value = siteRows ?? []
+          deviceRoles.value = roleRows ?? []
           if (local) fillFormFromDevice(data)
           else {
             createForm.value.site = data.site ?? ''
@@ -745,11 +775,40 @@ function onPickAddr(sel) {
   if (sel.vrf != null) addrForm.value.vrf = sel.vrf
 }
 
+const primaryWarnOpen = ref(false)
+
+function wouldHavePrimary() {
+  if (addrForm.value.management) return true
+  const d = device.value
+  if (!d) return false
+  const v4 = (d.primary_ipv4 || '').trim()
+  const v6 = (d.primary_ipv6 || '').trim()
+  const addr = addrForm.value.address.trim()
+  const editingV4 =
+    addr && (addr === v4 || (addrEditingId.value && addrEditingId.value === d.primary_ipv4_id))
+  const editingV6 =
+    addr && (addr === v6 || (addrEditingId.value && addrEditingId.value === d.primary_ipv6_id))
+  return (!!v4 && !editingV4) || (!!v6 && !editingV6)
+}
+
 function saveNewAddr() {
   if (!addrForm.value.address.trim()) {
     toast.add({ color: 'error', title: 'Address is required' })
     return
   }
+  if (!wouldHavePrimary()) {
+    primaryWarnOpen.value = true
+    return
+  }
+  commitAddr()
+}
+
+function continueWithoutPrimary() {
+  primaryWarnOpen.value = false
+  commitAddr()
+}
+
+function commitAddr() {
   addrSaving.value = true
   const payload = {
     interface_id: addrForm.value.interface_id,
@@ -1132,7 +1191,13 @@ onMounted(() => {
         </div>
 
         <label for="device-role" class="font-bold whitespace-nowrap">Role</label>
-        <UInput v-if="isLocalDevice" id="device-role" v-model="createForm.role" class="w-full" />
+        <USelect
+          v-if="isLocalDevice"
+          id="device-role"
+          v-model="createForm.role"
+          :items="roleItems"
+          class="w-full"
+        />
         <UInput v-else id="device-role" :model-value="device.role || ''" disabled class="w-full" />
 
         <template v-if="!isLocalDevice && device.virtual_chassis">
@@ -1152,7 +1217,9 @@ onMounted(() => {
             </div>
             <ul v-if="device.virtual_chassis.members?.length" class="mt-1 space-y-0.5">
               <li v-for="member in device.virtual_chassis.members" :key="member.device_id">
-                <span :class="member.device_id === device.id ? 'font-medium' : ''">{{ member.name }}</span>
+                <span :class="member.device_id === device.id ? 'font-medium' : ''">{{
+                  member.name
+                }}</span>
                 <span class="text-muted-color"> · {{ chassisMemberRole(member) }}</span>
               </li>
             </ul>
@@ -1655,6 +1722,31 @@ onMounted(() => {
   </FormModal>
 
   <IpamAddressPicker v-model:open="addrPickerOpen" :vrf="addrPickerVrf" @select="onPickAddr" />
+
+  <UModal
+    v-model:open="primaryWarnOpen"
+    title="No primary IP address"
+    :dismissible="false"
+    :ui="{ overlay: 'z-[70]', content: 'z-[70]' }"
+  >
+    <template #body>
+      <p class="text-sm">
+        This device has no primary IP address. Continue without one, or go back and mark this
+        address as the management IP.
+      </p>
+    </template>
+    <template #footer>
+      <div class="flex w-full justify-end gap-2">
+        <UButton
+          label="Go back"
+          color="neutral"
+          variant="outline"
+          @click="primaryWarnOpen = false"
+        />
+        <UButton label="Continue" @click="continueWithoutPrimary" />
+      </div>
+    </template>
+  </UModal>
 
   <ServiceEditDialog
     v-model:open="serviceDialogOpen"

@@ -130,10 +130,30 @@ type deviceTypeTemplateSource interface {
 	GetDeviceType(manufacturer, model string) (*netboxtool.NetboxDeviceTypeDetail, error)
 }
 
-// syncDeviceTypeTemplates pulls NetBox interface templates for each distinct
-// manufacturer+model in nbDevices and upserts them onto the matching
-// Factum DeviceType. A missing/unreadable device type is skipped so a
-// GraphQL failure cannot abort the rest of the sync.
+// applyDeviceTypePlatform writes a NetBox device type's default platform
+// onto the Factum catalog row. An empty name clears a previous default.
+// The platform row itself is left in place; other devices may still use it.
+func applyDeviceTypePlatform(db *gorm.DB, dt *models.DeviceType, name string, netboxID uint) error {
+	var id uint
+	if strings.TrimSpace(name) != "" {
+		row, err := upsertPlatform(db, name, netboxID)
+		if err != nil {
+			return err
+		}
+		id = row.ID
+	}
+	if dt.PlatformID == id {
+		return nil
+	}
+	dt.PlatformID = id
+	return db.Model(dt).Update("platform_id", id).Error
+}
+
+// syncDeviceTypeTemplates pulls NetBox interface templates and the device
+// type's default platform for each distinct manufacturer+model in nbDevices
+// and writes them onto the matching Factum DeviceType. A missing or
+// unreadable device type is skipped so a GraphQL failure cannot abort the
+// rest of the sync.
 func syncDeviceTypeTemplates(db *gorm.DB, src deviceTypeTemplateSource, nbDevices []*netboxtool.NBDevice) error {
 	if src == nil {
 		return nil
@@ -171,6 +191,15 @@ func syncDeviceTypeTemplates(db *gorm.DB, src deviceTypeTemplateSource, nbDevice
 			return err
 		}
 		if err := upsertInterfaceTemplates(db, dt.ID, detail.Interfaces); err != nil {
+			return err
+		}
+		var platformName string
+		var platformID uint
+		if detail.DefaultPlatform != nil {
+			platformName = detail.DefaultPlatform.Name
+			platformID = detail.DefaultPlatform.ID
+		}
+		if err := applyDeviceTypePlatform(db, &dt, platformName, platformID); err != nil {
 			return err
 		}
 	}

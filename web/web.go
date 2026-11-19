@@ -467,6 +467,7 @@ func GUI(p *GuiParams) error {
 	ipamg.DELETE("/namespaces/:id/prefixes/:prefixId", ctrl.ApiIpamPrefixDelete, ctrl.RequireWrite)
 	ipamg.GET("/namespaces/:id/tree", ctrl.ApiIpamTree, ctrl.RequireRead)
 	ipamg.GET("/tree", ctrl.ApiIpamForest, ctrl.RequireRead)
+	ipamg.GET("/tree/search", ctrl.ApiIpamForestSearch, ctrl.RequireRead)
 	ipamg.GET("/vrfs", ctrl.ApiIpamVRFListAll, ctrl.RequireRead)
 	ipamg.GET("/prefixes/:prefixId/hosts", ctrl.ApiIpamPrefixHosts, ctrl.RequireRead)
 	ipamg.GET("/asn-ranges", ctrl.ApiIpamASNRangeList, ctrl.RequireRead)

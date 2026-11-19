@@ -26,7 +26,12 @@ const emit = defineEmits(['toggle', 'select'])
           {{ expanded[node.key] ? '−' : '+' }}
         </span>
         <span v-else class="w-4 shrink-0" />
-        <span>{{ node.title }}</span>
+        <span class="min-w-0">
+          <span>{{ node.title }}</span>
+          <span v-if="node.description" class="block truncate text-xs text-muted-color font-sans">
+            {{ node.description }}
+          </span>
+        </span>
       </button>
       <div v-if="expanded[node.key] && node.children?.length" class="ml-3">
         <IpamPickerTree

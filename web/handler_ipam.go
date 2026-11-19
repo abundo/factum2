@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/abundo/factum2/internal/ipam"
 	"github.com/abundo/factum2/models"
@@ -390,6 +391,25 @@ func (ctrl *Controller) ApiIpamTree(c *echo.Context) error {
 		return c.JSON(http.StatusBadRequest, map[string]any{"error": "invalid id"})
 	}
 	nodes, err := ipam.Tree(ctrl.DB, id, c.QueryParam("prefix"))
+	if err != nil {
+		return ipamWriteError(c, err)
+	}
+	return c.JSON(http.StatusOK, nodes)
+}
+
+// ApiIpamForestSearch prunes the prefix forest to q. vrf, when present,
+// limits the tree: empty is the default VRF, otherwise an exact name.
+func (ctrl *Controller) ApiIpamForestSearch(c *echo.Context) error {
+	q := strings.TrimSpace(c.QueryParam("q"))
+	if q == "" {
+		return c.JSON(http.StatusBadRequest, map[string]any{"error": "q is required"})
+	}
+	var vrf *string
+	if c.Request().URL.Query().Has("vrf") {
+		v := c.QueryParam("vrf")
+		vrf = &v
+	}
+	nodes, err := ipam.ForestSearch(ctrl.DB, q, vrf)
 	if err != nil {
 		return ipamWriteError(c, err)
 	}

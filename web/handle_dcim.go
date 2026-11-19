@@ -12,6 +12,7 @@ import (
 
 	"github.com/abundo/factum2/internal/cfgmgmt"
 	"github.com/abundo/factum2/internal/ipam"
+	"github.com/abundo/factum2/internal/netboxtool"
 	"github.com/abundo/factum2/internal/optical"
 	"github.com/abundo/factum2/models"
 	"github.com/labstack/echo/v5"
@@ -591,9 +592,10 @@ func httpErrorJSON(c *echo.Context, err error) error {
 	return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
 }
 
-// ApiDeviceCreate inserts a Factum-local device (NetboxID=0, CfSource=factum).
-// Manufacturer/model/platform names are copied from catalog rows so the
-// existing denormalized Device columns stay populated for list/detail views.
+// ApiDeviceCreate inserts a device and copies its device-type interface
+// templates. Addresses in dto.Interfaces are assigned onto those ports.
+// CreateInNetbox also creates the device in NetBox and stamps the NetBox
+// ids; a NetBox failure rolls the Factum row back.
 func (ctrl *Controller) ApiDeviceCreate(c *echo.Context) error {
 	var dto models.DeviceCreateDTO
 	if err := c.Bind(&dto); err != nil {
@@ -603,11 +605,47 @@ func (ctrl *Controller) ApiDeviceCreate(c *echo.Context) error {
 	if err := applyDeviceWrite(ctrl.DB, &device, dto); err != nil {
 		return httpErrorJSON(c, err)
 	}
-	if err := ctrl.DB.Create(&device).Error; err != nil {
-		return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
+	var nb *netboxtool.NetboxClient
+	if dto.CreateInNetbox {
+		if device.VM {
+			return c.JSON(http.StatusBadRequest, map[string]any{"error": "virtual machines are created in Factum only"})
+		}
+		// Open the client before the transaction. The test database allows
+		// one connection, and reading settings inside the transaction deadlocks.
+		var err error
+		nb, err = ctrl.netboxClientIfConfigured()
+		if err != nil {
+			return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		}
+		if nb == nil {
+			return c.JSON(http.StatusBadRequest, map[string]any{"error": "NetBox is not configured"})
+		}
 	}
-	if err := instantiateDeviceTypeInterfaces(ctrl.DB, device.ID, device.DeviceTypeID); err != nil {
-		return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
+	err := ctrl.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&device).Error; err != nil {
+			return err
+		}
+		if err := instantiateDeviceTypeInterfaces(tx, device.ID, device.DeviceTypeID); err != nil {
+			return err
+		}
+		if err := applyCreatedInterfaceAddresses(tx, device.ID, dto.Interfaces); err != nil {
+			return err
+		}
+		if err := tx.First(&device, device.ID).Error; err != nil {
+			return err
+		}
+		if nb != nil {
+			if err := pushCreatedDeviceToNetbox(tx, nb, &device); err != nil {
+				return err
+			}
+			if err := tx.First(&device, device.ID).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return httpErrorJSON(c, err)
 	}
 	return c.JSON(http.StatusCreated, device)
 }

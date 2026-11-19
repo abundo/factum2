@@ -29,6 +29,7 @@ export const useAuthStore = defineStore('auth', {
     dhcpEnabled: (state) => !!state.user?.dhcp_enabled,
     certsEnabled: (state) => !!state.user?.certs_enabled,
     storageEnabled: (state) => !!state.user?.storage_enabled,
+    netboxEnabled: (state) => !!state.user?.netbox_enabled,
   },
   actions: {
     async fetchCurrentUser() {

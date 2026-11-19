@@ -587,10 +587,12 @@ func Slugify(s string) string {
 	return strings.Trim(s, "-")
 }
 
-// DeviceCreateDTO is the POST/PUT /api/device body for a Factum-local device
-// (NetboxID stays 0, CfSource is "factum"). Manufacturer/model/platform
+// DeviceCreateDTO is the POST/PUT /api/device body. A Factum-only create
+// keeps NetboxID 0 and CfSource "factum". CreateInNetbox also writes the
+// device to NetBox and stamps those ids. Manufacturer/model/platform
 // strings on Device are copied from the catalog rows at create time.
 // Pointer bools distinguish omitted (leave existing / default) from false.
+// Interfaces and CreateInNetbox are ignored on update.
 type DeviceCreateDTO struct {
 	Name         string `json:"name"`
 	DeviceTypeID uint   `json:"device_type_id"`
@@ -615,6 +617,31 @@ type DeviceCreateDTO struct {
 	CfBackupOxidized  *bool  `json:"cf_backup_oxidized"`
 	CfAlarmInterfaces *bool  `json:"cf_alarm_interfaces"`
 	OpticalKind       string `json:"optical_kind"`
+	// CreateInNetbox also creates the device, its interfaces, and the
+	// addresses below in NetBox. Ignored on update.
+	CreateInNetbox bool `json:"create_in_netbox"`
+	// Interfaces carries addresses to assign after the device type's
+	// templates are copied. Ignored on update.
+	Interfaces []DeviceInterfaceInput `json:"interfaces"`
+}
+
+// DeviceInterfaceInput is one interface on a device being created.
+// Name matches a device-type template, or is created when it does not.
+type DeviceInterfaceInput struct {
+	Name      string               `json:"name"`
+	Type      string               `json:"type"`
+	Addresses []DeviceAddressInput `json:"addresses"`
+}
+
+// DeviceAddressInput is one address to put on that interface.
+// Primary marks it as the device's primary address for its family.
+type DeviceAddressInput struct {
+	Address  string `json:"address"`
+	DNSName  string `json:"dns_name"`
+	VRF      string `json:"vrf"`
+	Role     string `json:"role"`
+	PrefixID uint   `json:"prefix_id"`
+	Primary  bool   `json:"primary"`
 }
 
 // Tag is shared by device-tags and interface-tags: exactly one of

@@ -1,0 +1,268 @@
+package web
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/abundo/factum2/internal/netboxtool"
+	"github.com/abundo/factum2/models"
+	"github.com/labstack/echo/v5"
+	"gorm.io/gorm"
+)
+
+func applyCreatedInterfaceAddresses(tx *gorm.DB, deviceID uint, inputs []models.DeviceInterfaceInput) error {
+	for _, in := range inputs {
+		name := strings.TrimSpace(in.Name)
+		if name == "" {
+			continue
+		}
+		var iface models.Interface
+		err := tx.Where("device_id = ? AND name = ?", deviceID, name).First(&iface).Error
+		if err != nil {
+			if !errors.Is(err, gorm.ErrRecordNotFound) {
+				return err
+			}
+			typ := strings.TrimSpace(in.Type)
+			if typ == "" {
+				typ = "other"
+			}
+			iface = models.Interface{DeviceID: deviceID, Name: name, Type: typ, Enabled: true}
+			if err := tx.Create(&iface).Error; err != nil {
+				return err
+			}
+		}
+		for _, addr := range in.Addresses {
+			raw := strings.TrimSpace(addr.Address)
+			if raw == "" {
+				return echo.NewHTTPError(http.StatusBadRequest, "address is required")
+			}
+			var pref *uint
+			if addr.PrefixID != 0 {
+				id := addr.PrefixID
+				pref = &id
+			}
+			var mgmt *bool
+			if addr.Primary {
+				on := true
+				mgmt = &on
+			}
+			row := models.Address{}
+			dto := models.AddressCreateDTO{
+				InterfaceID: iface.ID,
+				Address:     raw,
+				DNSName:     addr.DNSName,
+				VRF:         addr.VRF,
+				Role:        addr.Role,
+				PrefixID:    pref,
+				Management:  mgmt,
+			}
+			if err := applyAddressWrite(tx, &row, dto, true); err != nil {
+				return err
+			}
+			if err := tx.Create(&row).Error; err != nil {
+				return err
+			}
+			if err := syncDevicePrimaryFromAddress(tx, &row, mgmt); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// pushCreatedDeviceToNetbox creates the Factum device in NetBox and stamps
+// the returned ids. On failure it deletes the NetBox device it created.
+// nb is opened before the caller's transaction so a one-connection
+// database does not deadlock on the settings read.
+func pushCreatedDeviceToNetbox(tx *gorm.DB, nb *netboxtool.NetboxClient, device *models.Device) error {
+	var dt models.DeviceType
+	if err := tx.First(&dt, device.DeviceTypeID).Error; err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "device type not found")
+	}
+	if dt.NetboxID == 0 {
+		return echo.NewHTTPError(http.StatusBadRequest, "device type is not in NetBox")
+	}
+	if device.SiteID == 0 {
+		return echo.NewHTTPError(http.StatusBadRequest, "NetBox requires a site")
+	}
+	var site models.Site
+	if err := tx.First(&site, device.SiteID).Error; err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "site not found")
+	}
+	if site.NetboxKind != models.SiteNetboxKindSite || site.NetboxID == 0 {
+		return echo.NewHTTPError(http.StatusBadRequest, "pick a site that exists in NetBox")
+	}
+	roleID, err := netboxRoleID(tx, device.Role)
+	if err != nil {
+		return err
+	}
+	var platformID uint
+	if device.PlatformID != 0 {
+		var plat models.Platform
+		if err := tx.First(&plat, device.PlatformID).Error; err != nil {
+			return echo.NewHTTPError(http.StatusBadRequest, "platform not found")
+		}
+		if plat.NetboxID == 0 {
+			return echo.NewHTTPError(http.StatusBadRequest, "platform is not in NetBox")
+		}
+		platformID = plat.NetboxID
+	}
+
+	payload := map[string]any{
+		"device_type": dt.NetboxID,
+		"site":        site.NetboxID,
+		"status":      device.Status,
+	}
+	if roleID != 0 {
+		payload["role"] = roleID
+	}
+	if platformID != 0 {
+		payload["platform"] = platformID
+	}
+	if strings.TrimSpace(device.Comments) != "" {
+		payload["comments"] = device.Comments
+	}
+	created, err := nb.CreateDevice(device.Name, payload)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadGateway, "NetBox: "+err.Error())
+	}
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = nb.DeleteDevice(int(created.ID))
+		}
+	}()
+
+	var ifaces []models.Interface
+	if err := tx.Where("device_id = ?", device.ID).Find(&ifaces).Error; err != nil {
+		return err
+	}
+	listed, err := nb.DeviceInterfaces(created.ID)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadGateway, "NetBox: "+err.Error())
+	}
+	existing := map[string]uint{}
+	for _, row := range listed {
+		existing[row.Name] = row.ID
+	}
+	ifaceNetbox := map[uint]uint{}
+	for _, iface := range ifaces {
+		nbID, ok := existing[iface.Name]
+		if !ok {
+			extra := map[string]any{}
+			if typ := strings.TrimSpace(iface.Type); typ != "" && typ != "other" {
+				extra["type"] = typ
+			}
+			if iface.Description != "" {
+				extra["description"] = iface.Description
+			}
+			nbIface, err := nb.CreateInterfaceWithOptions(created.ID, iface.Name, extra)
+			if err != nil {
+				return echo.NewHTTPError(http.StatusBadGateway, "NetBox: "+err.Error())
+			}
+			nbID = nbIface.ID
+		}
+		if err := tx.Model(&models.Interface{}).Where("id = ?", iface.ID).Update("netbox_id", nbID).Error; err != nil {
+			return err
+		}
+		ifaceNetbox[iface.ID] = nbID
+	}
+
+	var addrs []models.Address
+	if len(ifaces) > 0 {
+		ids := make([]uint, len(ifaces))
+		for i, iface := range ifaces {
+			ids[i] = iface.ID
+		}
+		if err := tx.Where("interface_id IN ?", ids).Find(&addrs).Error; err != nil {
+			return err
+		}
+	}
+	var primary4, primary6 uint
+	for _, addr := range addrs {
+		extra := map[string]any{}
+		if vrfID, err := netboxVRFID(tx, addr.VRF); err != nil {
+			return err
+		} else if vrfID != 0 {
+			extra["vrf"] = vrfID
+		}
+		if addr.DNSName != "" {
+			extra["dns_name"] = addr.DNSName
+		}
+		if addr.Role != "" {
+			extra["role"] = addr.Role
+		}
+		nbAddr, err := nb.CreateInterfaceAddress(ifaceNetbox[addr.InterfaceID], addr.Address, extra)
+		if err != nil {
+			return echo.NewHTTPError(http.StatusBadGateway, "NetBox: "+err.Error())
+		}
+		if err := tx.Model(&models.Address{}).Where("id = ?", addr.ID).Update("netbox_id", nbAddr.NetboxID).Error; err != nil {
+			return err
+		}
+		if device.PrimaryIPv4ID == addr.ID {
+			primary4 = nbAddr.NetboxID
+		}
+		if device.PrimaryIPv6ID == addr.ID {
+			primary6 = nbAddr.NetboxID
+		}
+	}
+
+	changes := map[string]any{
+		"custom_fields": map[string]any{
+			netboxtool.SourceField: netboxtool.FormatSourceRef("factum", strconv.FormatUint(uint64(device.ID), 10)),
+		},
+	}
+	if primary4 != 0 {
+		changes["primary_ip4"] = primary4
+	}
+	if primary6 != 0 {
+		changes["primary_ip6"] = primary6
+	}
+	if err := nb.UpdateDevice(created.ID, changes); err != nil {
+		return echo.NewHTTPError(http.StatusBadGateway, "NetBox: "+err.Error())
+	}
+
+	if err := tx.Model(&models.Device{}).Where("id = ?", device.ID).Updates(map[string]any{
+		"netbox_id":    created.ID,
+		"model_id":     dt.NetboxID,
+		"role_id":      roleID,
+		"cf_source":    "netbox",
+		"cf_source_id": created.ID,
+	}).Error; err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
+}
+
+func netboxRoleID(tx *gorm.DB, name string) (uint, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return 0, nil
+	}
+	var rows []models.DeviceRole
+	if err := tx.Where("LOWER(name) = LOWER(?) AND netbox_id <> 0", name).Find(&rows).Error; err != nil {
+		return 0, err
+	}
+	if len(rows) == 0 {
+		return 0, echo.NewHTTPError(http.StatusBadRequest, "role is not in NetBox")
+	}
+	return rows[0].NetboxID, nil
+}
+
+func netboxVRFID(tx *gorm.DB, name string) (uint, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || strings.EqualFold(name, "default") {
+		return 0, nil
+	}
+	var rows []models.IpamVRF
+	if err := tx.Where("LOWER(name) = LOWER(?) AND netbox_id <> 0", name).Find(&rows).Error; err != nil {
+		return 0, err
+	}
+	if len(rows) == 0 {
+		return 0, echo.NewHTTPError(http.StatusBadRequest, "VRF is not in NetBox")
+	}
+	return rows[0].NetboxID, nil
+}

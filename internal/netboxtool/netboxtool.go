@@ -1675,6 +1675,33 @@ func (nb *NetboxClient) InterfaceCreate(device_id int, name string) (*NetboxInte
 	return &result, nil
 }
 
+// DeviceInterfaces lists the interfaces NetBox already has on a device.
+// Creating a device from a device type instantiates those templates, so a
+// later POST of the same name is rejected.
+func (nb *NetboxClient) DeviceInterfaces(deviceID uint) ([]NetboxInterfaceREST, error) {
+	var out []NetboxInterfaceREST
+	endpoint := "/api/dcim/interfaces/?device_id=" + strconv.FormatUint(uint64(deviceID), 10) + "&limit=" + strconv.Itoa(restPageSize)
+	for endpoint != "" {
+		var page struct {
+			Next    *string               `json:"next"`
+			Results []NetboxInterfaceREST `json:"results"`
+		}
+		if err := nb.restGet(endpoint, &page); err != nil {
+			return nil, err
+		}
+		out = append(out, page.Results...)
+		if page.Next == nil {
+			break
+		}
+		next, err := url.Parse(*page.Next)
+		if err != nil {
+			return nil, fmt.Errorf("netbox interfaces: parse next page url: %w", err)
+		}
+		endpoint = "/api/dcim/interfaces/?" + next.RawQuery
+	}
+	return out, nil
+}
+
 // CreateInterfaceWithOptions is InterfaceCreate plus arbitrary extra REST
 // fields (e.g. "type": "lag", "vrf": {"name": ...}) - for callers that
 // know more about the interface being created than InterfaceCreate's

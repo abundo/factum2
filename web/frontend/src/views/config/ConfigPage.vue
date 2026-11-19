@@ -38,6 +38,7 @@ import {
   updateServiceType as updateServiceRowType,
 } from '@/api/services'
 import ConfigBundleDialog from '@/components/ConfigBundleDialog.vue'
+import DeviceCreateWizard from '@/components/DeviceCreateWizard.vue'
 import DeviceDetailDialog from '@/components/DeviceDetailDialog.vue'
 import ConfigNodeInspector from '@/components/ConfigNodeInspector.vue'
 import ConfigScopeTree from '@/components/ConfigScopeTree.vue'
@@ -65,6 +66,9 @@ const { confirmDelete, ask } = useConfirm()
 const treeRef = ref(null)
 const deviceDetailOpen = ref(false)
 const deviceDetailId = ref(0)
+const createDeviceOpen = ref(false)
+const createDeviceParentId = ref(null)
+const createDeviceSiteId = ref(0)
 const filter = ref('')
 const saving = ref(false)
 const tab = ref('tree')
@@ -349,6 +353,7 @@ function itemsFor(node) {
     items.push({ id: 'sep' }, { id: 'add-folder', label: 'Add child folder' })
     items.push({ id: 'add-site', label: 'Add site' })
     items.push({ id: 'add-location', label: 'Add location' })
+    items.push({ id: 'create-device', label: 'Create device' })
     items.push({ id: 'attach-device', label: 'Attach device' })
     items.push({ id: 'add-parameter', label: 'Add parameter object' })
     items.push({ id: 'add-resource', label: 'Add resource' })
@@ -616,6 +621,10 @@ async function runMenu(id) {
   if (id === 'add-resource' && canAddResource(node?.kind)) {
     form.value = { parent_id: node?.id, name: '', kind: 'resource' }
     dialog.value = 'resource'
+    return
+  }
+  if (id === 'create-device') {
+    openCreateDevice(node)
     return
   }
   if (id === 'attach-device') {
@@ -1733,6 +1742,53 @@ function deleteEditedAssignment() {
   runConfirmed({ kind: 'assignment', id: form.value.id, label: name })
 }
 
+function siteIdForScope(id) {
+  let current = id
+  const seen = new Set()
+  while (current && !seen.has(current)) {
+    seen.add(current)
+    const scope = scopesById.value[current]
+    if (!scope) break
+    if (scope.site_id) return scope.site_id
+    current = scope.parent_id
+  }
+  return 0
+}
+
+function globalScopeId() {
+  const root = Object.values(scopesById.value).find(
+    (s) => s.kind === 'folder' && s.name === 'global' && !s.parent_id,
+  )
+  return root?.id ?? null
+}
+
+function openCreateDevice(node) {
+  createDeviceParentId.value = node?.id || globalScopeId()
+  createDeviceSiteId.value = siteIdForScope(node?.id) || 0
+  createDeviceOpen.value = true
+}
+
+async function onDeviceCreated(device) {
+  const parent = createDeviceParentId.value
+  if (parent && device?.id) {
+    try {
+      await createScope({ parent_id: parent, kind: 'device', device_id: device.id })
+    } catch (err) {
+      toast.add({
+        color: 'error',
+        title: 'Device created',
+        description: errMsg(err, 'Could not place it in the tree.'),
+      })
+    }
+  }
+  reloadKey.value += 1
+  loadScopesIndex()
+  if (device?.id) {
+    deviceDetailId.value = device.id
+    deviceDetailOpen.value = true
+  }
+}
+
 function onDocClick() {
   if (menu.value.open) closeMenu()
 }
@@ -1760,6 +1816,14 @@ onBeforeUnmount(() => {
     <div class="flex flex-wrap gap-2 items-center justify-between mb-3 shrink-0">
       <h4 class="m-0">Config</h4>
       <div class="flex gap-2">
+        <UButton
+          v-if="authStore.canWrite"
+          icon="i-lucide-plus"
+          variant="outline"
+          color="neutral"
+          label="New device"
+          @click="openCreateDevice(null)"
+        />
         <UButton
           v-if="authStore.canWrite"
           icon="i-lucide-plus"
@@ -2702,5 +2766,11 @@ onBeforeUnmount(() => {
     v-model:open="deviceDetailOpen"
     :device-id="deviceDetailId"
     @changed="onDeviceDetailChanged"
+  />
+
+  <DeviceCreateWizard
+    v-model:open="createDeviceOpen"
+    :initial-site-id="createDeviceSiteId"
+    @created="onDeviceCreated"
   />
 </template>

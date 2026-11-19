@@ -55,6 +55,14 @@ export function getForest(parent) {
   return http.get('/ipam/tree', { params: parent ? { parent } : {} }).then((res) => res.data ?? [])
 }
 
+// searchForest filters the prefix tree. vrf is omitted for every VRF,
+// '' for the default VRF, or a VRF name.
+export function searchForest(q, vrf) {
+  const params = { q }
+  if (vrf !== undefined && vrf !== null) params.vrf = vrf
+  return http.get('/ipam/tree/search', { params }).then((res) => res.data ?? [])
+}
+
 export function listVrfs() {
   return http.get('/ipam/vrfs').then((res) => res.data ?? [])
 }

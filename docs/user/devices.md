@@ -6,18 +6,45 @@ order: 20
 # Devices
 
 Devices can be synced from NetBox (and, when enabled, BECS via NetBox) or
-created locally in Factum. Local devices are independent of NetBox: they
-are not pushed there, and a NetBox sync will not overwrite or delete them.
+created in Factum. A device that stays in Factum is independent of NetBox:
+it is not pushed there, and a NetBox sync will not overwrite or delete it.
 
-Create a local device from **DCIM → Devices → New**. Manufacturers, device
-types, platforms, and interface types are a shared catalog: NetBox sync
-fills the same tables (source `netbox`) that you can also create locally
-(source `factum`). Pick an existing type from either source. Platform is
-optional; its slug should match a driver such as `eos` or `sros` if you
-want interface refresh. Check **VM** when the new device is a virtual
-machine. Picking a device type marked VM checks that for you; you can
-still change it before creating. NetBox sync sets the same flag:
-virtual machines are VMs, physical devices are not.
+**Devices → New** and **Provisioning → Config → New device** open the same
+wizard. It asks for a manufacturer and a device type, and, when NetBox
+is configured, whether to create the device there too. Then it asks for
+the device fields, then the interface templates for that type. Name is
+required. Site and role are required when the device is also created in
+NetBox. The role is a choice from **DCIM → Device roles** (the same list
+when editing a Factum device).
+The device type's platform is filled in on the new device; change it
+before creating if this device uses another platform. On each interface,
+**Assign IP** opens the prefix tree (IP address management must be on).
+Search matches the prefix, its description, and the VRF or namespace
+around it — `172.25.250` and `loopback` both narrow the tree. Pick a
+prefix, then a free address. Mark one address as the primary. Creating
+the device with no primary asks whether to continue or go back and assign
+one. Saving an address on an existing device asks the same question when
+that device would still have no primary IP.
+
+When NetBox is configured, **Also create in NetBox** on the first step
+creates the device, its interfaces, and those addresses in NetBox and
+links the Factum row to that device. NetBox already creates the device
+type's interfaces, and Factum uses those instead of adding them again.
+Leave it off to keep the device in Factum only. A virtual machine, a
+device type that exists only in Factum, or a site that is not a NetBox
+site cannot be created in NetBox. The role must already exist in NetBox,
+and a platform, when filled in, must too. If NetBox rejects the create,
+the Factum device is not saved. A device created this way is a NetBox
+device afterwards, so the detail dialog treats it as synced.
+
+Manufacturers, device types, platforms, and interface types are a shared
+catalog: NetBox sync fills the same tables (source `netbox`) that you can
+also create locally (source `factum`). Pick an existing type from either
+source. Platform is optional; its slug should match a driver such as
+`eos` or `sros` if you want interface refresh. Check **VM** when the new
+device is a virtual machine. Picking a device type marked VM checks that
+for you; you can still change it before creating. NetBox sync sets the
+same flag: virtual machines are VMs, physical devices are not.
 
 **DCIM → Device roles** lists roles from NetBox and roles that exist only
 in Factum. Leave **NetBox** off to keep a role local. Turn it on to create
@@ -44,7 +71,9 @@ interfaces are read-only here.
 **DCIM → Device types** opens the same tabbed detail dialog as a device
 (Overview and Interfaces). Mark a type **VM** when devices of that type
 are virtual machines. NetBox sync sets that flag on the type from the
-device it imports. VLAN and Oxidized tabs are device-only. The
+device it imports, and copies the device type's default platform onto
+the Factum type. Clearing the default in NetBox clears it here.
+VLAN and Oxidized tabs are device-only. The
 Interfaces tab holds port templates for that type (synced from NetBox, or
 created locally). Range names such as `Ethernet[1-48]` create one template
 per expanded name. Creating a local device copies those templates onto it.

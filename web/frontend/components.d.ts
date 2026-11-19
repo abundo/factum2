@@ -22,6 +22,7 @@ declare module 'vue' {
     CustomBranding: typeof import('./src/components/CustomBranding.vue')['default']
     DcimDetailDialog: typeof import('./src/components/DcimDetailDialog.vue')['default']
     DestinationFilterFields: typeof import('./src/components/DestinationFilterFields.vue')['default']
+    DeviceCreateWizard: typeof import('./src/components/DeviceCreateWizard.vue')['default']
     DeviceDetailDialog: typeof import('./src/components/DeviceDetailDialog.vue')['default']
     DeviceInterfacePicker: typeof import('./src/components/DeviceInterfacePicker.vue')['default']
     DevicePairCables: typeof import('./src/components/dcim/DevicePairCables.vue')['default']

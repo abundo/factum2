@@ -17,14 +17,14 @@ to add folders, sites, locations, parameter objects, resource objects,
 CLI objects, and services, or to attach a device. Drag to move a node
 (the API rejects illegal parents).
 
-| Kind | What it is |
-| --- | --- |
-| Folder / region / site / location | Organizational. Region, site, and location are folder variants. NetBox sync creates these under `global`. |
-| Device | A DCIM device. NetBox sync places each device under its site (or under `global` when it has none). Detach does not delete inventory. Interfaces are managed children. |
-| Parameter object | Named assignments (MTU, AS number, …). They apply to the parent and its descendants. |
-| Resource | Named CIDR list used by prefix fields on a service definition. Place on a site, device, or interface — not under a service node. |
-| CLI object | Per-NOS command templates (features with add/remove). Baseline objects sit on the ancestor chain; service translation lives under `_catalog/cli`. |
-| Service | A capacity `Service` row (create or attach a **definition**). Endpoints are homogeneous interfaces in the inspector. Virtual refs appear under involved ports. |
+| Kind                              | What it is                                                                                                                                                            |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Folder / region / site / location | Organizational. Region, site, and location are folder variants. NetBox sync creates these under `global`.                                                             |
+| Device                            | A DCIM device. NetBox sync places each device under its site (or under `global` when it has none). Detach does not delete inventory. Interfaces are managed children. |
+| Parameter object                  | Named assignments (MTU, AS number, …). They apply to the parent and its descendants.                                                                                  |
+| Resource                          | Named CIDR list used by prefix fields on a service definition. Place on a site, device, or interface — not under a service node.                                      |
+| CLI object                        | Per-NOS command templates (features with add/remove). Baseline objects sit on the ancestor chain; service translation lives under `_catalog/cli`.                     |
+| Service                           | A capacity `Service` row (create or attach a **definition**). Endpoints are homogeneous interfaces in the inspector. Virtual refs appear under involved ports.        |
 
 Reserved folders (`global`, `_catalog`, `_services`) are system folders
 and cannot be dragged. Interfaces cannot be dragged either (they follow
@@ -56,9 +56,13 @@ the other CLI platforms (`system-view` session).
 
 ## Devices and services
 
-**Attach** an existing DCIM device; Factum does not create routers from
-this tree. NetBox sync does that attach for every device and keeps the
-device under its site. **Detach** removes the device from the tree and
+**New device** (the page button, or **Create device** on a folder, site,
+or location) runs the same wizard as **Devices → New**, including
+interface addresses and the optional NetBox create. The device is attached
+under that node, or under `global` when the page button is used. A site
+on the folder is filled in on the device. **Attach** links a device that
+already exists. NetBox sync does that attach for every device and keeps
+the device under its site. **Detach** removes the device from the tree and
 its config children (parameters, CLI, interfaces). The inventory row stays.
 The next sync places a NetBox device back under its site.
 
@@ -76,11 +80,11 @@ dialog) drops type and endpoints and keeps a Lime/commercial row.
 **Catalog** (button on the Config page) holds definitions that are not
 tree nodes:
 
-| Panel | What it is |
-| --- | --- |
-| Variables | Typed knobs. Assign values on a parameter object. |
+| Panel         | What it is                                                                                                    |
+| ------------- | ------------------------------------------------------------------------------------------------------------- |
+| Variables     | Typed knobs. Assign values on a parameter object.                                                             |
 | Service types | Definitions you create: fields, interfaces (min/max), connection types, NetBox mapping. No built-in products. |
-| Macros | Reusable CLI fragments (`include "name"`) |
+| Macros        | Reusable CLI fragments (`include "name"`)                                                                     |
 
 Operators with write permission add variable defs, types, and macros
 here. CLI objects are added from the tree (translation under
