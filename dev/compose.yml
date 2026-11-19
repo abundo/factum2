@@ -241,7 +241,11 @@ services:
       FPM_PM_MAX_SPARE_SERVERS: "2"
       OPCACHE_MEM_SIZE: "64"
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS --max-time 15 -H 'Connection: close' -o /dev/null http://127.0.0.1:8000/login && test -S /run/factum2-worker/api.sock"]
+      test:
+        [
+          "CMD-SHELL",
+          "curl -fsS --max-time 15 -H 'Connection: close' -o /dev/null http://127.0.0.1:8000/login && test -S /run/factum2-worker/api.sock",
+        ]
       start_period: 180s
       start_interval: 3s
       interval: 10s
@@ -458,6 +462,7 @@ services:
       - ./data/prometheus:/etc/prometheus:z
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:z,ro
       - ./prometheus/alerts.yml:/etc/prometheus/alerts.yml:z,ro
+      - ./prometheus/communities.yml:/etc/factum2/snmp-auths.yml:z
     environment:
       TZ: UTC
     depends_on:
@@ -466,7 +471,8 @@ services:
       alertmanager:
         condition: service_started
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9090/-/healthy >/dev/null && test -S /run/factum2-worker/api.sock"]
+      test:
+        ["CMD-SHELL", "curl -fsS http://127.0.0.1:9090/-/healthy >/dev/null && test -S /run/factum2-worker/api.sock"]
       start_period: 20s
       start_interval: 2s
       interval: 5s
@@ -480,8 +486,10 @@ services:
     hostname: snmp-exporter
     command:
       - --config.file=/etc/snmp_exporter/snmp.yml
+      - --config.file=/etc/snmp_exporter/communities.yml
       - --config.file=/etc/snmp_exporter/engine.yml
     volumes:
+      - ./prometheus/communities.yml:/etc/snmp_exporter/communities.yml:z,ro
       - ./prometheus/engine.yml:/etc/snmp_exporter/engine.yml:z,ro
     ports:
       - "19116:9116"

@@ -367,14 +367,24 @@ func (fl *FactumLibrenmsClient) getFactumDeviceForLibrenmsDevice(librenmsDevice 
 	return nil
 }
 
-// createDevice creates a device in Librenms, trying each configured SNMP
-// community (Settings.LibrenmsSNMPCommunities) in turn until one succeeds.
-// If none succeed, it force-adds the device with the first configured
-// community, skipping Librenms's SNMP-reachability check, so a device is
-// never left un-monitored just because automatic community detection
-// failed.
-func (fl *FactumLibrenmsClient) createDevice(addr, name string, reporter jobevent.Reporter) (int, error) {
-	communities := splitLines(fl.Librenms.P.SNMPCommunities)
+// deviceCommunities is the device's NetBox community when set, and the
+// global LibreNMS list otherwise.
+func deviceCommunities(device *models.Device, global string) []string {
+	if device != nil {
+		if c := strings.TrimSpace(device.SNMPCommunity); c != "" {
+			return []string{c}
+		}
+	}
+	return splitLines(global)
+}
+
+// createDevice creates a device in Librenms, trying each community in
+// turn until one succeeds. communities is the device's NetBox community
+// when set, otherwise Settings.LibrenmsSNMPCommunities. If none succeed,
+// it force-adds the device with the first community, skipping Librenms's
+// SNMP-reachability check, so a device is never left un-monitored just
+// because automatic community detection failed.
+func (fl *FactumLibrenmsClient) createDevice(addr, name string, communities []string, reporter jobevent.Reporter) (int, error) {
 	if len(communities) == 0 {
 		return 0, errors.New("no snmp communities configured")
 	}
@@ -754,7 +764,7 @@ func (fl *FactumLibrenmsClient) Sync(reporter jobevent.Reporter) error {
 		addr := strings.Split(factumDevice.PrimaryIPv4, "/")[0]
 		display := fl.librenmsDisplayName(factumDevice.Name)
 		reporter.Emit(jobevent.Info, "creating device %s in Librenms, hostname %s, display %s", factumDevice.Name, addr, display)
-		librenmsDeviceID, err := fl.createDevice(addr, display, reporter)
+		librenmsDeviceID, err := fl.createDevice(addr, display, deviceCommunities(factumDevice, fl.Librenms.P.SNMPCommunities), reporter)
 		if err != nil {
 			reporter.Emit(jobevent.Error, "cannot create device %s: %s", factumDevice.Name, err)
 			continue
@@ -840,6 +850,11 @@ func (fl *FactumLibrenmsClient) Sync(reporter jobevent.Reporter) error {
 		if librenmsDevice.Display != display {
 			reporter.Emit(jobevent.Info, "%s: display %q, set to %q", librenmsDevice.Hostname, librenmsDevice.Display, display)
 			updateData["display_template"] = display
+		}
+
+		if c := strings.TrimSpace(factumDevice.SNMPCommunity); c != "" && librenmsDevice.Community != c {
+			reporter.Emit(jobevent.Info, "%s: setting snmp community from netbox", librenmsDevice.Hostname)
+			updateData["community"] = c
 		}
 
 		if name := librenmsLocationName(factumDevice, librenmsDevice, fl.Places); name != "" && name != librenmsDevice.Location {

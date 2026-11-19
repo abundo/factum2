@@ -2,17 +2,18 @@
 # Worker co-located with Prometheus. factum2-prometheus writes file_sd JSON
 # and POSTs /-/reload on localhost.
 factum:
-    url: http://factum-web:8091
-    token: lab-factum-api-token-not-for-production
+  url: http://factum-web:8091
+  token: lab-factum-api-token-not-for-production
 
 worker:
-    listen: ":8443"
-    token: lab-prometheus-worker-token
-    tls_cert: /etc/factum2/certs/hub.crt
-    tls_key: /etc/factum2/certs/hub.key
-    paths:
-        prometheus_dest_file: /etc/prometheus/targets.json
-    commands:
-        prometheus:
-            cmd: /opt/factum2/factum2-prometheus
-            args: ["sync", "--job"]
+  listen: ":8443"
+  token: lab-prometheus-worker-token
+  tls_cert: /etc/factum2/certs/hub.crt
+  tls_key: /etc/factum2/certs/hub.key
+  paths:
+    prometheus_dest_file: /etc/prometheus/targets.json
+    prometheus_auths_file: /etc/factum2/snmp-auths.yml
+  commands:
+    prometheus:
+      cmd: /opt/factum2/factum2-prometheus
+      args: ["sync", "--job"]

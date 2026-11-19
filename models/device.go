@@ -73,6 +73,12 @@ type Device struct {
 	// librenms_id and librenms_device_id fields until those are removed.
 	LibrenmsID uint `json:"librenms_id"`
 
+	// SNMPCommunity is the first snmp.community_ro string in the device's
+	// rendered NetBox config context. Empty means the destination default
+	// (Prometheus auth public_v2, or the Icinga and LibreNMS community
+	// lists). A device-local context replaces the inherited list.
+	SNMPCommunity string `json:"snmp_community" gorm:"type:text"`
+
 	// Custom fields
 	CfAlarmTimeperiod  string      `json:"cf_alarm_timeperiod" gorm:"type:varchar(255)"`
 	CfAlarmDestination string      `json:"cf_alarm_destination" gorm:"type:varchar(255)"`

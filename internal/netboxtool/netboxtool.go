@@ -210,21 +210,22 @@ func (c *InterfaceCustomFields) UnmarshalJSON(data []byte) error {
 // addresses) are nested inline in the query (see deviceListGraphQLbody/
 // ids.
 type JSONDevice struct {
-	ID          uint               `json:"id,string"`
-	Name        string             `json:"name"`
-	Comments    string             `json:"comments"`
-	Status      string             `json:"status"`
-	DeviceType  *NetboxDeviceType  `json:"device_type"`
-	Platform    *NetboxPlatform    `json:"platform"`
-	Role        *NetboxRole        `json:"role"`
-	Site        *NetboxSite        `json:"site"`
-	Latitude    *NBDecimal         `json:"latitude"`
-	Longitude   *NBDecimal         `json:"longitude"`
-	PrimaryIPv4 *NetboxAddress     `json:"primary_ip4"`
-	PrimaryIPv6 *NetboxAddress     `json:"primary_ip6"`
-	Tags        []NetboxTag        `json:"tags"`
-	CF          NetboxCustomFields `json:"custom_fields"`
-	Interfaces  []JSONInterface    `json:"interfaces"`
+	ID            uint               `json:"id,string"`
+	Name          string             `json:"name"`
+	Comments      string             `json:"comments"`
+	Status        string             `json:"status"`
+	DeviceType    *NetboxDeviceType  `json:"device_type"`
+	Platform      *NetboxPlatform    `json:"platform"`
+	Role          *NetboxRole        `json:"role"`
+	Site          *NetboxSite        `json:"site"`
+	Latitude      *NBDecimal         `json:"latitude"`
+	Longitude     *NBDecimal         `json:"longitude"`
+	PrimaryIPv4   *NetboxAddress     `json:"primary_ip4"`
+	PrimaryIPv6   *NetboxAddress     `json:"primary_ip6"`
+	Tags          []NetboxTag        `json:"tags"`
+	CF            NetboxCustomFields `json:"custom_fields"`
+	ConfigContext json.RawMessage    `json:"config_context"`
+	Interfaces    []JSONInterface    `json:"interfaces"`
 	// VirtualChassis is set when the device is a member of a NetBox
 	// virtual chassis. The master device is the shelf controller.
 	VirtualChassis *JSONVirtualChassis `json:"virtual_chassis"`
@@ -344,6 +345,39 @@ func netboxTagsToNBTags(tags []NetboxTag) []NBTag {
 	return out
 }
 
+// SNMPCommunityFromContext returns the first non-empty snmp.community_ro
+// value in a rendered NetBox config context. community_ro may be a list
+// or a single string. A missing context returns "".
+func SNMPCommunityFromContext(raw json.RawMessage) string {
+	if len(bytes.TrimSpace(raw)) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		return ""
+	}
+	var ctx map[string]any
+	if err := json.Unmarshal(raw, &ctx); err != nil {
+		return ""
+	}
+	snmp, _ := ctx["snmp"].(map[string]any)
+	if snmp == nil {
+		return ""
+	}
+	switch v := snmp["community_ro"].(type) {
+	case string:
+		return strings.TrimSpace(v)
+	case []any:
+		for _, item := range v {
+			s, ok := item.(string)
+			if !ok {
+				continue
+			}
+			s = strings.TrimSpace(s)
+			if s != "" {
+				return s
+			}
+		}
+	}
+	return ""
+}
+
 // parseDevices parses device or virtual machine rows, including their
 // nested interfaces and ip addresses.
 func (nb *NetboxClient) parseDevices(devices []JSONDevice, vm bool) ([]*NBDevice, error) {
@@ -426,6 +460,7 @@ func (nb *NetboxClient) parseDevices(devices []JSONDevice, vm bool) ([]*NBDevice
 		dbdevice.CfParents = device.CF.Parents
 		dbdevice.CustomFields = device.CF.All
 		dbdevice.LibrenmsID = LibrenmsDeviceID(device.CF.All)
+		dbdevice.SNMPCommunity = SNMPCommunityFromContext(device.ConfigContext)
 		dbdevice.Tags = netboxTagsToNBTags(device.Tags)
 		if !vm && device.VirtualChassis != nil && device.VirtualChassis.ID != 0 {
 			dbdevice.VirtualChassisID = device.VirtualChassis.ID

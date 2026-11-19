@@ -61,8 +61,10 @@ import SettingsFormPage from '@/components/SettingsFormPage.vue'
         class="w-full"
       />
       <p class="text-muted-color mt-1">
-        Name of an <span class="font-mono">auths:</span> entry in snmp_exporter's
-        <span class="font-mono">snmp.yml</span>, not the community string itself.
+        Name of an <span class="font-mono">auths:</span> entry used when a device has no NetBox
+        <span class="font-mono">snmp.community_ro</span>. A device community is written as its own
+        auth name on that target. The community string goes to
+        <span class="font-mono">worker.paths.prometheus_auths_file</span>, not into Prometheus.
       </p>
     </div>
     <DestinationFilterFields :settings="settings" prefix="prometheus">

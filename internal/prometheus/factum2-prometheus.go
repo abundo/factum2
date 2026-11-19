@@ -19,6 +19,9 @@ type FactumPrometheusClient struct {
 	Config           *util.ConfigFactum
 	PrometheusConfig *util.ConfigPrometheus
 	Prometheus       *prometheusClient
+	// AuthsFile is worker.paths.prometheus_auths_file. Empty skips the
+	// snmp_exporter auths file. Targets still carry the auth name.
+	AuthsFile string
 }
 
 // NewFactumPrometheusClient fetches the Prometheus/snmp_exporter sync
@@ -41,6 +44,11 @@ func NewFactumPrometheusClient(root *util.ConfigAgentRoot) (*FactumPrometheusCli
 	prometheusConfig.DestFile = dest
 	client.PrometheusConfig = prometheusConfig
 	client.Prometheus = NewPrometheusClient(*prometheusConfig)
+	auths, err := util.ResolvePinnedKey(root.Worker.Paths, "", util.KeyPrometheusAuthsFile, true, false)
+	if err != nil {
+		return nil, err
+	}
+	client.AuthsFile = auths
 	return client, nil
 }
 
@@ -164,6 +172,13 @@ func (fpc *FactumPrometheusClient) syncDevices(reporter jobevent.Reporter, all [
 	if err != nil {
 		return err
 	}
+	authsChanged, err := fpc.installAuths(reporter, devices)
+	if err != nil {
+		return err
+	}
+	if authsChanged {
+		reporter.Emit(jobevent.Info, "SNMP auth file changed; restart snmp_exporter so the new communities load")
+	}
 	if changed || ignoreChanged {
 		if strings.TrimSpace(fpc.PrometheusConfig.ReloadURL) == "" {
 			reporter.Emit(jobevent.Info, "Configuration changed (no reload URL configured)")
@@ -178,6 +193,42 @@ func (fpc *FactumPrometheusClient) syncDevices(reporter jobevent.Reporter, all [
 		reporter.Emit(jobevent.Info, "Configuration unchanged")
 	}
 	return nil
+}
+
+// installAuths writes one snmp_exporter auth per distinct device
+// community. A missing prometheus_auths_file is a warning when any
+// scraped device has a NetBox community; the target file is still written.
+func (fpc *FactumPrometheusClient) installAuths(reporter jobevent.Reporter, devices []*models.Device) (bool, error) {
+	path := strings.TrimSpace(fpc.AuthsFile)
+	if path == "" {
+		if devicesHaveCommunity(devices) {
+			reporter.Emit(jobevent.Warning, "worker.paths.prometheus_auths_file is not set; device SNMP communities have no snmp_exporter auth")
+		}
+		return false, nil
+	}
+	tmp := path + ".tmp"
+	if err := fpc.Prometheus.SaveAuths(tmp, devices); err != nil {
+		reporter.EmitErr(err)
+		return false, err
+	}
+	changed, err := installConfFile(tmp, path)
+	if err != nil {
+		reporter.EmitErr(err)
+		return false, err
+	}
+	if changed {
+		reporter.Emit(jobevent.Info, "Wrote SNMP auths to %s", path)
+	}
+	return changed, nil
+}
+
+func devicesHaveCommunity(devices []*models.Device) bool {
+	for _, device := range devices {
+		if device != nil && strings.TrimSpace(device.SNMPCommunity) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // installIgnore rewrites the factum-if-ignore block in the scrape config

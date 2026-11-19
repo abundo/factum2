@@ -105,6 +105,9 @@ worker:
   #   # Mount this directory into Prometheus. A single-file bind makes the
   #   # rename of targets.json.tmp fail with EBUSY. See examples/prometheus/.
   #   prometheus_dest_file: /etc/prometheus/file_sd/targets.json
+  #   # snmp_exporter auths generated from NetBox snmp.community_ro.
+  #   # Restart snmp_exporter after this file changes.
+  #   prometheus_auths_file: /etc/snmp_exporter/communities.yml
   #
   #   storage_root: /var/lib/factum2/storage
   #

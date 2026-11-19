@@ -3,6 +3,16 @@
 The major changes in each release. A release's notes on GitHub are its section
 here (`dev/release-notes.sh`); the full list is `git log <previous tag>..<tag>`.
 
+## Unreleased
+
+### New
+
+- NetBox rendered config context `snmp.community_ro` is stored on the
+  device. Prometheus writes one snmp_exporter auth per distinct community
+  (`worker.paths.prometheus_auths_file`) and selects it on that target.
+  Icinga polls that community for the device. LibreNMS creates and updates
+  the device with it. An empty value keeps the destination default.
+
 ## v1.6.0
 
 ### New

@@ -303,6 +303,7 @@ type ConfigWorkerPaths struct {
 	DNSPrefixesFile      string `boa:"configonly" yaml:"dns_prefixes_file" optional:"true"`
 	OxidizedDestFile     string `boa:"configonly" yaml:"oxidized_dest_file" optional:"true"`
 	PrometheusDestFile   string `boa:"configonly" yaml:"prometheus_dest_file" optional:"true"`
+	PrometheusAuthsFile  string `boa:"configonly" yaml:"prometheus_auths_file" optional:"true"`
 	IcingaHostsFile      string `boa:"configonly" yaml:"icinga_hosts_file" optional:"true"`
 	IcingaUsersFile      string `boa:"configonly" yaml:"icinga_users_file" optional:"true"`
 	IcingaCertsFile      string `boa:"configonly" yaml:"icinga_certs_file" optional:"true"`

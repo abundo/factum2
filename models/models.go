@@ -693,9 +693,10 @@ type Settings struct {
 	// PrometheusModule is the snmp_exporter module name stamped on every
 	// target (e.g. "if_mib"). Empty is treated as "if_mib" at write time.
 	PrometheusModule string `gorm:"column:prometheus_module" form:"prometheus_module" json:"prometheus_module"`
-	// PrometheusAuth is the snmp_exporter auth name stamped on every
-	// target (an auths: key in snmp.yml, e.g. "public_v2"). Empty is
-	// treated as "public_v2" at write time.
+	// PrometheusAuth is the snmp_exporter auth name used when a device
+	// has no NetBox snmp.community_ro (an auths: key in snmp.yml, e.g.
+	// "public_v2"). Empty is treated as "public_v2" at write time. A
+	// device community selects its own auth name.
 	PrometheusAuth string `gorm:"column:prometheus_auth" form:"prometheus_auth" json:"prometheus_auth"`
 	// PrometheusIgnoreDevices/Manufacturers/Models/Platforms are
 	// newline-separated lists, same convention as Oxidized's Ignore*.

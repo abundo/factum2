@@ -59,6 +59,9 @@ type NBDevice struct {
 	// LibrenmsID is filled from the destination custom field, with the
 	// legacy librenms_id / librenms_device_id fields as fallback.
 	LibrenmsID uint `json:"librenms_id"`
+	// SNMPCommunity is the first snmp.community_ro value in the rendered
+	// config context. Empty when the context has no community.
+	SNMPCommunity string `json:"snmp_community"`
 	// VirtualChassisID is the NetBox dcim.VirtualChassis id, 0 if this
 	// device is not a member. VMs are never members.
 	VirtualChassisID uint `json:"virtual_chassis_id"`

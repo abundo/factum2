@@ -509,6 +509,26 @@ func TestUpdateCable_PatchesTerminationsAndLabel(t *testing.T) {
 	require.NoError(t, nb.UpdateCable(11, 100, 200, map[string]any{"label": "uplink"}))
 }
 
+func TestSNMPCommunityFromContext(t *testing.T) {
+	assert.Equal(t, "", SNMPCommunityFromContext(nil))
+	assert.Equal(t, "", SNMPCommunityFromContext([]byte("null")))
+	assert.Equal(t, "secret", SNMPCommunityFromContext([]byte(`{"snmp":{"community_ro":["","secret","other"]}}`)))
+	assert.Equal(t, "only", SNMPCommunityFromContext([]byte(`{"snmp":{"community_ro":"only"}}`)))
+	assert.Equal(t, "", SNMPCommunityFromContext([]byte(`{"dns":{"servers":["1.1.1.1"]}}`)))
+}
+
+func TestParseDevices_SNMPCommunity(t *testing.T) {
+	nb := &NetboxClient{}
+	devices, err := nb.parseDevices([]JSONDevice{{
+		ID:            4,
+		Name:          "sw1",
+		ConfigContext: []byte(`{"snmp":{"community_ro":["lab-ro"]}}`),
+	}}, false)
+	require.NoError(t, err)
+	require.Len(t, devices, 1)
+	assert.Equal(t, "lab-ro", devices[0].SNMPCommunity)
+}
+
 func TestParseDevices_VirtualChassis(t *testing.T) {
 	nb := &NetboxClient{}
 	pos, pri := 2, 10

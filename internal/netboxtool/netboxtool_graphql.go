@@ -53,6 +53,7 @@ var deviceListGraphQLbody = `
          	name
         }
         custom_fields
+        config_context
         virtual_chassis {
             id
             name
@@ -207,6 +208,7 @@ var virtualMachineListGraphQLbody = `
 	      name
       }
       custom_fields
+      config_context
       interfaces {
           id
           name
@@ -286,6 +288,7 @@ var flatDeviceListGraphQLbody = `
          	name
         }
         custom_fields
+        config_context
         virtual_chassis {
             id
             name
@@ -378,6 +381,7 @@ var flatVirtualMachineListGraphQLbody = `
 	      name
       }
       custom_fields
+      config_context
     }
 }
 `

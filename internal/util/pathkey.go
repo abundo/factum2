@@ -17,6 +17,7 @@ const (
 	KeyDNSPrefixesFile      = "dns_prefixes_file"
 	KeyOxidizedDestFile     = "oxidized_dest_file"
 	KeyPrometheusDestFile   = "prometheus_dest_file"
+	KeyPrometheusAuthsFile  = "prometheus_auths_file"
 	KeyIcingaHostsFile      = "icinga_hosts_file"
 	KeyIcingaUsersFile      = "icinga_users_file"
 	KeyIcingaCertsFile      = "icinga_certs_file"
@@ -46,6 +47,8 @@ func (p ConfigWorkerPaths) pin(key string) (string, bool) {
 		return p.OxidizedDestFile, true
 	case KeyPrometheusDestFile:
 		return p.PrometheusDestFile, true
+	case KeyPrometheusAuthsFile:
+		return p.PrometheusAuthsFile, true
 	case KeyIcingaHostsFile:
 		return p.IcingaHostsFile, true
 	case KeyIcingaUsersFile:

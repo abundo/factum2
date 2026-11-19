@@ -851,6 +851,7 @@ func syncDevice(db *gorm.DB, nb_device *netboxtool.NBDevice, dnsNames map[uint]s
 	device.CfSource = nb_device.CfSource
 	device.CfSourceID = nb_device.CfSourceID
 	device.LibrenmsID = nb_device.LibrenmsID
+	device.SNMPCommunity = nb_device.SNMPCommunity
 	if err := assignVirtualChassis(db, &device, nb_device); err != nil {
 		return wrap(err)
 	}

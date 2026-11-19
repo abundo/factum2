@@ -92,6 +92,52 @@ func TestSaveTargetsJSON(t *testing.T) {
 	}
 }
 
+func TestSaveTargetsDeviceCommunityAuth(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "snmp.json")
+	auths := filepath.Join(dir, "communities.yml")
+	fpc := testClient(path)
+	devices := []*models.Device{
+		{Name: "a", Enabled: true, CfMonitorGrafana: true, PrimaryIPv4: "10.0.0.1/32"},
+		{Name: "b", Enabled: true, CfMonitorGrafana: true, PrimaryIPv4: "10.0.0.2/32", SNMPCommunity: "other"},
+		{Name: "c", Enabled: true, CfMonitorGrafana: true, PrimaryIPv4: "10.0.0.3/32", SNMPCommunity: "other"},
+	}
+	if _, err := fpc.Prometheus.SaveTargets(path, devices); err != nil {
+		t.Fatal(err)
+	}
+	if err := fpc.Prometheus.SaveAuths(auths, devices); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []fileSDTarget
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got[0].Labels["auth"] != "public_v2" {
+		t.Fatalf("default auth = %q", got[0].Labels["auth"])
+	}
+	if got[1].Labels["auth"] == "public_v2" || got[1].Labels["auth"] != got[2].Labels["auth"] {
+		t.Fatalf("shared community auths = %q %q", got[1].Labels["auth"], got[2].Labels["auth"])
+	}
+	if strings.Contains(got[1].Labels["auth"], "other") {
+		t.Fatalf("auth label contains the community: %q", got[1].Labels["auth"])
+	}
+	body, err := os.ReadFile(auths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(body)
+	if !strings.Contains(text, "community: \"other\"") || !strings.Contains(text, got[1].Labels["auth"]+":") {
+		t.Fatalf("auths file:\n%s", text)
+	}
+	if strings.Contains(text, "public_v2") {
+		t.Fatalf("generated auths must not redefine public_v2:\n%s", text)
+	}
+}
+
 func TestSaveTargetsVMAndInventoryLabels(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "snmp.json")

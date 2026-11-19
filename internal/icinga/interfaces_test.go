@@ -314,6 +314,40 @@ func (m *memSubmitter) Submit(ctx context.Context, results []checkResult) error 
 	return nil
 }
 
+func TestPollUsesDeviceCommunity(t *testing.T) {
+	devices := []*models.Device{
+		{
+			Name: "sw1", Enabled: true, PrimaryIPv4: "10.0.0.1/24", SNMPCommunity: "from-netbox",
+			CfMonitorIcinga: true, CfAlarmInterfaces: true,
+			Interfaces: []models.Interface{{Name: "Ethernet1"}},
+		},
+	}
+	var got string
+	open := func(ctx context.Context, addr, community string) (snmpQuerier, error) {
+		got = community
+		names := map[int]snmpValue{1: textCol(1, "Ethernet1")}
+		cols := map[string]map[int]snmpValue{oidIfName: names}
+		for _, base := range interfaceColumns {
+			cols[base] = map[int]snmpValue{}
+		}
+		cols[oidIfAdminStatus] = map[int]snmpValue{1: numCol(1)}
+		cols[oidIfOperStatus] = map[int]snmpValue{1: numCol(1)}
+		return &memSNMP{cols: cols}, nil
+	}
+	fic := &FactumIcingaClient{IcingaConfig: &util.ConfigIcinga{
+		CommonConfig:      util.CommonConfig{DefaultDomain: "lab.example"},
+		MonitorInterfaces: true,
+		SNMPCommunities:   "public",
+	}}
+	_, err := fic.pollOnce(context.Background(), PollOptions{Open: open, Submit: &memSubmitter{}}, devices, &counterStore{cur: map[string]ifaceCounters{}}, &memSubmitter{}, time.Unix(1, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "from-netbox" {
+		t.Fatalf("community = %q", got)
+	}
+}
+
 func TestPollManyInterfaces(t *testing.T) {
 	const perDevice = 100
 	const devicesN = 400

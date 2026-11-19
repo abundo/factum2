@@ -19,12 +19,12 @@ docker compose up -d
 
 Podman works the same way (`podman compose up -d`).
 
-| Service | URL | Login |
-| --- | --- | --- |
-| Grafana | http://127.0.0.1:3000 | `admin` / `admin` |
-| Prometheus | http://127.0.0.1:9090 | |
-| Alertmanager | http://127.0.0.1:9093 | |
-| snmp_exporter | http://127.0.0.1:9116 | |
+| Service       | URL                   | Login             |
+| ------------- | --------------------- | ----------------- |
+| Grafana       | http://127.0.0.1:3000 | `admin` / `admin` |
+| Prometheus    | http://127.0.0.1:9090 |                   |
+| Alertmanager  | http://127.0.0.1:9093 |                   |
+| snmp_exporter | http://127.0.0.1:9116 |                   |
 
 Change the Grafana password before exposing port 3000. The home dashboard
 is **Devices and Virtual Machines**. A device name opens **Device**.
@@ -42,6 +42,7 @@ file this compose stack mounts:
 worker:
   paths:
     prometheus_dest_file: /path/to/factum2/examples/prometheus/prometheus/file_sd/targets.json
+    prometheus_auths_file: /path/to/factum2/examples/prometheus/snmp/communities.yml
 ```
 
 Mount the directory, not the file. `factum2-prometheus` writes
@@ -53,10 +54,9 @@ In Factum, Admin → Settings → Prometheus:
 - Enable Prometheus.
 - Destination file: leave blank to use the `prometheus_dest_file` key above.
 - snmp_exporter auth: leave blank to use `public_v2` (community `public`,
-  defined in the exporter image). To use another community, add a new name
-  in `snmp/auths.yml` (the sample is `factum_v2`) and put that name here.
-  A second config file cannot replace `public_v2`; the exporter rejects
-  the duplicate key.
+  defined in the exporter image). This is the auth for a device whose
+  NetBox config context has no `snmp.community_ro`. A second config file
+  cannot replace `public_v2`; the exporter rejects the duplicate key.
 - snmp_exporter module: leave blank. Blank means `if_mib`. That name is
   stored as a label. The scrape modules are fixed in `prometheus/prometheus.yml`
   (`if_mib`, `system`, `hrDevice`, `hrStorage`, `snmp_engine`). Do not relabel the module
@@ -111,15 +111,24 @@ by Factum get `vm: "true"`.
 
 ## SNMP community
 
-The image auth `public_v2` uses community `public`. That matches Factum
-when the auth setting is blank.
+The image auth `public_v2` uses community `public`. A device with no
+`snmp.community_ro` in its rendered NetBox config context uses the Factum
+auth setting, or `public_v2` when that setting is blank.
 
-`snmp/auths.yml` is loaded beside the image config and can only add auth
-names. `factum_v2` is the sample. Change its `community`, set Factum's
-snmp_exporter auth to `factum_v2`, and restart the exporter
-(`docker compose restart snmp-exporter`). The next sync writes
-`"auth": "factum_v2"` on each target, and Prometheus sends that name to
-the exporter.
+NetBox sync stores the first `snmp.community_ro` string on the device.
+A site or role context supplies the default list. A device-local context
+replaces that list. The next Prometheus sync writes an auth name on that
+target (`c_` plus a hash of the community, not the community itself) and
+writes one `auths:` entry per distinct community to `snmp/communities.yml`.
+Set `worker.paths.prometheus_auths_file` to that file. Restart
+snmp-exporter after the file changes
+(`docker compose restart snmp-exporter`). Prometheus reload does not
+reload the exporter.
+
+`snmp/auths.yml` is still loaded beside the image config for a hand-written
+auth such as `factum_v2`. It can only add names. It cannot replace
+`public_v2`. Leave a device's community in NetBox instead of putting the
+string in this file.
 
 Do not replace `/etc/snmp_exporter/snmp.yml`. The image file is generated.
 A generator-style file (`walk: [sysUpTime, interfaces]`, `lookups:`,
@@ -140,12 +149,12 @@ not have that MIB.
 Optional modules, added in `prometheus/prometheus.yml` under `params.module`,
 when a vendor or server graph is empty:
 
-| Module | Use |
-| --- | --- |
-| `cisco_device` | Cisco CPU (`cpmCPUTotal1minRev`) |
-| `juniper` | Junos CPU and environment |
-| `ucd_la_table`, `ucd_memory` | Linux net-snmp load and memory |
-| `arista_sw` | Arista-specific counters |
+| Module                       | Use                              |
+| ---------------------------- | -------------------------------- |
+| `cisco_device`               | Cisco CPU (`cpmCPUTotal1minRev`) |
+| `juniper`                    | Junos CPU and environment        |
+| `ucd_la_table`, `ucd_memory` | Linux net-snmp load and memory   |
+| `arista_sw`                  | Arista-specific counters         |
 
 Walks get slower as modules are added. An unknown module name fails the
 scrape.

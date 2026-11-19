@@ -3,8 +3,9 @@
 #
 # snmp_exporter keeps the image's generated snmp.yml (if_mib, system,
 # hrDevice, hrStorage, …). snmp/auths.yml adds auth names; it cannot
-# replace public_v2, which the image already defines. Do not mount a
-# hand-written module file over /etc/snmp_exporter/snmp.yml.
+# replace public_v2, which the image already defines. snmp/communities.yml
+# is rewritten by factum2-prometheus from NetBox snmp.community_ro.
+# Do not mount a hand-written module file over /etc/snmp_exporter/snmp.yml.
 
 services:
   prometheus:
@@ -64,9 +65,12 @@ services:
     command:
       - --config.file=/etc/snmp_exporter/snmp.yml
       - --config.file=/etc/snmp_exporter/auths.yml
+      - --config.file=/etc/snmp_exporter/communities.yml
       - --config.file=/etc/snmp_exporter/engine.yml
     volumes:
       - ./snmp/auths.yml:/etc/snmp_exporter/auths.yml:ro
+      # factum2-prometheus rewrites this from NetBox snmp.community_ro.
+      - ./snmp/communities.yml:/etc/snmp_exporter/communities.yml:ro
       - ./snmp/engine.yml:/etc/snmp_exporter/engine.yml:ro
     ports:
       - "9116:9116"

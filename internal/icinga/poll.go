@@ -14,6 +14,7 @@ import (
 
 	"github.com/abundo/factum2/internal/factum"
 	"github.com/abundo/factum2/internal/jobevent"
+	"github.com/abundo/factum2/internal/util"
 	"github.com/abundo/factum2/models"
 	"golang.org/x/sync/errgroup"
 )
@@ -55,8 +56,11 @@ type pollTarget struct {
 	Host     string
 	Addr     string
 	Platform string
-	Ifaces   []ifaceTarget
-	Elines   []elineTarget
+	// Community is the device's NetBox snmp.community_ro value. Empty
+	// uses the global Icinga community list.
+	Community string
+	Ifaces    []ifaceTarget
+	Elines    []elineTarget
 }
 
 type counterStore struct {
@@ -174,6 +178,36 @@ func splitLines(s string) []string {
 	return out
 }
 
+// communitiesFor returns the device community when NetBox set one, and
+// the global list otherwise.
+func communitiesFor(dev pollTarget, global []string) []string {
+	if c := strings.TrimSpace(dev.Community); c != "" {
+		return []string{c}
+	}
+	return global
+}
+
+// applyDeviceCommunities copies each device's NetBox community onto the
+// poll target with the same host name.
+func applyDeviceCommunities(targets []pollTarget, devices []*models.Device, domain string) {
+	byHost := make(map[string]string, len(devices))
+	for _, device := range devices {
+		if device == nil {
+			continue
+		}
+		c := strings.TrimSpace(device.SNMPCommunity)
+		if c == "" {
+			continue
+		}
+		byHost[util.FormatName(domain, device.Name)] = c
+	}
+	for i := range targets {
+		if c := byHost[targets[i].Host]; c != "" {
+			targets[i].Community = c
+		}
+	}
+}
+
 func dialDevice(ctx context.Context, open func(context.Context, string, string) (snmpQuerier, error), addr string, communities []string) (snmpQuerier, map[int]snmpValue, error) {
 	if len(communities) == 0 {
 		return nil, nil, errors.New("no SNMP communities configured")
@@ -260,7 +294,7 @@ func pollDevice(ctx context.Context, open func(context.Context, string, string) 
 	var names map[int]snmpValue
 	var dialErr error
 	if needSNMP {
-		q, names, dialErr = dialDevice(ctx, open, dev.Addr, communities)
+		q, names, dialErr = dialDevice(ctx, open, dev.Addr, communitiesFor(dev, communities))
 		if q != nil {
 			defer q.Close()
 		}
@@ -345,6 +379,7 @@ func (fic *FactumIcingaClient) pollOnce(ctx context.Context, opt PollOptions, de
 		selectInterfaceTargets(devices, fic.IcingaConfig.DefaultDomain, fic.IcingaConfig.DeviceFilter(), fic.IcingaConfig.IgnoreInterfaces),
 		selectElineTargets(opt.Elines, fic.IcingaConfig.DefaultDomain, fic.IcingaConfig.DeviceFilter()),
 	)
+	applyDeviceCommunities(targets, devices, fic.IcingaConfig.DefaultDomain)
 	nIfaces, nElines := countPoll(targets)
 	stats := pollStats{Devices: len(targets), Interfaces: nIfaces, Elines: nElines}
 	if stats.Interfaces == 0 && stats.Elines == 0 {
