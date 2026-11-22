@@ -8,15 +8,16 @@ supported) and registers itself with `registerDriver` in an `init()`, so
 `NewDriver`/`SupportedPlatforms` (`driver.go`) never need to change when a
 platform is added. Netbox platform names currently registered:
 
-| Platform key(s)   | Driver                     |
-| ----------------- | -------------------------- |
-| `eos`             | Arista EOS                 |
-| `ios-xr`          | Cisco IOS-XR               |
+| Platform key(s)   | Driver                              |
+| ----------------- | ----------------------------------- |
+| `eos`             | Arista EOS                          |
+| `ios-xr`          | Cisco IOS-XR                        |
 | `ciscosmb`        | Cisco SMB (SG300/SG350/C1200/C1300) |
-| `sros`, `sros-md` | Nokia SR OS (same factory) |
-| `vrp`             | Huawei VRP                 |
-| `ibos`            | Waystream iBOS (LLDP cables only) |
-| `openroadm`       | Open ROADM MSA (read-only) |
+| `sros`, `sros-md` | Nokia SR OS (same factory)          |
+| `vrp`             | Huawei VRP                          |
+| `ibos`            | Waystream iBOS (LLDP cables only)   |
+| `linux`           | Linux (read-only, SSH)              |
+| `openroadm`       | Open ROADM MSA (read-only)          |
 
 This file is the single place that documents _how each driver works_ and
 _how they differ from one another_. Per-driver Go files should only carry
@@ -27,27 +28,31 @@ driver's comments just to keep a comparison table up to date.
 
 ## Transport summary
 
-| Platform     | Interface read/write                                                  | Exec / running-config text | Config save                               |
-| ------------ | --------------------------------------------------------------------- | -------------------------- | ----------------------------------------- |
-| Arista EOS   | NETCONF/OpenConfig, falls back to eAPI                                | eAPI JSON-RPC              | eAPI `copy running-config startup-config` |
-| Cisco IOS-XR | NETCONF/OpenConfig (candidate+commit)                                 | SSH CLI                    | not supported (commit already persists)   |
-| Nokia SR OS  | NETCONF/OpenConfig read; native `nokia-conf` write (candidate+commit) | SSH CLI (MD-CLI)           | not supported (commit already persists)   |
-| Huawei VRP   | SSH CLI only                                                          | SSH CLI                    | SSH CLI `save` + `y` confirmation         |
-| Cisco SMB    | SSH CLI only                                                          | SSH CLI                    | SSH CLI `copy running-config startup-config` + `y` |
-| Waystream iBOS | not supported (BECS owns the element)                               | not supported              | not supported                             |
-| Open ROADM   | NETCONF `org-openroadm-device` (read-only)                            | NETCONF YANG XML           | not supported (read-only)                 |
+| Platform       | Interface read/write                                                  | Exec / running-config text | Config save                                        |
+| -------------- | --------------------------------------------------------------------- | -------------------------- | -------------------------------------------------- |
+| Arista EOS     | NETCONF/OpenConfig, falls back to eAPI                                | eAPI JSON-RPC              | eAPI `copy running-config startup-config`          |
+| Cisco IOS-XR   | NETCONF/OpenConfig (candidate+commit)                                 | SSH CLI                    | not supported (commit already persists)            |
+| Nokia SR OS    | NETCONF/OpenConfig read; native `nokia-conf` write (candidate+commit) | SSH CLI (MD-CLI)           | not supported (commit already persists)            |
+| Huawei VRP     | SSH CLI only                                                          | SSH CLI                    | SSH CLI `save` + `y` confirmation                  |
+| Cisco SMB      | SSH CLI only                                                          | SSH CLI                    | SSH CLI `copy running-config startup-config` + `y` |
+| Waystream iBOS | not supported (BECS owns the element)                                 | not supported              | not supported                                      |
+| Linux          | SSH exec `ip -json` (read-only)                                       | SSH exec                   | not supported                                      |
+| Open ROADM     | NETCONF `org-openroadm-device` (read-only)                            | NETCONF YANG XML           | not supported (read-only)                          |
 
 ## LLDP neighbors
 
 `GetNeighbors` feeds device-sync's cable pass.
 
-| Platform | How neighbors are read |
-| --- | --- |
-| Arista EOS | eAPI `show lldp neighbors` (JSON). No SNMP. |
-| Open ROADM | NETCONF `external-link` list. Not LLDP. |
+| Platform                            | How neighbors are read                                                                                                                                              |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Arista EOS                          | eAPI `show lldp neighbors` (JSON). No SNMP.                                                                                                                         |
+| Open ROADM                          | NETCONF `external-link` list. Not LLDP.                                                                                                                             |
+| Linux                               | SSH `lldpcli show neighbors -f json`. SNMPv2c LLDP-MIB only when that command fails and a community is set.                                                          |
 | IOS-XR, SR OS, VRP, Cisco SMB, iBOS | SNMPv2c walk of IEEE 802.1AB **LLDP-MIB** `lldpRemTable` (`1.0.8802.1.1.2`). **LLDP-V2-MIB** (`1.3.111.2.802.1.1.13`) is used only when the original MIB is absent. |
 
-The community is `DriverParam.SNMPCommunities`, filled from the device-sync credential's SNMP community (`device_sync_auths.snmp_community`, the per-device row or `default`). An empty community makes `GetNeighbors` fail; interface sync still runs on every platform except iBOS, which never syncs interfaces. A port id whose subtype is a MAC, a network address, or an agent circuit id is dropped. `interfaceAlias`, `interfaceName`, and `local` are kept, still short names when the box advertises them (`gi9`, `gi3`), so `ExpandInterfaceName` still applies.
+The community is `DriverParam.SNMPCommunities`, filled from the device-sync credential's SNMP community (`device_sync_auths.snmp_community`, the per-device row or `default`). An empty community makes `GetNeighbors` fail on the SNMP platforms; interface sync still runs on every platform except iBOS, which never syncs interfaces. Linux does not need a community when `lldpcli` succeeds.
+
+Installing `lldpd` does not answer SNMP by itself. `lldpd` implements LLDP-MIB only as an AgentX subagent, enabled with `lldpd -x` (or `lldpcli configure system agentx`), and only while `snmpd` is running as the AgentX master (`master agentx`). The package leaves that flag commented out. The SSH user also has to be allowed to read lldpd's socket (on Debian that is group `_lldpd`, mode 660). `ip -json` needs iproute2. A port id whose subtype is a MAC, a network address, or an agent circuit id is dropped. `interfaceAlias`, `interfaceName`, and `local` are kept, still short names when the box advertises them (`gi9`, `gi3`), so `ExpandInterfaceName` still applies.
 
 Three of the six platforms (EOS, IOS-XR, SR OS) expose the standard
 `openconfig-interfaces`/`openconfig-platform` YANG models over NETCONF, so
@@ -421,7 +426,7 @@ Reads:
   from `interface` / `vlan database` blocks, then tagparse.go fills
   interfaces and global VLANs. VLAN names live on `interface vlan N` /
   `name` as well as `vlan N name ...` inside `vlan database`. `interface
-  range ...` lines are skipped. No ELINE/ELAN/VRF/L3VPN parsing.
+range ...` lines are skipped. No ELINE/ELAN/VRF/L3VPN parsing.
 - **`GetNeighbors`** — SNMPv2c LLDP-MIB, same as VRP, IOS-XR, and SR OS.
   See [LLDP neighbors](#lldp-neighbors).
 
@@ -470,6 +475,35 @@ Those prefixes match `ibosIfPrefixes` in `internal/becs`.
 
 The GUI interface-refresh list does not include `ibos`. Refresh would
 have nothing to read.
+
+## Linux (`driver_linux.go`)
+
+Read-only. The NetBox platform slug is `linux`. Commands run on an SSH
+exec channel (the cached connection in `sshexec.go`), not the PTY CLI
+pool: a Linux login has no switch prompt to wait for.
+
+`ip -json -detail link` and `ip -json addr` supply the inventory.
+Physical ports are type `other` (a device-type template still wins).
+Bridges are type `bridge` and members set NetBox `bridge`. Bonds and
+team devices are type `lag` and members set NetBox `lag`. VLAN,
+macvlan, ipvlan, and vxlan interfaces set `parent` to the lower
+device. An interface enslaved to a VRF device is stored in that VRF.
+The kernel's unconfigured fallback tunnels (`sit0`, `gre0`, and the
+same family) are skipped unless they have an address or a master.
+Link-local and host-scope addresses, and temporary IPv6 addresses, are
+skipped. `BridgeKnown` and `LagKnown` are set, so an interface that
+left a bridge or bond is cleared in NetBox. Other platforms leave
+those flags false.
+
+`GetNeighbors` runs `lldpcli show neighbors -f json`. The SSH user must
+be able to read lldpd's socket. Port id types `ifname`, `ifalias`, and
+`local` are kept; `mac` and `ip` are dropped. If the command fails and
+`SNMPCommunities` is non-empty, the shared LLDP-MIB walk is used.
+Installing lldpd does not serve that MIB until AgentX is enabled.
+
+`Exec` and `Version` work. Description, VLAN, and running-config writes
+return an error. The GUI interface-refresh list does not include
+`linux`, because that button also offers a description push.
 
 ## Open ROADM (`driver_openroadm.go`, `driver_openroadm_xml.go`)
 

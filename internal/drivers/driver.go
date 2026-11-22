@@ -71,9 +71,10 @@ type DriverClient interface {
 	// to compare against Netbox.
 	GetDeviceConfig() (*DeviceConfig, error)
 	// GetNeighbors returns the device's LLDP-discovered neighbors.
-	// EOS uses eAPI. Open ROADM uses its YANG external-link list. The
-	// other platforms, including iBOS, read IEEE LLDP-MIB over SNMPv2c
-	// (DriverParam.SNMPCommunities).
+	// EOS uses eAPI. Open ROADM uses its YANG external-link list. Linux
+	// runs lldpcli over SSH and falls back to LLDP-MIB when that fails
+	// and a community is set. The other platforms, including iBOS, read
+	// IEEE LLDP-MIB over SNMPv2c (DriverParam.SNMPCommunities).
 	GetNeighbors() ([]*Neighbor, error)
 }
 

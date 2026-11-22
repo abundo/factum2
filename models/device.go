@@ -118,6 +118,10 @@ type Interface struct {
 	// ParentID is the Netbox ID of this interface's parent interface, 0 if
 	// none - mirrors netboxtool.NBInterface.ParentID.
 	ParentID uint `json:"parent_id"`
+	// BridgeID is the Netbox ID of the bridge this interface is a member
+	// of, 0 if none. LagID is the Netbox ID of the LAG, 0 if none.
+	BridgeID uint `json:"bridge_id"`
+	LagID    uint `json:"lag_id"`
 	// UntaggedVLAN/TaggedVLANs are VIDs (not Netbox IDs), mirroring
 	// netboxtool.NBInterface.UntaggedVLAN/TaggedVLANs. UntaggedVLAN is 0 if
 	// unset.

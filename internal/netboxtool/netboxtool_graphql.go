@@ -75,6 +75,12 @@ var deviceListGraphQLbody = `
             parent {
                 id
             }
+            bridge {
+                id
+            }
+            lag {
+                id
+            }
             vrf {
                 id
                 name
@@ -322,6 +328,12 @@ var interfaceListGraphQLbody = `
             id
         }
         parent {
+            id
+        }
+        bridge {
+            id
+        }
+        lag {
             id
         }
         vrf {

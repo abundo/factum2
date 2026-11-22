@@ -141,6 +141,14 @@ those switches, so device sync only reads LLDP and creates the NetBox
 cables. Set the SNMP community on the credential those devices use.
 Interface refresh, VLAN push, and service push do not apply to them.
 
+Linux (platform `linux`) is read over SSH. Device sync collects links,
+addresses, bridges, and bonds with `ip -json`, and LLDP neighbors with
+`lldpcli`. The login has to be allowed to read lldpd's socket. If
+`lldpcli` fails and the credential has an SNMP community, device sync
+tries LLDP-MIB instead. That works only when lldpd's AgentX subagent is
+enabled and snmpd is the AgentX master. Installing lldpd alone does not
+answer SNMP.
+
 ## Services
 
 - **RADIUS** — switch and router login. LDAP groups are mapped to NetBox

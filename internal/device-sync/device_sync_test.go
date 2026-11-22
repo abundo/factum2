@@ -613,6 +613,96 @@ func TestDevicesToSyncUnknownNameReportsError(t *testing.T) {
 
 // ----- interfaces -----
 
+func TestInterfacesCreateLinuxBridgeAndLag(t *testing.T) {
+	fake := newFakeNetboxAPI()
+	ds, _ := newTestDeviceSync(fake, newFakeFactumAPI(), nil)
+
+	nbDevice := &models.Device{NetboxID: 1, Name: "host1", Platform: "linux"}
+	dc := drivers.NewDeviceConfig()
+	dc.AddInterface(&drivers.Interface{Name: "eth1", Type: "other", Bridge: "br0", BridgeKnown: true, LagKnown: true})
+	dc.AddInterface(&drivers.Interface{Name: "eth2", Type: "other", Lag: "bond0", BridgeKnown: true, LagKnown: true})
+	dc.AddInterface(&drivers.Interface{Name: "br0", Type: "bridge", BridgeKnown: true, LagKnown: true})
+	dc.AddInterface(&drivers.Interface{Name: "bond0", Type: "lag", Bridge: "br0", BridgeKnown: true, LagKnown: true})
+
+	pair := &devicePair{nbDevice: nbDevice, config: dc}
+	ds.interfacesCreate(pair)
+	ds.syncInterfaceValues(pair)
+
+	if len(fake.createdInterfaces) != 4 || fake.createdInterfaces[0] != "br0" || fake.createdInterfaces[1] != "bond0" {
+		t.Fatalf("createdInterfaces = %v, want bridges and lags first", fake.createdInterfaces)
+	}
+	if got := fake.createdInterfaceExtras["eth1"]["bridge"]; got != uint(1) {
+		t.Errorf("eth1 bridge = %v, want br0's id 1", got)
+	}
+	if got := fake.createdInterfaceExtras["eth2"]["lag"]; got != uint(2) {
+		t.Errorf("eth2 lag = %v, want bond0's id 2", got)
+	}
+	if got := fake.createdInterfaceExtras["bond0"]["bridge"]; got != uint(1) {
+		t.Errorf("bond0 bridge = %v, want br0's id 1", got)
+	}
+	if len(fake.updatedInterfaces) != 0 {
+		t.Errorf("updatedInterfaces = %v, want none after create filled membership", fake.updatedInterfaces)
+	}
+}
+
+func TestSyncInterfaceValuesLinuxBridgeAndLag(t *testing.T) {
+	fake := newFakeNetboxAPI()
+	ds, reporter := newTestDeviceSync(fake, newFakeFactumAPI(), nil)
+
+	nbDevice := &models.Device{NetboxID: 1, Name: "host1", Platform: "linux", Interfaces: []models.Interface{
+		{NetboxID: 3, Name: "br0"},
+		{NetboxID: 4, Name: "bond0"},
+		{NetboxID: 10, Name: "eth1", BridgeID: 9, LagID: 8},
+		{NetboxID: 11, Name: "eth2", BridgeID: 3},
+		{NetboxID: 12, Name: "eth3", BridgeID: 3},
+	}}
+	dc := drivers.NewDeviceConfig()
+	dc.AddInterface(&drivers.Interface{Name: "br0", Type: "bridge", BridgeKnown: true, LagKnown: true})
+	dc.AddInterface(&drivers.Interface{Name: "bond0", Type: "lag", BridgeKnown: true, LagKnown: true})
+	dc.AddInterface(&drivers.Interface{Name: "eth1", Type: "other", Bridge: "br0", BridgeKnown: true, LagKnown: true})
+	dc.AddInterface(&drivers.Interface{Name: "eth2", Type: "other", Lag: "bond0", BridgeKnown: true, LagKnown: true})
+	dc.AddInterface(&drivers.Interface{Name: "eth3", Type: "other", Bridge: "missing", BridgeKnown: true, LagKnown: true})
+
+	ds.syncInterfaceValues(&devicePair{nbDevice: nbDevice, config: dc})
+
+	if len(fake.updatedInterfaces) != 2 {
+		t.Fatalf("updates = %d, want 2: %+v", len(fake.updatedInterfaces), fake.updatedInterfaces)
+	}
+	eth1 := fake.updatedInterfaces[0]
+	if eth1["bridge"] != uint(3) {
+		t.Errorf("eth1 bridge = %v, want 3", eth1["bridge"])
+	}
+	if v, ok := eth1["lag"]; !ok || v != nil {
+		t.Errorf("eth1 lag = %v (present %v), want nil", v, ok)
+	}
+	eth2 := fake.updatedInterfaces[1]
+	if v, ok := eth2["bridge"]; !ok || v != nil {
+		t.Errorf("eth2 bridge = %v (present %v), want nil", v, ok)
+	}
+	if eth2["lag"] != uint(4) {
+		t.Errorf("eth2 lag = %v, want 4", eth2["lag"])
+	}
+	if len(reporter.lines) == 0 {
+		t.Error("expected a warning for the missing bridge")
+	}
+}
+
+func TestSyncInterfaceValuesLeavesBridgeAloneWithoutOpinion(t *testing.T) {
+	fake := newFakeNetboxAPI()
+	ds, _ := newTestDeviceSync(fake, newFakeFactumAPI(), nil)
+
+	nbDevice := &models.Device{NetboxID: 1, Name: "sw1", Interfaces: []models.Interface{
+		{NetboxID: 10, Name: "Ethernet1", BridgeID: 9, LagID: 8},
+	}}
+	dc := drivers.NewDeviceConfig()
+	dc.AddInterface(&drivers.Interface{Name: "Ethernet1", Type: "other"})
+
+	ds.syncInterfaceValues(&devicePair{nbDevice: nbDevice, config: dc})
+	if len(fake.updatedInterfaces) != 0 {
+		t.Fatalf("updates = %+v, want none", fake.updatedInterfaces)
+	}
+}
+
 func TestInterfacesCreateAndDelete(t *testing.T) {
 	fake := newFakeNetboxAPI()
 	ds, _ := newTestDeviceSync(fake, newFakeFactumAPI(), nil)

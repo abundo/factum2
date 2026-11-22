@@ -276,6 +276,12 @@ type JSONInterface struct {
 	Parent *struct {
 		ID uint `json:"id,string"`
 	} `json:"parent"`
+	Bridge *struct {
+		ID uint `json:"id,string"`
+	} `json:"bridge"`
+	Lag *struct {
+		ID uint `json:"id,string"`
+	} `json:"lag"`
 	VRF   *NetboxVRFRef `json:"vrf"`
 	Cable *struct {
 		ID uint `json:"id,string"`
@@ -512,6 +518,12 @@ func (nb *NetboxClient) parseDevices(devices []JSONDevice, vm bool) ([]*NBDevice
 			}
 			if jintf.Parent != nil {
 				iface.ParentID = jintf.Parent.ID
+			}
+			if jintf.Bridge != nil {
+				iface.BridgeID = jintf.Bridge.ID
+			}
+			if jintf.Lag != nil {
+				iface.LagID = jintf.Lag.ID
 			}
 			switch {
 			case jintf.UntaggedVLAN != nil:

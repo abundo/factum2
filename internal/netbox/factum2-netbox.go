@@ -1098,6 +1098,8 @@ func interfaceFromNetbox(deviceID uint, nb netboxtool.NBInterface, existing *mod
 	iface.CableID = nb.CableID
 	iface.Label = nb.Label
 	iface.ParentID = nb.ParentID
+	iface.BridgeID = nb.BridgeID
+	iface.LagID = nb.LagID
 	return iface
 }
 

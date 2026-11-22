@@ -1,10 +1,13 @@
 package drivers
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
+	"strings"
 	"sync"
 	"time"
 
@@ -16,10 +19,11 @@ import (
 var errSSHExecCreds = errors.New("ssh credentials changed while a capture is using the connection")
 
 // sshExecSlot is one cached SSH connection used for raw exec channels
-// (packet capture's tcpdump). The interactive CLI pool is a PTY shell and
-// cannot carry pcap bytes, and holding it for a whole capture would block
-// every other command to that device. This cache keeps the TCP connection
-// and the SSH handshake. Each capture opens and closes only an exec channel.
+// (packet capture's tcpdump, and the Linux driver's ip/lldpcli commands).
+// The interactive CLI pool is a PTY shell and cannot carry pcap bytes, and
+// holding it for a whole capture would block every other command to that
+// device. This cache keeps the TCP connection and the SSH handshake. Each
+// command opens and closes only an exec channel.
 type sshExecSlot struct {
 	mu       sync.Mutex
 	cond     *sync.Cond
@@ -319,6 +323,70 @@ func openCachedSSHExec(ctx context.Context, username, password, addr, cmd string
 // errSSHExecSession means NewSession failed and the cached connection
 // should be dropped.
 var errSSHExecSession = errors.New("ssh exec session failed")
+
+// sshExecOutput runs cmd on a cached SSH exec channel and returns stdout.
+// Cancelling ctx closes the session. A remote non-zero exit is returned
+// with stderr appended, and still wraps *ssh.ExitError. The connection
+// stays cached.
+func sshExecOutput(ctx context.Context, username, password, addr, cmd string) (string, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	slot := sshExecSlotFor(username, addr)
+	client, release, err := slot.acquire(username, password, addr)
+	if err != nil {
+		return "", err
+	}
+	out, err := runExecOnClient(ctx, client, cmd)
+	release()
+	if err == nil || !errors.Is(err, errSSHExecSession) {
+		return out, err
+	}
+	slot.discard(client)
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	client, release, err = slot.acquire(username, password, addr)
+	if err != nil {
+		return "", err
+	}
+	out, err = runExecOnClient(ctx, client, cmd)
+	release()
+	if errors.Is(err, errSSHExecSession) {
+		slot.discard(client)
+	}
+	return out, err
+}
+
+func runExecOnClient(ctx context.Context, client *ssh.Client, cmd string) (string, error) {
+	session, err := client.NewSession()
+	if err != nil {
+		return "", errSSHExecSession
+	}
+	defer session.Close()
+	var stdout, stderr bytes.Buffer
+	session.Stdout = &stdout
+	session.Stderr = &stderr
+	errc := make(chan error, 1)
+	go func() { errc <- session.Run(cmd) }()
+	select {
+	case <-ctx.Done():
+		_ = session.Close()
+		return "", ctx.Err()
+	case err := <-errc:
+		if err != nil {
+			msg := strings.TrimSpace(stderr.String())
+			if msg != "" {
+				return stdout.String(), fmt.Errorf("%w: %s", err, msg)
+			}
+			return stdout.String(), err
+		}
+		return stdout.String(), nil
+	}
+}
 
 func startExecOnClient(client *ssh.Client, cmd string) (*sshExecStream, error) {
 	session, err := client.NewSession()

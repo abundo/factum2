@@ -24,6 +24,10 @@ here (`dev/release-notes.sh`); the full list is `git log <previous tag>..<tag>`.
 
 ### New
 
+- Device sync reads a Linux host (platform `linux`) over SSH: links,
+  addresses, bridges, and bonds via `ip -json`, and LLDP via `lldpcli`.
+  If `lldpcli` fails and the credential has an SNMP community, LLDP-MIB
+  is used. lldpd answers SNMP only when its AgentX subagent is enabled.
 - Creating or editing a Factum device picks its role from **DCIM → Device
   roles**. Creating a device fills the platform from the device type.
 - **Devices → New** and **Provisioning → Config → New device** create a

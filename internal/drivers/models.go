@@ -71,11 +71,25 @@ type Interface struct {
 	VlanID      string
 	IPAddresses []InterfaceAddress
 
+	// Bridge is the name of the bridge this interface is a member of.
+	// BridgeKnown means the driver decided membership for every interface
+	// it returned: an empty Bridge clears a NetBox bridge. Platforms that
+	// leave BridgeKnown false have no opinion, and an operator-set bridge
+	// is left alone. Linux sets BridgeKnown.
+	Bridge      string
+	BridgeKnown bool
+	// Lag is the stored name of the LAG this interface is a member of
+	// (a Linux bond). LagParent, above, is a config-text label that is
+	// not always that name, so device-sync does not write it to NetBox.
+	// LagKnown means an empty Lag clears a NetBox lag. Linux sets it.
+	Lag      string
+	LagKnown bool
+
 	// Parent is another parsed Interface's Name that this one nests under in
 	// Netbox (Netbox's own "parent" interface relationship) - "" if this
-	// interface has no parent. Currently only set for SR OS SAP interfaces
-	// (see srosAddSapInterface), whose Parent is the physical port the SAP
-	// is bound to.
+	// interface has no parent. Set for SR OS SAP interfaces (see
+	// srosAddSapInterface) and for Linux VLAN and macvlan interfaces, whose
+	// Parent is the lower device.
 	Parent string
 	// Label is Netbox's free-text interface label, distinct from Name -
 	// currently only set for SR OS SAP interfaces, to "SAP" (see

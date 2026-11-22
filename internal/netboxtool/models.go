@@ -104,6 +104,11 @@ type NBInterface struct {
 	// none - populated by GraphQL reads (deviceListGraphQLbody's
 	// interfaces{parent{id}}), not stored.
 	ParentID uint `gorm:"-"`
+	// BridgeID is the netbox ID of the bridge this interface belongs to.
+	// LagID is the netbox ID of the LAG. Both come from GraphQL and are
+	// not stored on NBInterface.
+	BridgeID uint `gorm:"-"`
+	LagID    uint `gorm:"-"`
 	// UntaggedVLAN/TaggedVLANs are VIDs (not Netbox IDs), populated by
 	// GraphQL reads (deviceListGraphQLbody's interfaces{untagged_vlan,
 	// tagged_vlans}), not stored. UntaggedVLAN is 0 if unset.

@@ -605,7 +605,14 @@ func (ds *DeviceSync) interfacesCreate(pair *devicePair) {
 		}
 		toCreate = append(toCreate, iface.Name)
 	}
-	sort.Strings(toCreate)
+	sort.Slice(toCreate, func(i, j int) bool {
+		ri := interfaceCreateRank(pair.config.InterfacesByName[toCreate[i]])
+		rj := interfaceCreateRank(pair.config.InterfacesByName[toCreate[j]])
+		if ri != rj {
+			return ri < rj
+		}
+		return toCreate[i] < toCreate[j]
+	})
 
 	templateTypes, err := ds.nb.TemplateInterfaceTypes(pair.nbDevice.Manufacturer, pair.nbDevice.ModelName)
 	if err != nil {
@@ -632,15 +639,49 @@ func (ds *DeviceSync) interfacesCreate(pair *devicePair) {
 		}
 		// Recorded in-memory (rather than re-fetched) so addressesCreate,
 		// which runs right after this phase, can find this interface - see
-		// "Replacing RefreshDevice" in the device-sync plan.
-		pair.nbDevice.Interfaces = append(pair.nbDevice.Interfaces, models.Interface{
+		// "Replacing RefreshDevice" in the device-sync plan. Bridge and
+		// LAG ids are filled when the target was created earlier in this
+		// loop (bridges and LAGs sort first) so the value sync below does
+		// not write the same membership again.
+		row := models.Interface{
 			DeviceID:    pair.nbDevice.ID,
 			NetboxID:    created.ID,
 			Name:        created.Name,
 			Description: iface.Description,
 			VRF:         iface.VRF,
 			Type:        iface.Type,
-		})
+		}
+		if id, ok := resolveParentID(platform, pair.nbDevice.Interfaces, iface.Parent); ok {
+			row.ParentID = id
+		}
+		if iface.BridgeKnown {
+			if id, ok := resolveParentID(platform, pair.nbDevice.Interfaces, iface.Bridge); ok {
+				row.BridgeID = id
+			}
+		}
+		if iface.LagKnown {
+			if id, ok := resolveParentID(platform, pair.nbDevice.Interfaces, iface.Lag); ok {
+				row.LagID = id
+			}
+		}
+		pair.nbDevice.Interfaces = append(pair.nbDevice.Interfaces, row)
+	}
+}
+
+// interfaceCreateRank creates bridges before LAGs before everything else,
+// so a bond enslaved to a bridge and a port enslaved to either can name
+// them on the create. Everything else stays in name order.
+func interfaceCreateRank(iface *drivers.Interface) int {
+	if iface == nil {
+		return 2
+	}
+	switch iface.Type {
+	case "bridge":
+		return 0
+	case "lag":
+		return 1
+	default:
+		return 2
 	}
 }
 
@@ -658,7 +699,9 @@ func (ds *DeviceSync) interfacesCreate(pair *devicePair) {
 // the driver has an opinion (deviceIface.Label/Parent set) and never
 // cleared from empty, since most interfaces (anything but an SR OS SAP,
 // see srosAddSapInterface) have no opinion on either and Netbox may
-// carry admin-set values there.
+// carry admin-set values there. Bridge and Lag are written when the
+// driver sets BridgeKnown or LagKnown, and an empty name then clears
+// the NetBox membership.
 func (ds *DeviceSync) syncInterfaceValues(pair *devicePair) {
 	if externalInventory(pair.driver) {
 		return
@@ -698,6 +741,8 @@ func (ds *DeviceSync) syncInterfaceValues(pair *devicePair) {
 				ds.reporter.Emit(jobevent.Warning, "%s: interface %s: parent %s not found in netbox, skipping parent sync", pair.nbDevice.Name, nbIface.Name, deviceIface.Parent)
 			}
 		}
+		ds.applyMembership(pair, nbIface, changes, "bridge", deviceIface.BridgeKnown, deviceIface.Bridge, nbIface.BridgeID)
+		ds.applyMembership(pair, nbIface, changes, "lag", deviceIface.LagKnown, deviceIface.Lag, nbIface.LagID)
 		if len(changes) > 0 {
 			ds.nb.UpdateInterface(pair.nbDevice, nbIface, changes)
 		}
@@ -1969,6 +2014,29 @@ func templateTypeFor(platform string, types map[string]string, name string) (str
 		}
 	}
 	return "", false
+}
+
+// applyMembership writes a bridge or lag membership when the driver has
+// an opinion. An empty name clears the NetBox field. A name that is not
+// in NetBox yet is skipped, the same way an unresolved parent is.
+func (ds *DeviceSync) applyMembership(pair *devicePair, nbIface *models.Interface, changes map[string]any, field string, known bool, name string, current uint) {
+	if !known {
+		return
+	}
+	if name == "" {
+		if current != 0 {
+			changes[field] = nil
+		}
+		return
+	}
+	id, ok := resolveParentID(pair.nbDevice.Platform, pair.nbDevice.Interfaces, name)
+	if !ok {
+		ds.reporter.Emit(jobevent.Warning, "%s: interface %s: %s %s not found in netbox, skipping %s sync", pair.nbDevice.Name, nbIface.Name, field, name, field)
+		return
+	}
+	if current != id {
+		changes[field] = id
+	}
 }
 
 // resolveParentID looks up parentName (a drivers.Interface.Parent value,

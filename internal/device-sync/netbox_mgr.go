@@ -163,6 +163,20 @@ func (m *NetboxMgr) CreateInterface(device *models.Device, iface *drivers.Interf
 			m.reporter.Emit(jobevent.Warning, "%s: create interface %s: parent %s not found in netbox, leaving unset", device.Name, iface.Name, iface.Parent)
 		}
 	}
+	if iface.BridgeKnown && iface.Bridge != "" {
+		if bridge := findInterfaceByName(device.Platform, device.Interfaces, iface.Bridge); bridge != nil {
+			extra["bridge"] = bridge.NetboxID
+		} else {
+			m.reporter.Emit(jobevent.Warning, "%s: create interface %s: bridge %s not found in netbox, leaving unset", device.Name, iface.Name, iface.Bridge)
+		}
+	}
+	if iface.LagKnown && iface.Lag != "" {
+		if lag := findInterfaceByName(device.Platform, device.Interfaces, iface.Lag); lag != nil {
+			extra["lag"] = lag.NetboxID
+		} else {
+			m.reporter.Emit(jobevent.Warning, "%s: create interface %s: lag %s not found in netbox, leaving unset", device.Name, iface.Name, iface.Lag)
+		}
+	}
 	created, err := m.api.CreateInterfaceWithOptions(device.NetboxID, iface.Name, extra)
 	if err != nil {
 		m.reporter.Emit(jobevent.Error, "%s: create interface %s: %v", device.Name, iface.Name, err)
