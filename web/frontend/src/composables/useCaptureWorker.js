@@ -74,6 +74,8 @@ export function useCaptureWorker() {
     generation,
     start: (body) => {
       running.value = true
+      bytes.value = 0
+      packets.value = 0
       worker.postMessage({ type: 'start', body })
     },
     stop: () => worker.postMessage({ type: 'stop' }),

@@ -4,17 +4,103 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"io"
 	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/abundo/factum2/internal/drivers"
 	"github.com/abundo/factum2/models"
 )
+
+func TestCaptureSlotsRestartWaitsForTeardown(t *testing.T) {
+	slots := newCaptureSlots()
+	release, err := slots.acquire(context.Background(), 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	errc := make(chan error, 1)
+	go func() {
+		rel, err := slots.acquire(context.Background(), 7)
+		if err != nil {
+			errc <- err
+			return
+		}
+		rel()
+		errc <- nil
+	}()
+	select {
+	case err := <-errc:
+		t.Fatalf("second acquire finished while the first capture was still held: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	release()
+	select {
+	case err := <-errc:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("second acquire did not proceed after the first capture was released")
+	}
+}
+
+func TestCaptureSlotsCancelWhileWaiting(t *testing.T) {
+	slots := newCaptureSlots()
+	release, err := slots.acquire(context.Background(), 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	ctx, cancel := context.WithCancel(context.Background())
+	errc := make(chan error, 1)
+	go func() {
+		_, err := slots.acquire(ctx, 7)
+		errc <- err
+	}()
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	select {
+	case err := <-errc:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v, want context.Canceled", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("acquire did not return when the request was cancelled")
+	}
+	other, err := slots.acquire(context.Background(), 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other()
+}
+
+func TestCaptureSlotsCapDoesNotWait(t *testing.T) {
+	slots := newCaptureSlots()
+	var rels []func()
+	for id := uint(1); id <= captureMaxSessions; id++ {
+		rel, err := slots.acquire(context.Background(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rels = append(rels, rel)
+	}
+	t.Cleanup(func() {
+		for _, rel := range rels {
+			rel()
+		}
+	})
+	_, err := slots.acquire(context.Background(), 99)
+	if err == nil || !strings.Contains(err.Error(), "already running") {
+		t.Fatalf("err = %v, want the session cap", err)
+	}
+}
 
 func TestApiCaptureRejectsFilter(t *testing.T) {
 	ctrl := &Controller{}

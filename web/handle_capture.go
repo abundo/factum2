@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -38,22 +39,57 @@ type captureStartRequest struct {
 }
 
 // captureSlots keeps one capture per device and a process-wide cap.
+// The cond is created once, on this struct, and the struct is never copied.
 type captureSlots struct {
 	mu      sync.Mutex
+	cond    *sync.Cond
 	n       int
 	devices map[uint]struct{}
 }
 
-var captureSlotsLive = captureSlots{devices: map[uint]struct{}{}}
+func newCaptureSlots() *captureSlots {
+	s := &captureSlots{devices: map[uint]struct{}{}}
+	s.cond = sync.NewCond(&s.mu)
+	return s
+}
 
-func (s *captureSlots) acquire(id uint) (func(), error) {
+var captureSlotsLive = newCaptureSlots()
+
+// acquire reserves a capture for id. A restart on the same device waits
+// until the previous one has torn the mirror down, or until ctx ends.
+// The process-wide cap still fails immediately when other devices fill it.
+func (s *captureSlots) acquire(ctx context.Context, id uint) (func(), error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	// Wake Wait when the request is cancelled. Broadcast under the same
+	// lock Wait releases, so a cancel cannot land between the ctx check
+	// and Wait.
+	stopped := make(chan struct{})
+	defer close(stopped)
+	go func() {
+		select {
+		case <-ctx.Done():
+			s.mu.Lock()
+			s.cond.Broadcast()
+			s.mu.Unlock()
+		case <-stopped:
+		}
+	}()
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.devices[id]; ok {
-		return nil, fmt.Errorf("a capture is already running on this device")
-	}
-	if s.n >= captureMaxSessions {
-		return nil, fmt.Errorf("%d captures are already running", captureMaxSessions)
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if _, busy := s.devices[id]; !busy {
+			if s.n >= captureMaxSessions {
+				return nil, fmt.Errorf("%d captures are already running", captureMaxSessions)
+			}
+			break
+		}
+		s.cond.Wait()
 	}
 	s.devices[id] = struct{}{}
 	s.n++
@@ -64,6 +100,7 @@ func (s *captureSlots) acquire(id uint) (func(), error) {
 		if s.n > 0 {
 			s.n--
 		}
+		s.cond.Broadcast()
 	}, nil
 }
 
@@ -140,8 +177,11 @@ func (ctrl *Controller) ApiCapture(c *echo.Context) error {
 		return c.JSON(http.StatusBadRequest, map[string]any{"error": "packet capture is not supported for platform " + device.Platform})
 	}
 
-	release, err := captureSlotsLive.acquire(device.ID)
+	release, err := captureSlotsLive.acquire(c.Request().Context(), device.ID)
 	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
 		return c.JSON(http.StatusTooManyRequests, map[string]any{"error": err.Error()})
 	}
 	defer release()

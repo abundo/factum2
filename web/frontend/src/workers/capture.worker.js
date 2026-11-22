@@ -26,6 +26,11 @@ let recHdr = [] // bytes of the file or record header being read
 let recSkip = 0 // packet data still to pass over
 let recLE = true
 let controller = null
+let reader = null
+// gen identifies the capture start() that owns the buffers. A new start
+// bumps it so the capture that was just stopped cannot clear the new
+// controller or tell the page that the new capture ended.
+let gen = 0
 let dirty = false // data arrived since the last dissection
 let busy = false
 let lastLoadMs = 0
@@ -130,13 +135,33 @@ function dissect() {
 }
 
 function schedule() {
-  if (dirty && !timer) timer = setTimeout(dissect, Math.max(1000, 2 * lastLoadMs))
+  if (dirty && !timer) {
+    const scheduled = gen
+    timer = setTimeout(
+      () => {
+        if (scheduled !== gen) return
+        dissect()
+      },
+      Math.max(1000, 2 * lastLoadMs),
+    )
+  }
+}
+
+function dropSession() {
+  try {
+    session?.delete()
+  } catch {
+    // The wasm finalizer may already have freed it.
+  }
+  session = null
 }
 
 async function start(body) {
+  const mine = ++gen
   stop()
-  session?.delete()
-  session = null
+  clearTimeout(timer)
+  timer = null
+  dropSession()
   chunks = []
   size = 0
   complete = 0
@@ -145,8 +170,9 @@ async function start(body) {
   packets = 0
   dirty = false
   controller = new AbortController()
+  const signal = controller.signal
   running = true
-  postMessage({ type: 'progress', bytes: 0, packets: 0, running })
+  postMessage({ type: 'progress', bytes: 0, packets: 0, running: true })
   let error = null
   try {
     const res = await fetch('/api/capture', {
@@ -154,8 +180,9 @@ async function start(body) {
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
-      signal: controller.signal,
+      signal,
     })
+    if (mine !== gen) return
     if (!res.ok) {
       let msg = res.statusText
       try {
@@ -165,9 +192,10 @@ async function start(body) {
       }
       throw new Error(msg)
     }
-    const reader = res.body.getReader()
+    reader = res.body.getReader()
     for (;;) {
       const { done, value } = await reader.read()
+      if (mine !== gen) return
       if (done) break
       chunks.push(value)
       size += value.length
@@ -176,21 +204,30 @@ async function start(body) {
       schedule()
     }
   } catch (err) {
-    if (err.name !== 'AbortError') error = err.message
+    if (mine !== gen) return
+    if (err?.name !== 'AbortError') error = err?.message || String(err)
   } finally {
-    running = false
-    controller = null
+    if (mine === gen) {
+      running = false
+      controller = null
+      reader = null
+    }
   }
+  if (mine !== gen) return
   // The last packets, without waiting for the timer.
   clearTimeout(timer)
   timer = null
   dirty = dirty || size > 0
   dissect()
+  if (mine !== gen) return
   postMessage({ type: 'ended', error })
 }
 
 function stop() {
   controller?.abort()
+  // cancel unblocks reader.read when abort alone leaves the body pending.
+  // The reason matches fetch's abort so Stop stays a clean end, not an error toast.
+  reader?.cancel(new DOMException('stopped', 'AbortError')).catch(() => {})
 }
 
 // treeNodes converts a protocol tree to plain objects.
