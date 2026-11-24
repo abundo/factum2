@@ -24,10 +24,21 @@ here (`dev/release-notes.sh`); the full list is `git log <previous tag>..<tag>`.
 
 ### New
 
+- Device sync reads a FortiGate (platform `fortios`) over SSH: links and
+  addresses from `show system interface` and `diagnose ip`/`ipv6 address
+list`, and LLDP from `diagnose lldprx` (`diagnose lldp rx` on FortiOS
+  7.6.3+). LAG members that learn the same remote port are cabled on the
+  aggregate. The driver answers a `--More--` prompt on that SSH session.
+  FortiOS has no per-session pager command, so `config system console`
+  is left unchanged. The read-only admin profile is in the user settings
+  doc.
 - Device sync reads a Linux host (platform `linux`) over SSH: links,
   addresses, bridges, and bonds via `ip -json`, and LLDP via `lldpcli`.
   If `lldpcli` fails and the credential has an SNMP community, LLDP-MIB
   is used. lldpd answers SNMP only when its AgentX subagent is enabled.
+- **Tools → Software** can view and edit a text file in a large window.
+  Markdown files (`.md`) open in the markdown editor. Save writes the
+  text back to the repository.
 - Creating or editing a Factum device picks its role from **DCIM → Device
   roles**. Creating a device fills the platform from the device type.
 - **Devices → New** and **Provisioning → Config → New device** create a

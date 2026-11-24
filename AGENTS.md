@@ -390,7 +390,7 @@ NetboxApiToken` from the primary (`GET /api/netbox-config`,
   fetched stay local / on NetBox's URL; they are not tunneled.
 
 `internal/drivers` talks to network devices directly (Arista EOS, Cisco
-IOS-XR, Cisco SMB, Nokia SR OS, Huawei VRP, Waystream iBOS, Linux, Open ROADM MSA): NETCONF against OpenConfig
+IOS-XR, Cisco SMB, Nokia SR OS, Huawei VRP, Waystream iBOS, Linux, FortiOS, Open ROADM MSA): NETCONF against OpenConfig
 models for interface state/config on EOS/IOS-XR/SR OS (shared plumbing in
 `internal/drivers/openconfig.go`), plus a per-platform CLI-shaped transport
 for what NETCONF can't express (arbitrary commands, `show running-config`,
@@ -406,7 +406,15 @@ change, or delete interfaces, addresses, or services. Linux (`driver_linux.go`,
 platform `linux`) is read-only SSH exec: `ip -json` for links, addresses,
 bridges, and bonds, and `lldpcli` for LLDP. SNMP LLDP-MIB is used only when
 `lldpcli` fails and a community is set; lldpd answers SNMP only with its
-AgentX subagent enabled. Open ROADM is a read-only NETCONF driver against native
+AgentX subagent enabled. FortiOS (`driver_fortios.go`, platform `fortios`)
+is read-only SSH exec: `show system interface` for links, `diagnose ip` /
+`ipv6 address list` for addresses, and `diagnose lldprx` (7.6.3+:
+`diagnose lldp rx`) for LLDP. LAG members that learn the same remote port
+are reported on the aggregate. FortiOS has no per-session pager command
+(`config system console` is global and saved). The driver answers
+`--More--` with a space on that exec session and does not change console
+output. The admin profile (`cli-show`, `cli-get`, `cli-diagnose`, global
+scope) is in `docs/user/settings.md`. Open ROADM is a read-only NETCONF driver against native
 `org-openroadm-device` YANG (`driver_openroadm.go`), not OpenConfig; optical
 inventory is a separate `OpticalClient` interface (same split as
 `ELINEApplier`). `optical.ApplyInventory` / PUT `/api/optical/device/:id/inventory`

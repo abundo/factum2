@@ -51,12 +51,16 @@ LAB_TOPOLOGY := $(LAB_DIR)/eos.clab.yml
 # not owned by root, and the retry loop never finishes. Use /root only then.
 CLAB_BIN := $(shell command -v containerlab)
 CLAB_HOME := $(shell if [ -u "$(CLAB_BIN)" ]; then printf /root; else printf %s "$$HOME"; fi)
+# Docker when that daemon answers (lab-dev1). Otherwise Podman (the laptop).
+# CLAB_RUNTIME=docker or podman overrides the choice. lab-up and lab-down
+# must use the same runtime or destroy will not see the lab.
+CLAB_RUNTIME ?= $(shell if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then printf docker; else printf podman; fi)
 
 lab-up:
-	HOME=$(CLAB_HOME) containerlab deploy --runtime podman --topo $(LAB_TOPOLOGY)
+	HOME=$(CLAB_HOME) containerlab deploy --runtime $(CLAB_RUNTIME) --topo $(LAB_TOPOLOGY)
 
 lab-down:
-	HOME=$(CLAB_HOME) containerlab destroy --runtime podman --topo $(LAB_TOPOLOGY) --cleanup
+	HOME=$(CLAB_HOME) containerlab destroy --runtime $(CLAB_RUNTIME) --topo $(LAB_TOPOLOGY) --cleanup
 
 test-integration:
 	FACTUM_TEST_EOS_HOST=$${FACTUM_TEST_EOS_HOST:-clab-factum-eos-sw1} \

@@ -27,19 +27,22 @@ through the primary.
 
 Click **+** or **−** in front of a folder to expand or collapse it.
 Right-click a folder for **New folder**, **Rename folder**, **Delete
-folder**, and **Upload file**. Right-click a file for **Rename file**,
-**Delete file**, and **Download file**. Delete asks for confirmation. A
-folder must be empty.
+folder**, and **Upload file**. Right-click a file for **View/edit file**,
+**Rename file**, **Delete file**, and **Download file**. Double-click a
+file to open the same window. Text opens in a large editor; `.md` files
+use the markdown editor. **Save** writes the text back to the repository.
+Files that are not text, or larger than 2 MB, stay download-only. Delete
+asks for confirmation. A folder must be empty.
 
 ## Copy to a device
 
 Pick a file → copy. Protocols:
 
-| Protocol | Direction | What happens |
-| --- | --- | --- |
-| HTTP | Device pulls | Factum SSHes to the device and runs a platform `copy http://…` command. Set **HTTP URL (devices)** to an origin the box can reach. |
-| TFTP | Device pulls | Same, with `tftp://`. Set **TFTP host**. |
-| SCP / SFTP | Storage pushes | The storage host opens SSH to the device (device-sync credentials) and writes the file to the destination path you enter. |
+| Protocol   | Direction      | What happens                                                                                                                       |
+| ---------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| HTTP       | Device pulls   | Factum SSHes to the device and runs a platform `copy http://…` command. Set **HTTP URL (devices)** to an origin the box can reach. |
+| TFTP       | Device pulls   | Same, with `tftp://`. Set **TFTP host**.                                                                                           |
+| SCP / SFTP | Storage pushes | The storage host opens SSH to the device (device-sync credentials) and writes the file to the destination path you enter.          |
 
 Copy progress is in the log panel. The worker must have a
 `worker.commands.storage` entry that runs `factum2-storage` so the copy

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useToast } from '@nuxt/ui/composables'
 import { Wunderbaum } from 'wunderbaum'
 import { useAuthStore } from '@/stores/auth'
@@ -11,9 +11,11 @@ import {
   listSoftware,
   mkdirSoftware,
   moveSoftware,
+  readSoftwareText,
   uploadSoftware,
 } from '@/api/software'
 import FormModal from '@/components/FormModal.vue'
+import { isMarkdownName } from '@/utils/softwareText'
 import { useConfirm } from '@/composables/useConfirm'
 import 'wunderbaum/dist/wunderbaum.css'
 import '@/assets/wunderbaum-theme.css'
@@ -58,6 +60,52 @@ const copyDest = ref('')
 const copySaving = ref(false)
 const devices = ref([])
 
+const editOpen = ref(false)
+const editForm = ref(null)
+const editPath = ref('')
+const editName = ref('')
+const editText = ref('')
+const editOriginal = ref('')
+const editLoading = ref(false)
+const editSaving = ref(false)
+const editError = ref('')
+const editMarkdown = ref(false)
+
+const markdownToolbar = [
+  [
+    { kind: 'undo', icon: 'i-lucide-undo', tooltip: { text: 'Undo' } },
+    { kind: 'redo', icon: 'i-lucide-redo', tooltip: { text: 'Redo' } },
+  ],
+  [
+    {
+      icon: 'i-lucide-heading',
+      tooltip: { text: 'Headings' },
+      content: { align: 'start' },
+      items: [
+        { kind: 'heading', level: 1, icon: 'i-lucide-heading-1', label: 'Heading 1' },
+        { kind: 'heading', level: 2, icon: 'i-lucide-heading-2', label: 'Heading 2' },
+        { kind: 'heading', level: 3, icon: 'i-lucide-heading-3', label: 'Heading 3' },
+      ],
+    },
+    { kind: 'bulletList', icon: 'i-lucide-list', tooltip: { text: 'Bullet list' } },
+    { kind: 'orderedList', icon: 'i-lucide-list-ordered', tooltip: { text: 'Numbered list' } },
+    { kind: 'blockquote', icon: 'i-lucide-text-quote', tooltip: { text: 'Quote' } },
+    { kind: 'codeBlock', icon: 'i-lucide-square-code', tooltip: { text: 'Code block' } },
+  ],
+  [
+    { kind: 'mark', mark: 'bold', icon: 'i-lucide-bold', tooltip: { text: 'Bold' } },
+    { kind: 'mark', mark: 'italic', icon: 'i-lucide-italic', tooltip: { text: 'Italic' } },
+    {
+      kind: 'mark',
+      mark: 'strike',
+      icon: 'i-lucide-strikethrough',
+      tooltip: { text: 'Strikethrough' },
+    },
+    { kind: 'mark', mark: 'code', icon: 'i-lucide-code', tooltip: { text: 'Code' } },
+    { kind: 'link', icon: 'i-lucide-link', tooltip: { text: 'Link' } },
+  ],
+]
+
 const folderIcon =
   '<i class="wb-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></i>'
 const folderOpenIcon =
@@ -95,7 +143,7 @@ const menuItems = computed(() => {
       { id: 'upload', label: 'Upload file' },
     ]
   }
-  const items = []
+  const items = [{ id: 'view', label: write ? 'View/edit file' : 'View file' }]
   if (write) {
     items.push(
       { id: 'rename', label: 'Rename file' },
@@ -328,6 +376,11 @@ function buildTree(source) {
     activate: (e) => {
       selected.value = payload(e.node)
     },
+    dblclick: (e) => {
+      const node = payload(e.node)
+      if (!node || node.is_dir) return
+      openEdit(node)
+    },
     deactivate: () => {
       selected.value = null
     },
@@ -484,6 +537,66 @@ function runMenu(id) {
   else if (id === 'delete') removeNode(node)
   else if (id === 'upload') pickFiles()
   else if (id === 'download') downloadNode(node)
+  else if (id === 'view') openEdit(node)
+}
+
+function openEdit(node) {
+  if (!node || node.is_dir) return
+  editPath.value = node.path
+  editName.value = node.name
+  editText.value = ''
+  editOriginal.value = ''
+  editError.value = ''
+  editMarkdown.value = isMarkdownName(node.name)
+  editLoading.value = true
+  editOpen.value = true
+  readSoftwareText(node.path)
+    .then((text) => {
+      if (editPath.value !== node.path) return
+      editText.value = text
+      editOriginal.value = text
+    })
+    .catch((err) => {
+      if (editPath.value !== node.path) return
+      editError.value = errMsg(err, 'Could not open file')
+    })
+    .finally(() => {
+      if (editPath.value === node.path) editLoading.value = false
+    })
+}
+
+// The markdown editor may rewrite the loaded text while it mounts. Treat that
+// as the saved baseline so opening a file is not an unsaved change.
+watch(editLoading, (loading) => {
+  if (loading || !editOpen.value) return
+  nextTick(() =>
+    nextTick(() => {
+      editOriginal.value = editText.value
+      editForm.value?.markClean()
+    }),
+  )
+})
+
+function saveEdit() {
+  if (!canWrite.value || editLoading.value || editError.value) return
+  if (editText.value === editOriginal.value) {
+    editOpen.value = false
+    return
+  }
+  editSaving.value = true
+  const name = editName.value || 'file'
+  const type = editMarkdown.value ? 'text/markdown' : 'text/plain'
+  const file = new File([editText.value], name, { type })
+  uploadSoftware(editPath.value, file)
+    .then(() => {
+      editOpen.value = false
+      toast.add({ title: 'Saved', color: 'success' })
+      return refreshDir(parentPath(editPath.value))
+    })
+    .catch((err) => toast.add({ title: errMsg(err, 'Could not save file'), color: 'error' }))
+    .finally(() => {
+      editSaving.value = false
+    })
 }
 
 function pickFiles() {
@@ -568,16 +681,32 @@ onBeforeUnmount(() => {
           from the storage host.</small
         >
       </div>
-      <div v-if="canWrite" class="flex flex-wrap gap-2">
+      <div class="flex flex-wrap gap-2">
         <UButton
+          :label="canWrite ? 'View/edit' : 'View'"
+          icon="i-lucide-file-pen"
+          color="neutral"
+          variant="outline"
+          :disabled="!selectedIsFile"
+          @click="openEdit(selected)"
+        />
+        <UButton
+          v-if="canWrite"
           label="New folder"
           icon="i-lucide-folder-plus"
           color="neutral"
           variant="outline"
           @click="openMkdir"
         />
-        <UButton label="Upload" icon="i-lucide-upload" :loading="uploading" @click="pickFiles" />
         <UButton
+          v-if="canWrite"
+          label="Upload"
+          icon="i-lucide-upload"
+          :loading="uploading"
+          @click="pickFiles"
+        />
+        <UButton
+          v-if="canWrite"
           label="Copy to device"
           icon="i-lucide-hard-drive-download"
           color="neutral"
@@ -586,6 +715,7 @@ onBeforeUnmount(() => {
           @click="openCopy"
         />
         <UButton
+          v-if="canWrite"
           label="Rename"
           icon="i-lucide-pencil"
           color="neutral"
@@ -594,6 +724,7 @@ onBeforeUnmount(() => {
           @click="openRename"
         />
         <UButton
+          v-if="canWrite"
           label="Delete"
           icon="i-lucide-trash"
           color="error"
@@ -608,6 +739,7 @@ onBeforeUnmount(() => {
 
     <p class="text-sm text-muted-color mb-3">
       Click + or − to expand or collapse a folder. Right-click a row for folder and file actions.
+      Double-click a file to view it.
       <template v-if="canWrite">
         New folder and upload go into
         <span class="font-mono">{{ targetDir() }}</span
@@ -678,6 +810,68 @@ onBeforeUnmount(() => {
     </template>
   </FormModal>
 
+  <FormModal
+    ref="editForm"
+    v-model:open="editOpen"
+    :source="editText"
+    :loading="editLoading"
+    :title="editName || 'File'"
+    :ui="{ content: 'w-[min(96vw,76rem)] sm:max-w-[min(96vw,76rem)]!' }"
+  >
+    <template #body>
+      <form id="software-edit" class="space-y-3" @submit.prevent="saveEdit">
+        <p class="font-mono text-sm text-muted-color break-all">{{ editPath }}</p>
+        <div v-if="editLoading" class="flex justify-center py-16">
+          <UIcon name="i-lucide-loader-2" class="size-6 animate-spin" />
+        </div>
+        <UAlert v-else-if="editError" color="error" variant="subtle" :title="editError" />
+        <UEditor
+          v-else-if="editMarkdown"
+          v-slot="{ editor }"
+          v-model="editText"
+          content-type="markdown"
+          :editable="canWrite"
+          :image="false"
+          :mention="false"
+          class="software-md w-full"
+          :ui="{
+            content: 'max-h-[65vh] overflow-y-auto',
+            base: 'min-h-[50vh] px-4 py-3 outline-none',
+          }"
+        >
+          <UEditorToolbar
+            v-if="canWrite"
+            :editor="editor"
+            :items="markdownToolbar"
+            class="border-b border-default px-2 py-1"
+          />
+        </UEditor>
+        <textarea
+          v-else
+          v-model="editText"
+          class="w-full min-h-[60vh] resize-y rounded-md border border-default bg-default p-3 font-mono text-sm"
+          spellcheck="false"
+          :readonly="!canWrite"
+        />
+      </form>
+    </template>
+    <template #footer="{ close }">
+      <div class="flex w-full gap-2">
+        <UButton class="ms-auto" color="neutral" variant="ghost" type="button" @click="close">{{
+          canWrite ? 'Cancel' : 'Close'
+        }}</UButton>
+        <UButton
+          v-if="canWrite"
+          type="submit"
+          form="software-edit"
+          :loading="editSaving"
+          :disabled="editLoading || !!editError"
+          >Save</UButton
+        >
+      </div>
+    </template>
+  </FormModal>
+
   <FormModal v-model:open="copyOpen" :source="copyDest" title="Copy to device">
     <template #body>
       <form id="software-copy" class="space-y-3" @submit.prevent="saveCopy">
@@ -723,6 +917,59 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.software-md :deep(.tiptap) {
+  min-height: 50vh;
+}
+.software-md :deep(.tiptap h1) {
+  font-size: 1.5rem;
+  font-weight: 650;
+  margin: 0.75rem 0 0.4rem;
+}
+.software-md :deep(.tiptap h2) {
+  font-size: 1.25rem;
+  font-weight: 650;
+  margin: 0.7rem 0 0.35rem;
+}
+.software-md :deep(.tiptap h3) {
+  font-size: 1.1rem;
+  font-weight: 650;
+  margin: 0.6rem 0 0.3rem;
+}
+.software-md :deep(.tiptap p) {
+  margin: 0.35rem 0;
+}
+.software-md :deep(.tiptap ul),
+.software-md :deep(.tiptap ol) {
+  margin: 0.35rem 0;
+  padding-left: 1.4rem;
+}
+.software-md :deep(.tiptap ul) {
+  list-style: disc;
+}
+.software-md :deep(.tiptap ol) {
+  list-style: decimal;
+}
+.software-md :deep(.tiptap blockquote) {
+  margin: 0.5rem 0;
+  padding-left: 0.75rem;
+  border-left: 3px solid var(--ui-border);
+}
+.software-md :deep(.tiptap pre) {
+  margin: 0.5rem 0;
+  padding: 0.6rem 0.75rem;
+  border-radius: 0.375rem;
+  background: var(--ui-bg-muted);
+  overflow-x: auto;
+}
+.software-md :deep(.tiptap code) {
+  font-family: ui-monospace, monospace;
+  font-size: 0.9em;
+}
+.software-md :deep(.tiptap a) {
+  color: var(--ui-primary);
+  text-decoration: underline;
+}
+
 :deep(.ipam-tree span.wb-node i.wb-icon) {
   display: inline-flex;
   align-items: center;

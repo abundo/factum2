@@ -149,6 +149,53 @@ tries LLDP-MIB instead. That works only when lldpd's AgentX subagent is
 enabled and snmpd is the AgentX master. Installing lldpd alone does not
 answer SNMP.
 
+FortiOS (platform `fortios`) is read over SSH. Device sync collects
+interfaces and addresses, and LLDP neighbors. The SNMP community is not
+used. Create a read-only administrator for it. On a VDOM-enabled
+FortiGate, enter both blocks from `config global`. On a FortiGate
+without VDOMs, skip `set scope global`.
+
+```
+config system accprofile
+    edit "factum-sync"
+        set scope global
+        set cli-get enable
+        set cli-show enable
+        set cli-diagnose enable
+        set cli-config disable
+        set cli-exec disable
+    next
+end
+config system admin
+    edit "factum-sync"
+        set accprofile "factum-sync"
+        set password <password>
+        set trusthost1 <factum-address> <mask>
+    next
+end
+```
+
+Use that name and password on the device-sync credential. `cli-show`
+covers `show system interface`, `cli-get` covers `get system status`,
+and `cli-diagnose` covers `diagnose ip address list`, `diagnose ipv6
+address list`, `diagnose netlink interface list`, and `diagnose
+lldprx` (`diagnose lldp rx` on FortiOS 7.6.3+). Leave the GUI groups
+at `none`. `cli-diagnose` can run every diagnose command, not only
+those four. From FortiOS 7.4.2 the default for `cli-diagnose` is
+disable except on `super_admin`, and an upgrade forces it off even
+when the old `system-diagnostics` permission was on. Before 7.4.2 the
+diagnose permission is `set system-diagnostics enable`, and the
+`cli-*` lines are not in the CLI. `set scope global` is what makes
+`show system interface` list every VDOM. The interface Factum connects
+to needs SSH in `allowaccess` (`append allowaccess ssh`). `trusthost1`
+limits which addresses may log in as this admin.
+
+FortiOS keeps the CLI pager in `config system console` (`set output
+more`, the default, or `set output standard`). That value is global
+and saved, including on the serial console. The driver does not change
+it. When a command on its SSH session stops at `--More--`, the driver
+sends a space and drops the prompt. Leave paging at `more`.
+
 ## Services
 
 - **RADIUS** — switch and router login. LDAP groups are mapped to NetBox

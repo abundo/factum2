@@ -73,8 +73,9 @@ type DriverClient interface {
 	// GetNeighbors returns the device's LLDP-discovered neighbors.
 	// EOS uses eAPI. Open ROADM uses its YANG external-link list. Linux
 	// runs lldpcli over SSH and falls back to LLDP-MIB when that fails
-	// and a community is set. The other platforms, including iBOS, read
-	// IEEE LLDP-MIB over SNMPv2c (DriverParam.SNMPCommunities).
+	// and a community is set. FortiOS runs diagnose lldprx (FortiOS
+	// 7.6.3+: diagnose lldp rx) over SSH. The other platforms, including
+	// iBOS, read IEEE LLDP-MIB over SNMPv2c (DriverParam.SNMPCommunities).
 	GetNeighbors() ([]*Neighbor, error)
 }
 
@@ -155,8 +156,8 @@ type DriverParam struct {
 	Password string
 	Platform string
 	// SNMPCommunities is the SNMPv2c community list tried, in order, when
-	// GetNeighbors reads LLDP-MIB. EOS and Open ROADM ignore it. Empty
-	// makes that read fail.
+	// GetNeighbors reads LLDP-MIB. EOS, Open ROADM, and FortiOS ignore it.
+	// Empty makes that read fail.
 	SNMPCommunities []string
 	actor           string // audit label; set via WithActor, empty is fine
 }

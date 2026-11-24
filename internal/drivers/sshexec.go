@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"strings"
@@ -329,6 +330,18 @@ var errSSHExecSession = errors.New("ssh exec session failed")
 // with stderr appended, and still wraps *ssh.ExitError. The connection
 // stays cached.
 func sshExecOutput(ctx context.Context, username, password, addr, cmd string) (string, error) {
+	return sshExecWith(ctx, username, password, addr, cmd, runExecOnClient)
+}
+
+// sshExecOutputRead runs cmd like sshExecOutput, and read consumes stdout
+// while writing the session stdin. FortiOS uses it to answer --More--.
+func sshExecOutputRead(ctx context.Context, username, password, addr, cmd string, read func(io.Writer, io.Reader) (string, error)) (string, error) {
+	return sshExecWith(ctx, username, password, addr, cmd, func(ctx context.Context, client *ssh.Client, cmd string) (string, error) {
+		return runExecOnClientRead(ctx, client, cmd, read)
+	})
+}
+
+func sshExecWith(ctx context.Context, username, password, addr, cmd string, run func(context.Context, *ssh.Client, string) (string, error)) (string, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -340,7 +353,7 @@ func sshExecOutput(ctx context.Context, username, password, addr, cmd string) (s
 	if err != nil {
 		return "", err
 	}
-	out, err := runExecOnClient(ctx, client, cmd)
+	out, err := run(ctx, client, cmd)
 	release()
 	if err == nil || !errors.Is(err, errSSHExecSession) {
 		return out, err
@@ -353,7 +366,7 @@ func sshExecOutput(ctx context.Context, username, password, addr, cmd string) (s
 	if err != nil {
 		return "", err
 	}
-	out, err = runExecOnClient(ctx, client, cmd)
+	out, err = run(ctx, client, cmd)
 	release()
 	if errors.Is(err, errSSHExecSession) {
 		slot.discard(client)
@@ -386,6 +399,59 @@ func runExecOnClient(ctx context.Context, client *ssh.Client, cmd string) (strin
 		}
 		return stdout.String(), nil
 	}
+}
+
+// runExecOnClientRead starts cmd and lets read drain stdout. stdin is the
+// session input. read returns when stdout hits EOF. stdin is then closed
+// so a remote that waits on it can exit.
+func runExecOnClientRead(ctx context.Context, client *ssh.Client, cmd string, read func(io.Writer, io.Reader) (string, error)) (string, error) {
+	session, err := client.NewSession()
+	if err != nil {
+		return "", errSSHExecSession
+	}
+	defer session.Close()
+	stdin, err := session.StdinPipe()
+	if err != nil {
+		return "", err
+	}
+	stdout, err := session.StdoutPipe()
+	if err != nil {
+		return "", err
+	}
+	var stderr bytes.Buffer
+	session.Stderr = &stderr
+	if err := session.Start(cmd); err != nil {
+		return "", err
+	}
+	type result struct {
+		s   string
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		s, rerr := read(stdin, stdout)
+		done <- result{s, rerr}
+	}()
+	var res result
+	select {
+	case <-ctx.Done():
+		_ = session.Close()
+		return "", ctx.Err()
+	case res = <-done:
+	}
+	_ = stdin.Close()
+	waitErr := session.Wait()
+	if res.err != nil {
+		return res.s, res.err
+	}
+	if waitErr != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if msg != "" {
+			return res.s, fmt.Errorf("%w: %s", waitErr, msg)
+		}
+		return res.s, waitErr
+	}
+	return res.s, nil
 }
 
 func startExecOnClient(client *ssh.Client, cmd string) (*sshExecStream, error) {

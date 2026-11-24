@@ -17,6 +17,7 @@ platform is added. Netbox platform names currently registered:
 | `vrp`             | Huawei VRP                          |
 | `ibos`            | Waystream iBOS (LLDP cables only)   |
 | `linux`           | Linux (read-only, SSH)              |
+| `fortios`         | Fortinet FortiOS (read-only, SSH)   |
 | `openroadm`       | Open ROADM MSA (read-only)          |
 
 This file is the single place that documents _how each driver works_ and
@@ -37,6 +38,7 @@ driver's comments just to keep a comparison table up to date.
 | Cisco SMB      | SSH CLI only                                                          | SSH CLI                    | SSH CLI `copy running-config startup-config` + `y` |
 | Waystream iBOS | not supported (BECS owns the element)                                 | not supported              | not supported                                      |
 | Linux          | SSH exec `ip -json` (read-only)                                       | SSH exec                   | not supported                                      |
+| FortiOS        | SSH exec `show` / `diagnose` (read-only)                              | SSH exec                   | not supported                                      |
 | Open ROADM     | NETCONF `org-openroadm-device` (read-only)                            | NETCONF YANG XML           | not supported (read-only)                          |
 
 ## LLDP neighbors
@@ -47,10 +49,11 @@ driver's comments just to keep a comparison table up to date.
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Arista EOS                          | eAPI `show lldp neighbors` (JSON). No SNMP.                                                                                                                         |
 | Open ROADM                          | NETCONF `external-link` list. Not LLDP.                                                                                                                             |
-| Linux                               | SSH `lldpcli show neighbors -f json`. SNMPv2c LLDP-MIB only when that command fails and a community is set.                                                          |
+| Linux                               | SSH `lldpcli show neighbors -f json`. SNMPv2c LLDP-MIB only when that command fails and a community is set.                                                         |
+| FortiOS                             | SSH `diagnose lldprx neighbor details` (FortiOS 7.6.3+: `diagnose lldp rx neighbor details`). No SNMP.                                                              |
 | IOS-XR, SR OS, VRP, Cisco SMB, iBOS | SNMPv2c walk of IEEE 802.1AB **LLDP-MIB** `lldpRemTable` (`1.0.8802.1.1.2`). **LLDP-V2-MIB** (`1.3.111.2.802.1.1.13`) is used only when the original MIB is absent. |
 
-The community is `DriverParam.SNMPCommunities`, filled from the device-sync credential's SNMP community (`device_sync_auths.snmp_community`, the per-device row or `default`). An empty community makes `GetNeighbors` fail on the SNMP platforms; interface sync still runs on every platform except iBOS, which never syncs interfaces. Linux does not need a community when `lldpcli` succeeds.
+The community is `DriverParam.SNMPCommunities`, filled from the device-sync credential's SNMP community (`device_sync_auths.snmp_community`, the per-device row or `default`). An empty community makes `GetNeighbors` fail on the SNMP platforms; interface sync still runs on every platform except iBOS, which never syncs interfaces. Linux does not need a community when `lldpcli` succeeds. FortiOS does not use the community.
 
 Installing `lldpd` does not answer SNMP by itself. `lldpd` implements LLDP-MIB only as an AgentX subagent, enabled with `lldpd -x` (or `lldpcli configure system agentx`), and only while `snmpd` is running as the AgentX master (`master agentx`). The package leaves that flag commented out. The SSH user also has to be allowed to read lldpd's socket (on Debian that is group `_lldpd`, mode 660). `ip -json` needs iproute2. A port id whose subtype is a MAC, a network address, or an agent circuit id is dropped. `interfaceAlias`, `interfaceName`, and `local` are kept, still short names when the box advertises them (`gi9`, `gi3`), so `ExpandInterfaceName` still applies.
 
@@ -504,6 +507,57 @@ Installing lldpd does not serve that MIB until AgentX is enabled.
 `Exec` and `Version` work. Description, VLAN, and running-config writes
 return an error. The GUI interface-refresh list does not include
 `linux`, because that button also offers a description push.
+
+## FortiOS (`driver_fortios.go`)
+
+Read-only. The NetBox platform slug is `fortios`. Commands run on an SSH
+exec channel (the cached connection in `sshexec.go`), not the PTY CLI
+pool. The account needs `cli-show`, `cli-get`, and `cli-diagnose`, with
+the profile scope set to global so `show system interface` includes
+every VDOM. The operator recipe is in `docs/user/settings.md`. FortiOS
+has no per-session pager command: `config system console` / `set output
+standard` is global and saved, and the driver does not run it. A
+`--More--` line on that exec channel is answered with a space and
+removed before parsing. A prompt that still remains fails the read
+instead of syncing a partial interface list. A description that
+contains the same characters is kept.
+
+`show system interface` is the inventory. Physical ports are type
+`other` (a device-type template still wins). `aggregate` and
+`redundant` interfaces are type `lag`, and each member sets NetBox
+`lag`. `LagKnown` is set on every interface, so a port that left an
+aggregate is cleared in NetBox. A VLAN interface (`set vlanid` / `set
+interface`) is type `virtual` and sets `parent`. Loopback, tunnel, and
+the other non-physical types are `virtual`. The description is `set
+description`, or `set alias` when description is empty. The root VDOM
+is the global table. Any other VDOM is the interface VRF. A non-zero
+`set vrf` is `vrfN` in root and `<vdom>:vrfN` otherwise.
+
+`0.0.0.0/0` and `::/0` are not addresses. When `diagnose ip address
+list` prints address rows, those live IPv4 prefixes replace the ones
+from `show` (DHCP and PPPoE included). `diagnose ipv6 address list`
+does the same for IPv6. Link-local and loopback addresses are skipped.
+A diagnose command that fails leaves the configured addresses in place.
+
+`GetNeighbors` tries `diagnose lldprx neighbor details`, then
+`diagnose lldp rx neighbor details` (the 7.6.3 rename), then the
+matching `summary` commands. An empty success is no neighbors. Summary
+lines that only print a port index are joined to `diagnose netlink
+interface list`; a summary that prints the interface name is used as-is.
+Port id subtypes interface-name, interface-alias, and local are kept.
+MAC, network-address, and agent-circuit ids are dropped. The LLDP
+aggregation port field is an ifIndex, not an interface name, so it is
+not copied into the remote interface. When two or more local ports that
+belong to the same aggregate learn the same remote system and the same
+remote port, one neighbor is returned on the aggregate. A single member,
+or members that learned different remote ports, stay on those members.
+
+`diagnose netlink interface list` supplies admin (`flags` contains
+`up`) and oper (`run`) for `GetInterfacesStatus`. `get system status`
+fills model, version, and serial. `Exec` runs one CLI command.
+Description, VLAN, and running-config writes return an error. The GUI
+interface-refresh list does not include `fortios`, because that button
+also offers a description push.
 
 ## Open ROADM (`driver_openroadm.go`, `driver_openroadm_xml.go`)
 

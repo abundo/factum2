@@ -1,4 +1,5 @@
 import http from './http'
+import { decodeSoftwareText, softwareEditMaxBytes } from '@/utils/softwareText'
 
 export function listSoftware(path = '/') {
   return http.get('/software/files', { params: { path } }).then((res) => res.data)
@@ -32,6 +33,17 @@ export function copySoftware(payload) {
 }
 
 const downloadChunk = 8 * 1024 * 1024
+
+export async function readSoftwareText(path, maxBytes = softwareEditMaxBytes) {
+  const res = await http.get('/software/files/content', {
+    params: { path, offset: 0, limit: maxBytes + 1 },
+    responseType: 'arraybuffer',
+    timeout: 0,
+  })
+  const decoded = decodeSoftwareText(res.data, res.headers['x-storage-size'], maxBytes)
+  if (!decoded.ok) throw new Error(decoded.error)
+  return decoded.text
+}
 
 export async function downloadSoftware(path, name) {
   const parts = []
