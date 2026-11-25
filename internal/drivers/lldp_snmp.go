@@ -172,7 +172,7 @@ func bindingFromPDU(pdu gosnmp.SnmpPDU) (lldpBinding, bool) {
 		case string:
 			b.Raw = []byte(v)
 		default:
-			b.Raw = []byte(fmt.Sprint(pdu.Value))
+			b.Raw = fmt.Append(nil, pdu.Value)
 		}
 		return b, true
 	default:
@@ -181,7 +181,7 @@ func bindingFromPDU(pdu gosnmp.SnmpPDU) (lldpBinding, bool) {
 			b.Num = n
 			return b, true
 		}
-		b.Raw = []byte(fmt.Sprint(pdu.Value))
+		b.Raw = fmt.Append(nil, pdu.Value)
 		return b, true
 	}
 }
