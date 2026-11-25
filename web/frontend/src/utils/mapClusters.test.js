@@ -9,6 +9,7 @@ import {
   isPlaceholderSite,
   siteRingGapPx,
   siteRingRadiusDeg,
+  siteRingRadiusPx,
 } from './mapClusters.js'
 
 const site = (name, latitude, longitude) => ({ name, latitude, longitude })
@@ -29,23 +30,33 @@ test('placeholder sites are Default and blank', () => {
   assert.equal(isPlaceholderSite('Ankarskatan'), false)
 })
 
-test('the site ring gets smaller on screen as the map zooms in', () => {
-  const lat = 65.8
-  const n = 16
-  // Screen size tracks radiusDeg * 2^zoom (meters-per-pixel halves each level).
-  const screen = (z) => siteRingRadiusDeg(n, lat, z) * 2 ** z
-  assert.ok(screen(15) < screen(14))
-  assert.ok(screen(16) < screen(15))
-  assert.ok(screen(17) < screen(16))
-  // Ground radius must fall by more than half, or the ring would stay the
-  // same sticker while the map grew under it.
-  assert.ok(siteRingRadiusDeg(n, lat, 15) < siteRingRadiusDeg(n, lat, 14) / 2)
-  // One device has nothing to fan out.
-  assert.equal(siteRingRadiusDeg(1, lat, 16), 0)
-  // The gap stops shrinking once dots would cover each other, and the
-  // on-screen ring then holds its size.
-  assert.equal(siteRingGapPx(30), siteRingGapPx(24))
-  assert.ok(Math.abs(screen(30) - screen(24)) / screen(24) < 1e-6)
+test('the site ring stays a small constant size on screen', () => {
+  const n = 3
+  // Three names need a chord wider than the pill, and the circle must stay
+  // next to the site label instead of covering the block.
+  assert.ok(siteRingRadiusPx(n, 14) > 60)
+  assert.ok(siteRingRadiusPx(n, 14) < 90)
+  assert.equal(siteRingRadiusPx(n, 18), siteRingRadiusPx(n, 14))
+  assert.equal(siteRingGapPx(20), siteRingGapPx(14))
+  // MapLibre's world is 512px across at zoom 0. The dots have to land on
+  // the same circle the hollow ring draws in pixels.
+  const screenPx = (z) => (siteRingRadiusDeg(n, 0, z) / 360) * 512 * 2 ** z
+  assert.ok(Math.abs(screenPx(16) - siteRingRadiusPx(n, 16)) < 1e-6)
+  assert.equal(siteRingRadiusDeg(1, 65.63, 16), 0)
+  assert.equal(siteRingRadiusPx(1, 16), 0)
+})
+
+test('a site with more devices gets a larger ring', () => {
+  const r = (n) => siteRingRadiusPx(n, 15)
+  assert.equal(r(1), 0)
+  assert.ok(r(4) > r(3))
+  assert.ok(r(8) > r(4))
+  assert.ok(r(16) > r(8))
+  // The gap between neighbors stays wide enough for a name.
+  for (const n of [3, 6, 12, 24]) {
+    const gap = 2 * r(n) * Math.sin(Math.PI / n)
+    assert.ok(gap > 100, `n=${n} gap ${gap}`)
+  }
 })
 
 test('cluster mode stays put across the zoom boundary', () => {

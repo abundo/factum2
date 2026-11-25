@@ -10,36 +10,41 @@ const CLUSTER_HYSTERESIS = 0.35
 // pan actually leaves the site marker and draws the devices.
 export const SITE_OPEN_ZOOM = 15
 
-// Web-mercator ground resolution at the equator, zoom 0. One pixel there
-// is this many meters; it halves with every zoom level and shrinks by
-// cos(latitude).
-const METERS_PER_PIXEL_Z0 = 156543.03392
-const METERS_PER_DEG_LAT = 111320
+// MapLibre draws the world 512 pixels wide at zoom 0, on a sphere of this
+// radius. The older 256-pixel figure (156543 m/px) put every device twice
+// as far from the site as the ring drawn in screen pixels. Meters per
+// pixel halve with every zoom level and shrink by cos(latitude).
+const EARTH_RADIUS_M = 6378137
+const METERS_PER_PIXEL_Z0 = (2 * Math.PI * EARTH_RADIUS_M) / 512
+const METERS_PER_DEG_LAT = (2 * Math.PI * EARTH_RADIUS_M) / 360
 
-// Gap between neighboring dots at SITE_DETAIL_ZOOM. That is about 100 m
-// at latitude 66°, which is the spacing the ring used when it was a fixed
-// ground distance. Each zoom level past the threshold keeps three quarters
-// of that screen gap, so the ring pulls in toward the site instead of
-// spreading across the block. The floor is the device-dot diameter: closer
-// than that and the dots cover each other.
-const SITE_RING_GAP_PX_AT_DETAIL = 26
-const SITE_RING_GAP_SHRINK = 0.75
-const SITE_RING_GAP_PX_MIN = 12
+// Gap between neighboring dots, in screen pixels, at every zoom. A device
+// name is about 90px wide, so this keeps the pills from covering each
+// other. The circle gets larger as more devices share the site, because
+// that gap is held constant around a bigger ring. It does not grow when
+// you zoom in.
+const SITE_RING_GAP_PX = 130
 
-export function siteRingGapPx(zoom) {
-  const z = Number.isFinite(zoom) ? zoom : SITE_DETAIL_ZOOM
-  const steps = Math.max(0, z - SITE_DETAIL_ZOOM)
-  const gap = SITE_RING_GAP_PX_AT_DETAIL * SITE_RING_GAP_SHRINK ** steps
-  return Math.max(SITE_RING_GAP_PX_MIN, gap)
+// Gap between neighbors, in screen pixels. Zoom is accepted so callers can
+// pass the map zoom; the gap does not depend on it.
+export function siteRingGapPx(_zoom) {
+  return SITE_RING_GAP_PX
+}
+
+// Screen pixels from the site center to a device on the ring. `n` is how
+// many devices share the point. Two devices sit `SITE_RING_GAP_PX` apart;
+// each added device widens the circle so that spacing stays.
+export function siteRingRadiusPx(n, _zoom) {
+  if (!(n >= 2)) return 0
+  return SITE_RING_GAP_PX / (2 * Math.sin(Math.PI / n))
 }
 
 // Latitude degrees from the site center to a device on the ring. Layout
 // then divides the longitude step by cos(latitude) so the circle stays
 // round on the mercator map.
 export function siteRingRadiusDeg(n, latitude, zoom) {
-  if (!(n >= 2)) return 0
-  const gapPx = siteRingGapPx(zoom)
-  const radiusPx = gapPx / (2 * Math.sin(Math.PI / n))
+  const radiusPx = siteRingRadiusPx(n, zoom)
+  if (radiusPx === 0) return 0
   const lat = Number.isFinite(latitude) ? latitude : 0
   const z = Number.isFinite(zoom) ? zoom : SITE_DETAIL_ZOOM
   const cos = Math.cos((lat * Math.PI) / 180)

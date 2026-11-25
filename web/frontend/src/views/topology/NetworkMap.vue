@@ -21,11 +21,13 @@ import {
 } from '@/api/topology'
 import { useAuthStore } from '@/stores/auth'
 import {
+  SITE_DETAIL_ZOOM,
   SITE_OPEN_ZOOM,
   aggregateBySite,
   applyLaidOutEndpoints,
   clusterModeForZoom,
   siteRingRadiusDeg,
+  siteRingRadiusPx,
 } from '@/utils/mapClusters'
 import SiteAssignPanel from './SiteAssignPanel.vue'
 
@@ -277,9 +279,9 @@ function statusColor(status) {
 // Devices with no coordinates of their own inherit their site's (see
 // models.Device.Latitude/Longitude), so every device at one site starts
 // out on the exact same point. Fan same-point devices out around that
-// point instead of leaving them stacked. The gap is in screen pixels and
-// tightens as `zoom` rises (see siteRingRadiusDeg), so the ring shrinks
-// toward the site instead of covering more of the map.
+// point instead of leaving them stacked. The ring is sized from how many
+// devices share that point (see siteRingRadiusPx): more devices, a larger
+// circle, with the same gap between names. Zooming in does not grow it.
 function layoutDevices(devices, zoom) {
   const groups = new Map()
   for (const d of devices) {
@@ -348,7 +350,14 @@ function bowServiceLinks(links) {
   })
 }
 
-function buildLayers(devices, edges, serviceLinks, sites, clusters = null) {
+function buildLayers(
+  devices,
+  edges,
+  serviceLinks,
+  sites,
+  clusters = null,
+  zoom = SITE_DETAIL_ZOOM,
+) {
   const palette = OVERLAY_PALETTE
   const overview = clusters != null
   const byID = new Map(devices.map((d) => [d.id, d]))
@@ -358,6 +367,20 @@ function buildLayers(devices, edges, serviceLinks, sites, clusters = null) {
   const arcs = overview ? edges : placeEdges(edges, byID)
   const serviceArcs = bowServiceLinks(overview ? serviceLinks : placeEdges(serviceLinks, byID))
   const labeledArcs = [...arcs, ...serviceArcs].filter((e) => e.label)
+
+  // The hollow site ring is the same circle the devices sit on. A fixed
+  // 12px radius stayed a speck at every zoom and did not enclose them.
+  const deviceCountAt = new Map()
+  for (const d of devices) {
+    if (d.latitude == null || d.longitude == null) continue
+    const key = `${Number(d.latitude).toFixed(4)},${Number(d.longitude).toFixed(4)}`
+    deviceCountAt.set(key, (deviceCountAt.get(key) ?? 0) + 1)
+  }
+  const siteRadiusPx = (d) => {
+    const key = `${Number(d.latitude).toFixed(4)},${Number(d.longitude).toFixed(4)}`
+    const ring = siteRingRadiusPx(deviceCountAt.get(key) ?? 0, zoom)
+    return ring > 0 ? ring : 16
+  }
 
   return [
     // Sites render as a hollow ring beneath everything else, so a site with
@@ -371,12 +394,18 @@ function buildLayers(devices, edges, serviceLinks, sites, clusters = null) {
       stroked: true,
       filled: false,
       radiusUnits: 'pixels',
+      // Deck.gl strokes in meters by default. One meter is a hair at street
+      // zoom and a band hundreds of pixels wide nine levels further in.
+      lineWidthUnits: 'pixels',
       getPosition: (d) => [d.mapLng, d.mapLat],
       getLineColor: palette.siteRing,
-      lineWidthMinPixels: 1.5,
-      getRadius: 12,
-      radiusMinPixels: 10,
-      radiusMaxPixels: 16,
+      getLineWidth: 2,
+      lineWidthMinPixels: 2,
+      getRadius: siteRadiusPx,
+      radiusMinPixels: 1,
+      // A busy site is a wide circle. The old 400px cap stopped the ring
+      // growing once a site had about 20 devices.
+      radiusMaxPixels: 8192,
       onHover: (info) => handleHover('site', info),
     }),
     // Wide, nearly-invisible pick target: the painted arc is 1.5–2px, which
@@ -444,6 +473,7 @@ function buildLayers(devices, edges, serviceLinks, sites, clusters = null) {
       pickable: true,
       stroked: true,
       radiusUnits: 'pixels',
+      lineWidthUnits: 'pixels',
       getPosition: (d) => [d.mapLng, d.mapLat],
       getFillColor: (d) => statusColor(d.status),
       getLineColor: palette.deviceStroke,
@@ -469,9 +499,11 @@ function buildLayers(devices, edges, serviceLinks, sites, clusters = null) {
             pickable: true,
             stroked: true,
             radiusUnits: 'pixels',
+            lineWidthUnits: 'pixels',
             getPosition: (d) => [d.mapLng, d.mapLat],
             getFillColor: (d) => statusColor(d.status),
             getLineColor: palette.deviceStroke,
+            getLineWidth: palette.deviceStrokeWidth,
             lineWidthMinPixels: palette.deviceStrokeWidth,
             getRadius: 9,
             radiusMinPixels: 8,
@@ -556,9 +588,11 @@ function buildLayers(devices, edges, serviceLinks, sites, clusters = null) {
             stroked: true,
             filled: true,
             radiusUnits: 'pixels',
+            lineWidthUnits: 'pixels',
             getPosition: (d) => [d.lng, d.lat],
             getFillColor: [249, 115, 22],
             getLineColor: [154, 52, 18],
+            getLineWidth: 1.5,
             lineWidthMinPixels: 1.5,
             getRadius: 8,
             radiusMinPixels: 7,
@@ -643,9 +677,10 @@ function rebuild() {
       applyLaidOutEndpoints(overview.serviceArcs, individuals),
       overview.bareSites,
       overview.clusters,
+      zoom,
     )
   } else {
-    layers = buildLayers(laidOutDevices, rawEdges.value, serviceLinks, laidOutSites)
+    layers = buildLayers(laidOutDevices, rawEdges.value, serviceLinks, laidOutSites, null, zoom)
   }
   overlay?.setProps({ layers })
   return { devices: laidOutDevices, sites: laidOutSites }
@@ -694,9 +729,9 @@ function onMapZoom() {
   const next = clusterModeForZoom(clusterSites.value, map.getZoom())
   const modeChanged = next !== clusterSites.value
   if (modeChanged) clusterSites.value = next
-  // The per-device ring is sized in screen pixels from the current zoom,
-  // so it has to be laid out again while the gesture is still moving.
-  // An overview that stays clustered has no ring to resize.
+  // The ring is a fixed screen size, so its ground radius has to be laid
+  // out again while the gesture is still moving. An overview that stays
+  // clustered has no ring to resize.
   if (modeChanged || !clusterSites.value) rebuild()
 }
 
