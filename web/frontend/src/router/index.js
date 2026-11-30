@@ -63,7 +63,7 @@ const router = createRouter({
         {
           path: '/maintenance',
           name: 'maintenance',
-          meta: { requiresRead: true },
+          meta: { requiresAdmin: true },
           component: () => import('@/views/maintenance/MaintenanceList.vue'),
         },
         {
@@ -81,7 +81,7 @@ const router = createRouter({
         {
           path: '/config',
           name: 'config',
-          meta: { title: 'Config', requiresRead: true },
+          meta: { title: 'Config', requiresAdmin: true },
           component: () => import('@/views/config/ConfigPage.vue'),
         },
         {
@@ -195,7 +195,7 @@ const router = createRouter({
         {
           path: '/dns',
           name: 'dns',
-          meta: { title: 'DNS', requiresRead: true, requiresDnsZones: true },
+          meta: { title: 'DNS', requiresAdmin: true, requiresDnsZones: true },
           component: () => import('@/views/dns/DnsPage.vue'),
         },
         {
@@ -205,7 +205,7 @@ const router = createRouter({
         {
           path: '/dns/zones/:id',
           name: 'dns-zone',
-          meta: { title: 'Zone', requiresRead: true, requiresDnsZones: true },
+          meta: { title: 'Zone', requiresAdmin: true, requiresDnsZones: true },
           component: () => import('@/views/dns/DnsZoneDetailPage.vue'),
         },
         {
@@ -223,7 +223,7 @@ const router = createRouter({
         {
           path: '/certs',
           name: 'certs',
-          meta: { title: 'Certificates', requiresRead: true, requiresCerts: true },
+          meta: { title: 'Certificates', requiresAdmin: true, requiresCerts: true },
           component: () => import('@/views/certs/CertsPage.vue'),
         },
         {
@@ -253,7 +253,7 @@ const router = createRouter({
         {
           path: '/sync/overview',
           name: 'sync-overview',
-          meta: { title: 'Overview', requiresRead: true },
+          meta: { title: 'Overview', requiresAdmin: true },
           component: () => import('@/views/sync/JobsPage.vue'),
         },
         {
@@ -264,13 +264,13 @@ const router = createRouter({
         {
           path: '/sync/schedules',
           name: 'sync-schedules',
-          meta: { title: 'Scheduler', requiresRead: true },
+          meta: { title: 'Scheduler', requiresAdmin: true },
           component: () => import('@/views/sync/JobSchedulerPage.vue'),
         },
         {
           path: '/sync/librenms-deletions',
           name: 'sync-librenms-deletions',
-          meta: { title: 'Device deletions', requiresRead: true },
+          meta: { title: 'Device deletions', requiresAdmin: true },
           component: () => import('@/views/sync/LibrenmsPendingDeletesPage.vue'),
         },
         {

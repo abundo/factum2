@@ -2,12 +2,17 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getDoc, listDocs } from '@/api/docs'
+import { useAuthStore } from '@/stores/auth'
 import { renderDocMarkdown } from '@/utils/markdown'
 
 defineOptions({ name: 'DocsPage' })
 
 const route = useRoute()
 const router = useRouter()
+const authStore = useAuthStore()
+
+// Same beta pages as AppMenu: Config, Services (DNS and certificates), and Jobs.
+const BETA_DOC_SLUGS = new Set(['config', 'dns', 'certs', 'jobs'])
 
 const pages = ref([])
 const listError = ref(null)
@@ -38,8 +43,13 @@ const TOPICS = [
 const topics = computed(() => {
   const bySlug = new Map(pages.value.map((p) => [p.slug, p]))
   const used = new Set()
+  const hidden = authStore.isAdmin ? new Set() : BETA_DOC_SLUGS
   const build = (node) => {
     if (typeof node === 'string') {
+      if (hidden.has(node)) {
+        used.add(node)
+        return null
+      }
       const page = bySlug.get(node)
       if (!page) return null
       used.add(node)
@@ -110,6 +120,10 @@ onMounted(loadList)
 watch(
   currentSlug,
   (slug) => {
+    if (!authStore.isAdmin && BETA_DOC_SLUGS.has(slug)) {
+      router.replace('/doc')
+      return
+    }
     loadPage(slug)
   },
   { immediate: true },

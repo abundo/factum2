@@ -31,7 +31,9 @@ function section(label, children) {
 // DNS and Certificates sit under Services. The heading is omitted when both features are off.
 // DNS zones, templates, SOA templates, and DNSSEC policies are tabs on /dns.
 // Certificates, accounts, and challenges are tabs on /certs.
+// Services, Jobs, and Provisioning → Config / Maintenance are beta: admins only.
 function servicesSection(authStore) {
+  if (!authStore.isAdmin) return []
   const children = []
   if (authStore.dnsZonesEnabled) {
     children.push({ label: 'DNS', icon: 'i-lucide-globe-2', to: '/dns' })
@@ -119,8 +121,10 @@ const groups = computed(() => {
         : []),
       section('Provisioning', [
         { label: 'Services', icon: 'i-lucide-zap', to: '/service' },
-        { label: 'Config', icon: 'i-lucide-settings-2', to: '/config' },
-        ...(authStore.opticalEnabled
+        ...(authStore.isAdmin
+          ? [{ label: 'Config', icon: 'i-lucide-settings-2', to: '/config' }]
+          : []),
+        ...(authStore.isAdmin && authStore.opticalEnabled
           ? [{ label: 'Maintenance', icon: 'i-lucide-wrench', to: '/maintenance' }]
           : []),
       ]),
@@ -153,15 +157,19 @@ const groups = computed(() => {
           ]
         : []),
       ...servicesSection(authStore),
-      section('Jobs', [
-        { label: 'Overview', icon: 'i-lucide-refresh-cw', to: '/sync/overview' },
-        { label: 'Scheduler', icon: 'i-lucide-clock', to: '/sync/schedules' },
-        {
-          label: 'Device deletions',
-          icon: 'i-lucide-trash-2',
-          to: '/sync/librenms-deletions',
-        },
-      ]),
+      ...(authStore.isAdmin
+        ? [
+            section('Jobs', [
+              { label: 'Overview', icon: 'i-lucide-refresh-cw', to: '/sync/overview' },
+              { label: 'Scheduler', icon: 'i-lucide-clock', to: '/sync/schedules' },
+              {
+                label: 'Device deletions',
+                icon: 'i-lucide-trash-2',
+                to: '/sync/librenms-deletions',
+              },
+            ]),
+          ]
+        : []),
       section('Tools', [
         { label: 'Device config', icon: 'i-lucide-square-terminal', to: '/tools/configuration' },
         {
