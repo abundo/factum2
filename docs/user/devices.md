@@ -88,7 +88,10 @@ NetBox-synced catalog rows and devices are read-only here.
 ## Device list
 
 **Devices** in the sidebar lists name, site, role, status, manufacturer,
-model, and primary IPv4. Open a row to:
+model, and primary IPv4. The device detail shows **In NetBox** when that
+device is linked to a NetBox device, and **Not in NetBox** when it exists
+only in Factum. The badge stays in the dialog title on every tab. Open a
+row to:
 
 - Inspect interfaces and addresses. Add a Factum IP on any interface
   (NetBox-synced addresses stay read-only). The same inventory is under

@@ -19,6 +19,10 @@ here (`dev/release-notes.sh`); the full list is `git log <previous tag>..<tag>`.
 
 ### Changed
 
+- The device detail shows whether that device also exists in NetBox.
+  **In NetBox** means the Factum row is linked to a NetBox device.
+  **Not in NetBox** means it exists only in Factum. The badge is in the
+  dialog title and on the overview.
 - The new-device wizard asks whether to create the device in NetBox on
   the manufacturer and device type step. Name is marked required. Site
   and role are marked required when the device is also created in NetBox.

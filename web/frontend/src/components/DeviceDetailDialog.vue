@@ -125,9 +125,10 @@ const platforms = ref([])
 const deviceRoles = ref([])
 const deletingDevice = ref(false)
 
-const isLocalDevice = computed(
-  () => device.value && !device.value.netbox_id && device.value.cf_source !== 'netbox',
+const inNetbox = computed(
+  () => !!device.value && (!!device.value.netbox_id || device.value.cf_source === 'netbox'),
 )
+const isLocalDevice = computed(() => device.value && !inNetbox.value)
 // Writers edit NetBox devices too. Viewers of a local device still see the form.
 const deviceForm = computed(() => isLocalDevice.value || authStore.canWrite)
 
@@ -1090,6 +1091,13 @@ onMounted(() => {
     <template #title>
       <div class="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-0.5 pr-2">
         <span class="truncate">{{ device?.name ?? 'Device' }}</span>
+        <UBadge
+          v-if="device"
+          class="self-center font-normal"
+          :label="inNetbox ? 'In NetBox' : 'Not in NetBox'"
+          :color="inNetbox ? 'info' : 'neutral'"
+          variant="subtle"
+        />
         <span
           v-if="deviceTypeLabel"
           class="text-sm font-normal text-muted-color truncate"
@@ -1106,13 +1114,20 @@ onMounted(() => {
     </template>
     <template #overview>
       <div class="grid grid-cols-[9rem_minmax(0,1fr)] items-center gap-y-3 gap-x-3">
-        <UCheckbox
-          v-if="isLocalDevice && authStore.canWrite && authStore.netboxEnabled"
-          v-model="createForm.create_in_netbox"
-          :disabled="createForm.vm"
-          label="Also create in NetBox"
-          class="col-span-2"
-        />
+        <span class="font-bold whitespace-nowrap">NetBox</span>
+        <div class="flex flex-wrap items-center gap-3">
+          <UBadge
+            :label="inNetbox ? 'In NetBox' : 'Not in NetBox'"
+            :color="inNetbox ? 'info' : 'neutral'"
+            variant="subtle"
+          />
+          <UCheckbox
+            v-if="isLocalDevice && authStore.canWrite && authStore.netboxEnabled"
+            v-model="createForm.create_in_netbox"
+            :disabled="createForm.vm"
+            label="Also create in NetBox"
+          />
+        </div>
         <span class="font-bold whitespace-nowrap">Kind</span>
         <div class="flex items-center gap-3">
           <UBadge
