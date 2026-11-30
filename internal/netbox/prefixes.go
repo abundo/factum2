@@ -1,6 +1,8 @@
 package netbox
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"strconv"
 	"strings"
@@ -19,11 +21,127 @@ type nbPrefixVRF struct {
 	Name string `json:"name"`
 }
 
+// nbChoice is a NetBox choice. REST sends {"value","label"}; some
+// payloads send the value as a string.
+type nbChoice struct {
+	Value string
+	Label string
+}
+
+func (c *nbChoice) UnmarshalJSON(b []byte) error {
+	b = bytes.TrimSpace(b)
+	if len(b) == 0 || string(b) == "null" {
+		*c = nbChoice{}
+		return nil
+	}
+	if b[0] == '"' {
+		var s string
+		if err := json.Unmarshal(b, &s); err != nil {
+			return err
+		}
+		c.Value = s
+		c.Label = s
+		return nil
+	}
+	var obj struct {
+		Value string `json:"value"`
+		Label string `json:"label"`
+	}
+	if err := json.Unmarshal(b, &obj); err != nil {
+		return err
+	}
+	c.Value = obj.Value
+	if c.Value == "" {
+		c.Value = obj.Label
+	}
+	c.Label = obj.Label
+	return nil
+}
+
+func (c nbChoice) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		Value string `json:"value"`
+		Label string `json:"label"`
+	}{Value: c.Value, Label: c.Label})
+}
+
+// nbNamedRef is a nested NetBox object identified by name (prefix role).
+type nbNamedRef struct {
+	ID   uint   `json:"id"`
+	Name string `json:"name"`
+	Slug string `json:"slug"`
+}
+
+func (n *nbNamedRef) UnmarshalJSON(b []byte) error {
+	b = bytes.TrimSpace(b)
+	if len(b) == 0 || string(b) == "null" {
+		*n = nbNamedRef{}
+		return nil
+	}
+	if b[0] == '"' {
+		var s string
+		if err := json.Unmarshal(b, &s); err != nil {
+			return err
+		}
+		n.Name = s
+		return nil
+	}
+	var obj struct {
+		ID   uint   `json:"id"`
+		Name string `json:"name"`
+		Slug string `json:"slug"`
+	}
+	if err := json.Unmarshal(b, &obj); err != nil {
+		return err
+	}
+	*n = nbNamedRef{ID: obj.ID, Name: obj.Name, Slug: obj.Slug}
+	if n.Name == "" {
+		n.Name = n.Slug
+	}
+	return nil
+}
+
+type nbPrefixTenant struct {
+	ID   uint   `json:"id"`
+	Name string `json:"name"`
+}
+
 type nbPrefixREST struct {
-	ID          uint         `json:"id"`
-	Prefix      string       `json:"prefix"`
-	Description string       `json:"description"`
-	VRF         *nbPrefixVRF `json:"vrf"`
+	ID          uint            `json:"id"`
+	Prefix      string          `json:"prefix"`
+	Description string          `json:"description"`
+	Status      nbChoice        `json:"status"`
+	Role        *nbNamedRef     `json:"role"`
+	IsPool      bool            `json:"is_pool"`
+	Comments    string          `json:"comments"`
+	Tenant      *nbPrefixTenant `json:"tenant"`
+	VRF         *nbPrefixVRF    `json:"vrf"`
+}
+
+func (p nbPrefixREST) tenantID() uint {
+	if p.Tenant == nil {
+		return 0
+	}
+	return p.Tenant.ID
+}
+
+func (p nbPrefixREST) roleName() string {
+	if p.Role == nil {
+		return ""
+	}
+	if p.Role.Name != "" {
+		return p.Role.Name
+	}
+	return p.Role.Slug
+}
+
+// nbTenantREST is a tenancy.tenant row used to match a prefix tenant to
+// a Factum customer. custom_fields.source is "factum:<customer id>" when
+// the customer was published.
+type nbTenantREST struct {
+	ID           uint           `json:"id"`
+	Name         string         `json:"name"`
+	CustomFields map[string]any `json:"custom_fields"`
 }
 
 func (p nbPrefixREST) vrfID() uint {
@@ -104,14 +222,20 @@ func syncPrefixes(db *gorm.DB, nb *netboxtool.NetboxClient, reporter jobevent.Re
 		}
 	}
 
+	customerByTenant, err := prefixCustomerByTenant(db, nb, rows)
+	if err != nil {
+		return err
+	}
+
 	state := &prefixSyncState{
-		db:          db,
-		defaultVRF:  defaultVRF,
-		vrfByNetbox: vrfByNetbox,
-		byNetbox:    byNetbox,
-		bySlot:      bySlot,
-		inPayload:   inPayload,
-		reporter:    reporter,
+		db:               db,
+		defaultVRF:       defaultVRF,
+		vrfByNetbox:      vrfByNetbox,
+		byNetbox:         byNetbox,
+		bySlot:           bySlot,
+		inPayload:        inPayload,
+		customerByTenant: customerByTenant,
+		reporter:         reporter,
 	}
 
 	seen := map[uint]bool{}
@@ -160,13 +284,15 @@ func syncPrefixes(db *gorm.DB, nb *netboxtool.NetboxClient, reporter jobevent.Re
 }
 
 type prefixSyncState struct {
-	db          *gorm.DB
-	defaultVRF  models.IpamVRF
-	vrfByNetbox map[uint]models.IpamVRF
-	byNetbox    map[uint]models.IpamPrefix
-	bySlot      map[string][]models.IpamPrefix
-	inPayload   map[uint]bool
-	reporter    jobevent.Reporter
+	db               *gorm.DB
+	defaultVRF       models.IpamVRF
+	vrfByNetbox      map[uint]models.IpamVRF
+	byNetbox         map[uint]models.IpamPrefix
+	bySlot           map[string][]models.IpamPrefix
+	inPayload        map[uint]bool
+	customerByTenant map[uint]uint
+	warnedTenant     map[uint]bool
+	reporter         jobevent.Reporter
 }
 
 func (s *prefixSyncState) remember(row models.IpamPrefix) {
@@ -248,9 +374,17 @@ func (s *prefixSyncState) upsert(row nbPrefixREST) (created, updated, skipped in
 		return 0, 0, 1, nil
 	}
 	desc := clipDescription(row.Description)
+	status := clipRunes(strings.TrimSpace(row.Status.Value), 64)
+	role := clipDescription(row.roleName())
+	comment := strings.TrimSpace(row.Comments)
+	customerID := s.customerID(row)
 	family := 4
 	if parsed.Addr().Is6() {
 		family = 6
+	}
+	var customerValue any
+	if customerID != nil {
+		customerValue = *customerID
 	}
 	fields := map[string]any{
 		"namespace_id": vrf.NamespaceID,
@@ -258,6 +392,11 @@ func (s *prefixSyncState) upsert(row nbPrefixREST) (created, updated, skipped in
 		"prefix":       cidr,
 		"family":       family,
 		"description":  desc,
+		"status":       status,
+		"role":         role,
+		"is_pool":      row.IsPool,
+		"customer_id":  customerValue,
+		"comment":      comment,
 		"source":       models.VRFSourceNetbox,
 		"netbox_id":    row.ID,
 	}
@@ -272,6 +411,11 @@ func (s *prefixSyncState) upsert(row nbPrefixREST) (created, updated, skipped in
 		s.forget(existing)
 		existing.Prefix = cidr
 		existing.Description = desc
+		existing.Status = status
+		existing.Role = role
+		existing.IsPool = row.IsPool
+		existing.CustomerID = customerID
+		existing.Comment = comment
 		existing.VRFID = vrf.ID
 		existing.Family = family
 		existing.NamespaceID = vrf.NamespaceID
@@ -305,6 +449,11 @@ func (s *prefixSyncState) upsert(row nbPrefixREST) (created, updated, skipped in
 		Prefix:      cidr,
 		Family:      family,
 		Description: desc,
+		Status:      status,
+		Role:        role,
+		IsPool:      row.IsPool,
+		CustomerID:  customerID,
+		Comment:     comment,
 		Source:      models.VRFSourceNetbox,
 		NetboxID:    row.ID,
 	}
@@ -337,17 +486,126 @@ func (s *prefixSyncState) adopt(other models.IpamPrefix, newID uint, cidr string
 	if d, ok := fields["description"].(string); ok {
 		other.Description = d
 	}
+	if d, ok := fields["status"].(string); ok {
+		other.Status = d
+	}
+	if d, ok := fields["role"].(string); ok {
+		other.Role = d
+	}
+	if d, ok := fields["is_pool"].(bool); ok {
+		other.IsPool = d
+	}
+	if d, ok := fields["comment"].(string); ok {
+		other.Comment = d
+	}
+	if fields["customer_id"] == nil {
+		other.CustomerID = nil
+	} else if id, ok := fields["customer_id"].(uint); ok && id != 0 {
+		other.CustomerID = &id
+	}
 	s.remember(other)
 	return true, nil
 }
 
+// customerID resolves the prefix tenant to a Factum customer. A tenant
+// that is not a customer is left unset. The warning is once per tenant.
+func (s *prefixSyncState) customerID(row nbPrefixREST) *uint {
+	tid := row.tenantID()
+	if tid == 0 {
+		return nil
+	}
+	if id, ok := s.customerByTenant[tid]; ok && id != 0 {
+		v := id
+		return &v
+	}
+	if s.warnedTenant == nil {
+		s.warnedTenant = map[uint]bool{}
+	}
+	if !s.warnedTenant[tid] {
+		s.warnedTenant[tid] = true
+		name := ""
+		if row.Tenant != nil {
+			name = row.Tenant.Name
+		}
+		s.reporter.Emit(jobevent.Warning, "Netbox prefix sync: tenant %q (netbox_id=%d) is not a Factum customer", name, tid)
+	}
+	return nil
+}
+
+// prefixCustomerByTenant maps a NetBox tenant id to a Factum customer id.
+// source=factum:<id> wins. Otherwise a tenant whose name equals exactly
+// one customer is that customer. Tenants are loaded only when a prefix
+// has one.
+func prefixCustomerByTenant(db *gorm.DB, nb *netboxtool.NetboxClient, rows []nbPrefixREST) (map[uint]uint, error) {
+	need := false
+	for _, row := range rows {
+		if row.tenantID() != 0 {
+			need = true
+			break
+		}
+	}
+	out := map[uint]uint{}
+	if !need {
+		return out, nil
+	}
+	tenants, err := restListAll[nbTenantREST](nb, "/api/tenancy/tenants/")
+	if err != nil {
+		return nil, err
+	}
+	var customers []models.Customer
+	if err := db.Find(&customers).Error; err != nil {
+		return nil, err
+	}
+	byID := map[uint]struct{}{}
+	byName := map[string][]uint{}
+	for _, c := range customers {
+		byID[c.ID] = struct{}{}
+		name := strings.TrimSpace(c.Name)
+		if name == "" {
+			continue
+		}
+		byName[name] = append(byName[name], c.ID)
+	}
+	for _, t := range tenants {
+		if t.ID == 0 {
+			continue
+		}
+		if id := customerForTenant(t, byID, byName); id != 0 {
+			out[t.ID] = id
+		}
+	}
+	return out, nil
+}
+
+func customerForTenant(t nbTenantREST, byID map[uint]struct{}, byName map[string][]uint) uint {
+	if raw, ok := t.CustomFields["source"].(string); ok {
+		system, idStr := netboxtool.ParseSourceRef(raw)
+		if system == "factum" && idStr != "" {
+			n, err := strconv.ParseUint(idStr, 10, 64)
+			if err == nil {
+				if _, ok := byID[uint(n)]; ok {
+					return uint(n)
+				}
+			}
+		}
+	}
+	ids := byName[strings.TrimSpace(t.Name)]
+	if len(ids) == 1 {
+		return ids[0]
+	}
+	return 0
+}
+
 func clipDescription(s string) string {
-	s = strings.TrimSpace(s)
+	return clipRunes(strings.TrimSpace(s), 255)
+}
+
+func clipRunes(s string, n int) string {
 	r := []rune(s)
-	if len(r) <= 255 {
+	if len(r) <= n {
 		return s
 	}
-	return string(r[:255])
+	return string(r[:n])
 }
 
 func deleteNetboxPrefix(db *gorm.DB, row models.IpamPrefix, reporter jobevent.Reporter) (int, error) {

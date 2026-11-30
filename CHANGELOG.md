@@ -19,6 +19,13 @@ here (`dev/release-notes.sh`); the full list is `git log <previous tag>..<tag>`.
 
 ### Changed
 
+- NetBox prefix sync copies status, role, is a pool, tenant, and comment.
+  The tenant is stored as the Factum customer: the tenant `source`
+  `factum:<id>` wins, and otherwise a tenant name that matches exactly
+  one customer is used. Editing a prefix in the Netbox namespace writes
+  description, status, role, is a pool, customer, and comment back to
+  NetBox. A role name that does not exist yet is created. The customer
+  is the NetBox tenant.
 - The device detail shows whether that device also exists in NetBox.
   **In NetBox** means the Factum row is linked to a NetBox device.
   **Not in NetBox** means it exists only in Factum. The badge is in the

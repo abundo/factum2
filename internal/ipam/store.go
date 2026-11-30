@@ -501,7 +501,58 @@ func Allocate(db *gorm.DB, nsID, vrfID uint, raw, description string, dhcp Prefi
 	return created, nil
 }
 
-func UpdatePrefix(db *gorm.DB, nsID, prefixID uint, description string, dhcp PrefixDHCP) (*models.IpamPrefix, error) {
+// PrefixAttrs is the NetBox prefix fields stored beside description.
+// CustomerID 0 means no customer.
+type PrefixAttrs struct {
+	Status     string
+	Role       string
+	IsPool     bool
+	CustomerID uint
+	Comment    string
+}
+
+func (a PrefixAttrs) apply(row *models.IpamPrefix) {
+	row.Status = clipField(a.Status, 64)
+	row.Role = clipField(a.Role, 255)
+	row.IsPool = a.IsPool
+	row.Comment = strings.TrimSpace(a.Comment)
+	if a.CustomerID == 0 {
+		row.CustomerID = nil
+		return
+	}
+	id := a.CustomerID
+	row.CustomerID = &id
+}
+
+func clipField(s string, n int) string {
+	s = strings.TrimSpace(s)
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n])
+}
+
+// ApplyPrefixAttrs writes the NetBox-facing fields onto an existing prefix.
+func ApplyPrefixAttrs(db *gorm.DB, row *models.IpamPrefix, attrs PrefixAttrs) error {
+	if row == nil || row.ID == 0 {
+		return statusErr(404, "prefix not found")
+	}
+	attrs.apply(row)
+	var customer any
+	if row.CustomerID != nil {
+		customer = *row.CustomerID
+	}
+	return db.Model(&models.IpamPrefix{}).Where("id = ?", row.ID).Updates(map[string]any{
+		"status":      row.Status,
+		"role":        row.Role,
+		"is_pool":     row.IsPool,
+		"customer_id": customer,
+		"comment":     row.Comment,
+	}).Error
+}
+
+func UpdatePrefix(db *gorm.DB, nsID, prefixID uint, description string, dhcp PrefixDHCP, attrs PrefixAttrs) (*models.IpamPrefix, error) {
 	var row models.IpamPrefix
 	if err := db.Where("id = ? AND namespace_id = ?", prefixID, nsID).First(&row).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -510,6 +561,7 @@ func UpdatePrefix(db *gorm.DB, nsID, prefixID uint, description string, dhcp Pre
 		return nil, err
 	}
 	row.Description = strings.TrimSpace(description)
+	attrs.apply(&row)
 	if err := applyDHCP(&row, dhcp); err != nil {
 		return nil, err
 	}

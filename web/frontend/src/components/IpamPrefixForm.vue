@@ -1,18 +1,62 @@
 <script setup>
-import { useId } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
+import { getCustomers } from '@/api/customers'
 import { useAuthStore } from '@/stores/auth'
 
 defineOptions({ name: 'IpamPrefixForm' })
 
 const form = defineModel({ type: Object, required: true })
-defineProps({
+const props = defineProps({
   prefixDisabled: { type: Boolean, default: false },
   disabled: { type: Boolean, default: false },
   autofocusPrefix: { type: Boolean, default: false },
   autofocusDescription: { type: Boolean, default: false },
   showVrf: { type: Boolean, default: false },
   vrfName: { type: String, default: '' },
+  showSynced: { type: Boolean, default: false },
 })
+
+const statusChoices = [
+  { label: 'Container', value: 'container' },
+  { label: 'Active', value: 'active' },
+  { label: 'Reserved', value: 'reserved' },
+  { label: 'Deprecated', value: 'deprecated' },
+]
+
+const statusItems = computed(() => {
+  const items = statusChoices.slice()
+  const cur = (form.value.status || '').trim()
+  if (cur && !items.some((item) => item.value === cur)) {
+    items.push({ label: cur, value: cur })
+  }
+  return items
+})
+
+const customers = ref([])
+const customerItems = computed(() => {
+  const items = [{ id: 0, name: '—' }]
+  for (const row of customers.value) {
+    items.push({ id: row.id, name: row.name })
+  }
+  const id = Number(form.value.customer_id) || 0
+  if (id && !items.some((item) => item.id === id)) {
+    items.push({ id, name: form.value.customer_name || `Customer ${id}` })
+  }
+  return items
+})
+
+watch(
+  () => props.showSynced,
+  (on) => {
+    if (!on || customers.value.length) return
+    getCustomers()
+      .then((rows) => {
+        customers.value = rows ?? []
+      })
+      .catch(() => {})
+  },
+  { immediate: true },
+)
 
 const authStore = useAuthStore()
 const uid = useId()
@@ -68,6 +112,43 @@ function defaultGatewayHint(prefix) {
         :autofocus="autofocusDescription"
       />
     </div>
+    <template v-if="showSynced">
+      <div>
+        <label class="block font-bold mb-2">Status</label>
+        <USelectMenu
+          v-model="form.status"
+          :items="statusItems"
+          value-key="value"
+          label-key="label"
+          placeholder="Active"
+          class="w-full"
+          :disabled="disabled"
+        />
+      </div>
+      <div>
+        <label class="block font-bold mb-2">Role</label>
+        <UInput v-model="form.role" class="w-full" :disabled="disabled" />
+      </div>
+      <div class="flex items-center gap-2">
+        <USwitch v-model="form.is_pool" :id="uid + '-pool'" :disabled="disabled" />
+        <label :for="uid + '-pool'" class="font-bold">Is a pool</label>
+      </div>
+      <div>
+        <label class="block font-bold mb-2">Customer</label>
+        <USelectMenu
+          v-model="form.customer_id"
+          :items="customerItems"
+          value-key="id"
+          label-key="name"
+          class="w-full"
+          :disabled="disabled"
+        />
+      </div>
+      <div>
+        <label class="block font-bold mb-2">Comment</label>
+        <UTextarea v-model="form.comment" :rows="3" class="w-full" :disabled="disabled" />
+      </div>
+    </template>
     <template v-if="authStore.dhcpEnabled">
       <div class="flex items-center gap-2">
         <USwitch v-model="form.dhcp_enabled" :id="uid + '-dhcp'" :disabled="disabled" />

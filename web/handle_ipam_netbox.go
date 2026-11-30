@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"log/slog"
+	"strings"
 
 	"github.com/abundo/factum2/internal/ipam"
 	"github.com/abundo/factum2/internal/netbox"
@@ -136,14 +137,69 @@ func (ctrl *Controller) publishNewPrefix(row *models.IpamPrefix) error {
 	return ctrl.writePrefixToNetbox(row)
 }
 
+func prefixMirrorSame(a, b *models.IpamPrefix) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	sameCustomer := (a.CustomerID == nil && b.CustomerID == nil) ||
+		(a.CustomerID != nil && b.CustomerID != nil && *a.CustomerID == *b.CustomerID)
+	return a.Description == b.Description &&
+		a.Status == b.Status &&
+		a.Role == b.Role &&
+		a.IsPool == b.IsPool &&
+		a.Comment == b.Comment &&
+		sameCustomer
+}
+
 func (ctrl *Controller) publishPrefixUpdate(before, row *models.IpamPrefix) error {
 	if row == nil {
 		return nil
 	}
-	if row.NetboxID != 0 && before != nil && before.Description == row.Description {
+	if row.NetboxID != 0 && before != nil && prefixMirrorSame(before, row) {
 		return nil
 	}
 	return ctrl.writePrefixToNetbox(row)
+}
+
+func (ctrl *Controller) prefixNetboxPayload(nb *netboxtool.NetboxClient, row *models.IpamPrefix) (map[string]any, error) {
+	status := strings.TrimSpace(row.Status)
+	if status == "" {
+		status = "active"
+	}
+	var role any
+	if name := strings.TrimSpace(row.Role); name != "" {
+		id, err := nb.EnsurePrefixRoleID(name)
+		if err != nil {
+			return nil, netboxUpstreamErr(err)
+		}
+		role = id
+	}
+	var tenant any
+	if row.CustomerID != nil && *row.CustomerID != 0 {
+		var customer models.Customer
+		if err := ctrl.DB.First(&customer, *row.CustomerID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil, &ipam.StatusError{Status: 400, Message: "customer not found"}
+			}
+			return nil, err
+		}
+		found, err := netbox.FindOrCreateTenant(nb, customer)
+		if err != nil {
+			return nil, netboxUpstreamErr(err)
+		}
+		if found == nil || found.NetboxID == 0 {
+			return nil, netboxUpstreamErr(errors.New("customer has no NetBox tenant"))
+		}
+		tenant = found.NetboxID
+	}
+	return map[string]any{
+		"description": row.Description,
+		"status":      status,
+		"role":        role,
+		"is_pool":     row.IsPool,
+		"comments":    row.Comment,
+		"tenant":      tenant,
+	}, nil
 }
 
 func (ctrl *Controller) writePrefixToNetbox(row *models.IpamPrefix) error {
@@ -158,8 +214,12 @@ func (ctrl *Controller) writePrefixToNetbox(row *models.IpamPrefix) error {
 	if err != nil {
 		return err
 	}
+	fields, err := ctrl.prefixNetboxPayload(nb, row)
+	if err != nil {
+		return err
+	}
 	if row.NetboxID != 0 {
-		if err := nb.UpdatePrefix(row.NetboxID, map[string]any{"description": row.Description}); err != nil {
+		if err := nb.UpdatePrefix(row.NetboxID, fields); err != nil {
 			return netboxUpstreamErr(err)
 		}
 		return nil
@@ -168,7 +228,7 @@ func (ctrl *Controller) writePrefixToNetbox(row *models.IpamPrefix) error {
 	if err != nil {
 		return err
 	}
-	id, err := nb.CreatePrefixInVRF(row.Prefix, row.Description, vrfNetboxID)
+	id, err := nb.CreatePrefixInVRF(row.Prefix, vrfNetboxID, fields)
 	if err != nil {
 		return netboxUpstreamErr(err)
 	}

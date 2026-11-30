@@ -122,6 +122,15 @@ type IpamPrefix struct {
 	Prefix      string `json:"prefix" gorm:"type:varchar(80);not null"`
 	Family      int    `json:"family"`
 	Description string `json:"description" gorm:"type:varchar(255)"`
+	// Status, Role, IsPool, and Comment are copied from NetBox
+	// (ipam.prefix status, role, is_pool, comments). Status is the choice
+	// value (active, container, reserved, deprecated). Role is the role
+	// name. CustomerID is the Factum customer for the NetBox tenant.
+	Status     string `json:"status" gorm:"type:varchar(64)"`
+	Role       string `json:"role" gorm:"type:varchar(255)"`
+	IsPool     bool   `json:"is_pool"`
+	CustomerID *uint  `json:"customer_id" gorm:"index"`
+	Comment    string `json:"comment" gorm:"type:text"`
 	// DhcpEnabled is the per-prefix "run a DHCP server here" checkbox.
 	DhcpEnabled bool `json:"dhcp_enabled"`
 	// DhcpRangeStart/End are the dynamic pool. Both empty is static-only.
@@ -136,9 +145,10 @@ type IpamPrefix struct {
 	DhcpDnsServers string `json:"dhcp_dns_servers" gorm:"type:text"`
 	// Source is "netbox" when upserted from sync or written back to
 	// NetBox, "factum" when allocated in the UI. NetBox rows can be
-	// edited here; the description is pushed to NetBox. They cannot be
-	// deleted here. NetboxID is the ipam.prefix id; uniqueness is a
-	// partial index WHERE netbox_id != 0.
+	// edited here; description, status, role, is a pool, customer, and
+	// comment are pushed to NetBox. They cannot be deleted here.
+	// NetboxID is the ipam.prefix id; uniqueness is a partial index
+	// WHERE netbox_id != 0.
 	Source   string `json:"source" gorm:"type:varchar(32)"`
 	NetboxID uint   `json:"netbox_id"`
 }

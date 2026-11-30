@@ -212,6 +212,12 @@ function fillForm(node) {
       namespace_id: node.namespace_id,
       prefix: node.title,
       description: node.description ?? '',
+      status: node.status || (node.source === 'netbox' ? 'active' : ''),
+      role: node.role ?? '',
+      is_pool: !!node.is_pool,
+      customer_id: node.customer_id || 0,
+      customer_name: node.customer_name ?? '',
+      comment: node.comment ?? '',
       vrf_id: node.vrf_id || 0,
       dhcp_enabled: !!node.dhcp_enabled,
       dhcp_range_start: node.dhcp_range_start ?? '',
@@ -306,6 +312,13 @@ function prefixPayload(f) {
     prefix: (f.prefix ?? '').trim(),
     vrf_id: Number(f.vrf_id) || 0,
     description: f.description ?? '',
+  }
+  if (selected.value?.source === 'netbox') {
+    payload.status = (f.status ?? '').trim()
+    payload.role = (f.role ?? '').trim()
+    payload.is_pool = !!f.is_pool
+    payload.customer_id = Number(f.customer_id) || 0
+    payload.comment = f.comment ?? ''
   }
   if (authStore.dhcpEnabled) {
     payload.dhcp_enabled = !!f.dhcp_enabled
@@ -717,6 +730,7 @@ defineExpose({
             :disabled="fieldsDisabled"
             :show-vrf="!!selected.vrf_name"
             :vrf-name="selected.vrf_name || ''"
+            :show-synced="selected.source === 'netbox'"
           />
           <template v-else-if="isNamedRow">
             <div>
@@ -762,7 +776,10 @@ defineExpose({
               @click="emit('delete')"
             />
           </div>
-          <div v-if="isAllocated" class="flex min-w-0 max-w-full flex-col gap-2 border-t border-default pt-3">
+          <div
+            v-if="isAllocated"
+            class="flex min-w-0 max-w-full flex-col gap-2 border-t border-default pt-3"
+          >
             <div class="text-sm font-bold">IP addresses</div>
             <div v-if="addressesLoading" class="text-sm text-muted-color">Loading…</div>
             <div v-else-if="addressesError" class="text-sm text-error">{{ addressesError }}</div>

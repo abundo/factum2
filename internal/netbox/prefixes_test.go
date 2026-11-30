@@ -17,6 +17,7 @@ import (
 
 type fakePrefixAPI struct {
 	prefixes []nbPrefixREST
+	tenants  []nbTenantREST
 }
 
 func (f *fakePrefixAPI) client(t *testing.T) *netboxtool.NetboxClient {
@@ -25,6 +26,10 @@ func (f *fakePrefixAPI) client(t *testing.T) *netboxtool.NetboxClient {
 		w.Header().Set("Content-Type", "application/json")
 		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/ipam/prefixes/") {
 			_ = json.NewEncoder(w).Encode(map[string]any{"results": f.prefixes, "next": nil})
+			return
+		}
+		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/tenancy/tenants/") {
+			_ = json.NewEncoder(w).Encode(map[string]any{"results": f.tenants, "next": nil})
 			return
 		}
 		w.WriteHeader(http.StatusNotFound)
@@ -165,7 +170,7 @@ func TestSyncPrefixes_DefaultNamespaceAndVRF(t *testing.T) {
 		t.Fatalf("vrf children = %+v", kids)
 	}
 
-	if _, err = ipam.UpdatePrefix(db, global.NamespaceID, global.ID, "edited", ipam.PrefixDHCP{}); err != nil {
+	if _, err = ipam.UpdatePrefix(db, global.NamespaceID, global.ID, "edited", ipam.PrefixDHCP{}, ipam.PrefixAttrs{}); err != nil {
 		t.Fatal(err)
 	}
 	var se *ipam.StatusError
@@ -391,5 +396,142 @@ func TestSyncPrefixes_SkipsFactumPrefixInSameVRF(t *testing.T) {
 	}
 	if n != 1 {
 		t.Fatal("the same CIDR in the global table should be stored")
+	}
+}
+
+func TestNbChoice_AcceptsString(t *testing.T) {
+	var got nbChoice
+	if err := json.Unmarshal([]byte(`"active"`), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Value != "active" {
+		t.Fatalf("value = %q", got.Value)
+	}
+}
+
+func TestSyncPrefixes_StatusRolePoolCustomerComment(t *testing.T) {
+	db := newImportTestDB(t)
+	acme := models.Customer{Name: "Acme"}
+	gamma := models.Customer{Name: "Gamma"}
+	if err := db.Create(&acme).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&gamma).Error; err != nil {
+		t.Fatal(err)
+	}
+	// Two customers share this name, so a tenant is not linked by name.
+	if err := db.Create(&models.Customer{Name: "Beta"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&models.Customer{Name: "Beta"}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	fake := &fakePrefixAPI{
+		prefixes: []nbPrefixREST{
+			{
+				ID: 1, Prefix: "10.0.0.0/8", Description: "agg",
+				Status:   nbChoice{Value: "container", Label: "Container"},
+				Role:     &nbNamedRef{ID: 3, Name: "Aggregate"},
+				IsPool:   true,
+				Comments: " hold ",
+				Tenant:   &nbPrefixTenant{ID: 50, Name: "Not the customer name"},
+			},
+			{
+				ID: 2, Prefix: "10.1.0.0/24",
+				Status: nbChoice{Value: "active"},
+				Tenant: &nbPrefixTenant{ID: 80, Name: "Beta"},
+			},
+			{
+				ID: 3, Prefix: "10.2.0.0/24",
+				Status: nbChoice{Value: "reserved"},
+				Tenant: &nbPrefixTenant{ID: 77, Name: "Missing Co"},
+			},
+			{
+				ID: 4, Prefix: "10.3.0.0/24",
+				Tenant: &nbPrefixTenant{ID: 90, Name: "Gamma"},
+			},
+		},
+		tenants: []nbTenantREST{
+			{ID: 50, Name: "Not the customer name", CustomFields: map[string]any{"source": "factum:" + strconv.FormatUint(uint64(acme.ID), 10)}},
+			{ID: 80, Name: "Beta", CustomFields: map[string]any{"source": "lime:9"}},
+			{ID: 77, Name: "Missing Co"},
+			{ID: 90, Name: "Gamma"},
+		},
+	}
+	if err := syncPrefixes(db, fake.client(t), jobevent.NewSlogReporter("test", "prefixes")); err != nil {
+		t.Fatal(err)
+	}
+
+	var agg models.IpamPrefix
+	if err := db.Where("netbox_id = ?", 1).First(&agg).Error; err != nil {
+		t.Fatal(err)
+	}
+	if agg.Status != "container" || agg.Role != "Aggregate" || !agg.IsPool || agg.Comment != "hold" {
+		t.Fatalf("aggregate fields = %+v", agg)
+	}
+	if agg.CustomerID == nil || *agg.CustomerID != acme.ID {
+		t.Fatalf("aggregate customer = %v, want %d", agg.CustomerID, acme.ID)
+	}
+
+	var named models.IpamPrefix
+	if err := db.Where("netbox_id = ?", 2).First(&named).Error; err != nil {
+		t.Fatal(err)
+	}
+	if named.CustomerID != nil {
+		t.Fatalf("ambiguous tenant name should not pick a customer: %+v", named)
+	}
+
+	var missing models.IpamPrefix
+	if err := db.Where("netbox_id = ?", 3).First(&missing).Error; err != nil {
+		t.Fatal(err)
+	}
+	if missing.CustomerID != nil || missing.Status != "reserved" {
+		t.Fatalf("unknown tenant = %+v", missing)
+	}
+	var byName models.IpamPrefix
+	if err := db.Where("netbox_id = ?", 4).First(&byName).Error; err != nil {
+		t.Fatal(err)
+	}
+	if byName.CustomerID == nil || *byName.CustomerID != gamma.ID {
+		t.Fatalf("name match = %v, want %d", byName.CustomerID, gamma.ID)
+	}
+
+	roots, err := ipam.Roots(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saw bool
+	var walk func([]ipam.TreeNode)
+	walk = func(nodes []ipam.TreeNode) {
+		for i := range nodes {
+			if nodes[i].Data.PrefixID == agg.ID {
+				saw = true
+				d := nodes[i].Data
+				if d.Status != "container" || d.Role != "Aggregate" || !d.IsPool || d.Comment != "hold" || d.CustomerName != "Acme" || d.CustomerID != acme.ID {
+					t.Fatalf("tree node = %+v", d)
+				}
+			}
+			walk(nodes[i].Children)
+		}
+	}
+	walk(roots)
+	if !saw {
+		t.Fatal("aggregate prefix was not in the forest")
+	}
+
+	fake.prefixes[0].Status = nbChoice{Value: "active"}
+	fake.prefixes[0].Role = nil
+	fake.prefixes[0].IsPool = false
+	fake.prefixes[0].Comments = ""
+	fake.prefixes[0].Tenant = nil
+	if err := syncPrefixes(db, fake.client(t), jobevent.NewSlogReporter("test", "prefixes")); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.First(&agg, agg.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if agg.Status != "active" || agg.Role != "" || agg.IsPool || agg.Comment != "" || agg.CustomerID != nil {
+		t.Fatalf("cleared fields = %+v", agg)
 	}
 }

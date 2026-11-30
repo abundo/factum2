@@ -10,9 +10,10 @@ import (
 )
 
 // ForestSearch returns the prefix forest pruned to query. A node matches
-// when every word in query appears in its prefix, description, VRF,
-// route target, or namespace text. A match keeps its descendants so the
-// operator can open it and allocate. Ancestors of a match stay, with
+// when every word in query appears in its prefix, description, status,
+// role, comment, customer, VRF, route target, or namespace text. A match
+// keeps its descendants so the operator can open it and allocate.
+// Ancestors of a match stay, with
 // siblings that do not match removed. vrfFilter nil is every VRF; a
 // pointer to "" is default VRFs only; any other value is an exact VRF
 // name, ignoring case.
@@ -38,6 +39,10 @@ func ForestSearch(db *gorm.DB, query string, vrfFilter *string) ([]TreeNode, err
 	for _, p := range prefixes {
 		byVRF[p.VRFID] = append(byVRF[p.VRFID], p)
 	}
+	customerNames, err := customerNamesFor(db, prefixes)
+	if err != nil {
+		return nil, err
+	}
 
 	words := searchWords(query)
 	var roots []*searchBranch
@@ -47,7 +52,7 @@ func ForestSearch(db *gorm.DB, query string, vrfFilter *string) ([]TreeNode, err
 			if !vrfAllowed(v, vrfFilter) {
 				continue
 			}
-			tree := nestPrefixes(byVRF[v.ID], v, ns, nil)
+			tree := nestPrefixes(byVRF[v.ID], v, ns, nil, customerNames)
 			if v.IsDefault {
 				kids = append(kids, tree...)
 				continue
@@ -186,7 +191,7 @@ func vrfSearchNode(v models.IpamVRF, nsID uint, hasChild bool) TreeNode {
 	}
 }
 
-func nestPrefixes(rows []models.IpamPrefix, vrf models.IpamVRF, ns models.IpamNamespace, parent *netip.Prefix) []*searchBranch {
+func nestPrefixes(rows []models.IpamPrefix, vrf models.IpamVRF, ns models.IpamNamespace, parent *netip.Prefix, customers map[uint]string) []*searchBranch {
 	type item struct {
 		row models.IpamPrefix
 		p   netip.Prefix
@@ -237,12 +242,16 @@ func nestPrefixes(rows []models.IpamPrefix, vrf models.IpamVRF, ns models.IpamNa
 		if vrf.IsDefault {
 			vrfLabel = ""
 		}
-		kids := nestPrefixes(rows, vrf, ns, &e.p)
-		node := allocNode(e.row, e.p, vrfLabel, len(kids) > 0)
+		kids := nestPrefixes(rows, vrf, ns, &e.p, customers)
+		node := allocNode(e.row, e.p, vrfLabel, len(kids) > 0, customers)
 		node.Lazy = false
+		customerName := ""
+		if e.row.CustomerID != nil {
+			customerName = customers[*e.row.CustomerID]
+		}
 		out = append(out, &searchBranch{
 			node: node,
-			text: joinText(e.row.Prefix, e.row.Description, vrf.Name, vrf.Description, vrf.RD, vrf.ImportRT, vrf.ExportRT, ns.Name, ns.Description),
+			text: joinText(e.row.Prefix, e.row.Description, e.row.Status, e.row.Role, e.row.Comment, customerName, vrf.Name, vrf.Description, vrf.RD, vrf.ImportRT, vrf.ExportRT, ns.Name, ns.Description),
 			kids: kids,
 		})
 	}

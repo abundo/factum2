@@ -128,6 +128,55 @@ type ipamPrefixBody struct {
 	DhcpRangeEnd   string `json:"dhcp_range_end"`
 	DhcpGateway    string `json:"dhcp_gateway"`
 	DhcpDnsServers string `json:"dhcp_dns_servers"`
+	// Pointers so a description-only update does not clear the NetBox fields.
+	Status     *string `json:"status"`
+	Role       *string `json:"role"`
+	IsPool     *bool   `json:"is_pool"`
+	CustomerID *uint   `json:"customer_id"`
+	Comment    *string `json:"comment"`
+}
+
+func prefixAttrs(body ipamPrefixBody, base *models.IpamPrefix) ipam.PrefixAttrs {
+	var a ipam.PrefixAttrs
+	if base != nil {
+		a.Status = base.Status
+		a.Role = base.Role
+		a.IsPool = base.IsPool
+		a.Comment = base.Comment
+		if base.CustomerID != nil {
+			a.CustomerID = *base.CustomerID
+		}
+	}
+	if body.Status != nil {
+		a.Status = strings.TrimSpace(*body.Status)
+	}
+	if body.Role != nil {
+		a.Role = strings.TrimSpace(*body.Role)
+	}
+	if body.IsPool != nil {
+		a.IsPool = *body.IsPool
+	}
+	if body.Comment != nil {
+		a.Comment = strings.TrimSpace(*body.Comment)
+	}
+	if body.CustomerID != nil {
+		a.CustomerID = *body.CustomerID
+	}
+	return a
+}
+
+func (ctrl *Controller) requireCustomer(id uint) error {
+	if id == 0 {
+		return nil
+	}
+	var n int64
+	if err := ctrl.DB.Model(&models.Customer{}).Where("id = ?", id).Count(&n).Error; err != nil {
+		return err
+	}
+	if n == 0 {
+		return &ipam.StatusError{Status: 400, Message: "customer not found"}
+	}
+	return nil
 }
 
 func (b ipamPrefixBody) dhcp() ipam.PrefixDHCP {
@@ -362,6 +411,15 @@ func (ctrl *Controller) ApiIpamPrefixCreate(c *echo.Context) error {
 	if err != nil {
 		return ipamWriteError(c, err)
 	}
+	attrs := prefixAttrs(body, nil)
+	if err := ctrl.requireCustomer(attrs.CustomerID); err != nil {
+		_ = ipam.DeletePrefix(ctrl.DB, row.NamespaceID, row.ID)
+		return ipamWriteError(c, err)
+	}
+	if err := ipam.ApplyPrefixAttrs(ctrl.DB, row, attrs); err != nil {
+		_ = ipam.DeletePrefix(ctrl.DB, row.NamespaceID, row.ID)
+		return ipamWriteError(c, err)
+	}
 	if err := ctrl.publishNewPrefix(row); err != nil {
 		_ = ipam.DeletePrefix(ctrl.DB, row.NamespaceID, row.ID)
 		return ipamWriteError(c, err)
@@ -389,7 +447,11 @@ func (ctrl *Controller) ApiIpamPrefixUpdate(c *echo.Context) error {
 	if err := ctrl.DB.Where("id = ? AND namespace_id = ?", prefixID, id).First(&before).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return ipamWriteError(c, err)
 	}
-	row, err := ipam.UpdatePrefix(ctrl.DB, id, prefixID, body.Description, body.dhcp())
+	attrs := prefixAttrs(body, &before)
+	if err := ctrl.requireCustomer(attrs.CustomerID); err != nil {
+		return ipamWriteError(c, err)
+	}
+	row, err := ipam.UpdatePrefix(ctrl.DB, id, prefixID, body.Description, body.dhcp(), attrs)
 	if err != nil {
 		return ipamWriteError(c, err)
 	}
@@ -397,7 +459,7 @@ func (ctrl *Controller) ApiIpamPrefixUpdate(c *echo.Context) error {
 		_, _ = ipam.UpdatePrefix(ctrl.DB, id, prefixID, before.Description, ipam.PrefixDHCP{
 			Enabled: before.DhcpEnabled, RangeStart: before.DhcpRangeStart,
 			RangeEnd: before.DhcpRangeEnd, Gateway: before.DhcpGateway, DnsServers: before.DhcpDnsServers,
-		})
+		}, prefixAttrs(ipamPrefixBody{}, &before))
 		return ipamWriteError(c, err)
 	}
 	if err := ctrl.DB.First(row, row.ID).Error; err != nil {

@@ -2027,13 +2027,19 @@ func (nb *NetboxClient) CreatePrefix(prefix string) (*NBPrefix, error) {
 	return result.toNBPrefix(), nil
 }
 
-// CreatePrefixInVRF creates a prefix with status "active". vrfID 0 omits
-// the VRF, which is NetBox's global table. description may be empty.
-func (nb *NetboxClient) CreatePrefixInVRF(prefix, description string, vrfID uint) (uint, error) {
+// CreatePrefixInVRF creates a prefix. vrfID 0 omits the VRF, which is
+// NetBox's global table. fields may set description, status, role,
+// is_pool, comments, and tenant. An empty status is sent as "active".
+func (nb *NetboxClient) CreatePrefixInVRF(prefix string, vrfID uint, fields map[string]any) (uint, error) {
 	payload := map[string]any{
-		"prefix":      prefix,
-		"status":      "active",
-		"description": description,
+		"prefix": prefix,
+		"status": "active",
+	}
+	for k, v := range fields {
+		payload[k] = v
+	}
+	if payload["status"] == nil || payload["status"] == "" {
+		payload["status"] = "active"
 	}
 	if vrfID != 0 {
 		payload["vrf"] = vrfID
@@ -2053,6 +2059,81 @@ func (nb *NetboxClient) CreatePrefixInVRF(prefix, description string, vrfID uint
 // UpdatePrefix applies changes (field -> new value) to an existing prefix.
 func (nb *NetboxClient) UpdatePrefix(id uint, changes map[string]any) error {
 	return nb.restPatch("/api/ipam/prefixes/"+strconv.FormatUint(uint64(id), 10)+"/", changes)
+}
+
+// EnsurePrefixRoleID returns the NetBox ipam.role id for name, creating
+// the role when it is missing. An empty name returns 0.
+func (nb *NetboxClient) EnsurePrefixRoleID(name string) (uint, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return 0, nil
+	}
+	id, found, err := nb.prefixRoleID(name)
+	if err != nil {
+		return 0, err
+	}
+	if found {
+		return id, nil
+	}
+	var created struct {
+		ID uint `json:"id"`
+	}
+	err = nb.restPost("/api/ipam/roles/", map[string]any{
+		"name": name,
+		"slug": prefixRoleSlug(name),
+	}, &created)
+	if err != nil {
+		if id, found, lookupErr := nb.prefixRoleID(name); lookupErr == nil && found {
+			return id, nil
+		}
+		return 0, err
+	}
+	if created.ID == 0 {
+		return 0, fmt.Errorf("netbox prefix role %q was created without an id", name)
+	}
+	return created.ID, nil
+}
+
+func (nb *NetboxClient) prefixRoleID(name string) (uint, bool, error) {
+	var page struct {
+		Results []struct {
+			ID   uint   `json:"id"`
+			Name string `json:"name"`
+		} `json:"results"`
+	}
+	if err := nb.restGet("/api/ipam/roles/?name="+url.QueryEscape(name), &page); err != nil {
+		return 0, false, err
+	}
+	for _, row := range page.Results {
+		if row.Name == name && row.ID != 0 {
+			return row.ID, true, nil
+		}
+	}
+	return 0, false, nil
+}
+
+func prefixRoleSlug(name string) string {
+	var b strings.Builder
+	dash := false
+	for _, r := range strings.ToLower(name) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+			dash = false
+			continue
+		}
+		if !dash && b.Len() > 0 {
+			b.WriteByte('-')
+			dash = true
+		}
+	}
+	s := strings.Trim(b.String(), "-")
+	if s == "" {
+		s = "role"
+	}
+	if len(s) > 100 {
+		s = strings.Trim(s[:100], "-")
+	}
+	return s
 }
 
 // DeletePrefix deletes a prefix.

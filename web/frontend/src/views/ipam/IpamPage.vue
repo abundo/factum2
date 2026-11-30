@@ -138,11 +138,20 @@ async function runMenu(id, node = menu.value.node) {
     let vrfId = 0
     if (kind === 'vrf') vrfId = node.vrf_id || node.id
     else if (kind === 'allocated') vrfId = node.vrf_id || 0
+    const netbox =
+      ((node?.kind || node?.type) === 'namespace' && node?.title === 'Netbox') ||
+      node?.source === 'netbox'
     form.value = {
       namespace_id: node?.namespace_id || 0,
       vrf_id: vrfId,
       prefix: '',
       description: '',
+      netbox,
+      status: netbox ? 'active' : '',
+      role: '',
+      is_pool: false,
+      customer_id: 0,
+      comment: '',
       parent_key: node?.key,
       dhcp_enabled: false,
       dhcp_range_start: '',
@@ -163,6 +172,13 @@ function prefixPayload(f) {
     prefix: (f.prefix ?? '').trim(),
     vrf_id: Number(f.vrf_id) || 0,
     description: f.description ?? '',
+  }
+  if (f.netbox) {
+    payload.status = (f.status ?? '').trim()
+    payload.role = (f.role ?? '').trim()
+    payload.is_pool = !!f.is_pool
+    payload.customer_id = Number(f.customer_id) || 0
+    payload.comment = f.comment ?? ''
   }
   if (authStore.dhcpEnabled) {
     payload.dhcp_enabled = !!f.dhcp_enabled
@@ -424,7 +440,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
     @update:open="(v) => !v && (dialog = null)"
   >
     <template #body>
-      <IpamPrefixForm v-model="form" autofocus-prefix />
+      <IpamPrefixForm v-model="form" autofocus-prefix :show-synced="!!form.netbox" />
     </template>
     <template #footer="{ close }">
       <div class="flex w-full gap-2">

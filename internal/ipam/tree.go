@@ -48,6 +48,12 @@ type TreeNodeData struct {
 	ExportRT       string  `json:"export_rt,omitempty"`
 	Source         string  `json:"source,omitempty"`
 	NetboxID       uint    `json:"netbox_id,omitempty"`
+	Status         string  `json:"status,omitempty"`
+	Role           string  `json:"role,omitempty"`
+	IsPool         bool    `json:"is_pool,omitempty"`
+	CustomerID     uint    `json:"customer_id,omitempty"`
+	CustomerName   string  `json:"customer_name,omitempty"`
+	Comment        string  `json:"comment,omitempty"`
 }
 
 type treeEntry struct {
@@ -442,6 +448,10 @@ func vrfPrefixChildren(db *gorm.DB, vrfID, parentPrefixID uint) ([]TreeNode, err
 	if err := db.Where("vrf_id = ?", vrfID).Find(&allocs).Error; err != nil {
 		return nil, err
 	}
+	customerNames, err := customerNamesFor(db, allocs)
+	if err != nil {
+		return nil, err
+	}
 
 	var parent netip.Prefix
 	var hasParent bool
@@ -522,7 +532,7 @@ func vrfPrefixChildren(db *gorm.DB, vrfID, parentPrefixID uint) ([]TreeNode, err
 		if vrf.IsDefault {
 			vrfLabel = ""
 		}
-		out = append(out, allocNode(e.row, e.p, vrfLabel, hasChild))
+		out = append(out, allocNode(e.row, e.p, vrfLabel, hasChild, customerNames))
 	}
 	sortTreePrefixes(out)
 	return out, nil
@@ -556,26 +566,62 @@ func poolNode(p models.IpamNamespacePrefix, pp netip.Prefix, nsID uint, hasChild
 	}
 }
 
-func allocNode(a models.IpamPrefix, p netip.Prefix, vrfName string, hasChild bool) TreeNode {
+func allocNode(a models.IpamPrefix, p netip.Prefix, vrfName string, hasChild bool, customers map[uint]string) TreeNode {
+	var customerID uint
+	var customerName string
+	if a.CustomerID != nil {
+		customerID = *a.CustomerID
+		customerName = customers[customerID]
+	}
 	return TreeNode{
 		Key:   nodeKey("pfx", a.ID),
 		Title: a.Prefix,
 		Lazy:  hasChild,
 		Type:  "allocated",
 		Data: withDHCP(TreeNodeData{
-			Kind:        "allocated",
-			ID:          a.ID,
-			NamespaceID: a.NamespaceID,
-			PrefixID:    a.ID,
-			VRFID:       a.VRFID,
-			VRFName:     vrfName,
-			Family:      familyOf(p),
-			Description: a.Description,
-			ChildCount:  boolCount(hasChild),
-			Source:      a.Source,
-			NetboxID:    a.NetboxID,
+			Kind:         "allocated",
+			ID:           a.ID,
+			NamespaceID:  a.NamespaceID,
+			PrefixID:     a.ID,
+			VRFID:        a.VRFID,
+			VRFName:      vrfName,
+			Family:       familyOf(p),
+			Description:  a.Description,
+			ChildCount:   boolCount(hasChild),
+			Source:       a.Source,
+			NetboxID:     a.NetboxID,
+			Status:       a.Status,
+			Role:         a.Role,
+			IsPool:       a.IsPool,
+			CustomerID:   customerID,
+			CustomerName: customerName,
+			Comment:      a.Comment,
 		}, dhcpFromRow(a)),
 	}
+}
+
+func customerNamesFor(db *gorm.DB, prefixes []models.IpamPrefix) (map[uint]string, error) {
+	out := map[uint]string{}
+	var ids []uint
+	seen := map[uint]bool{}
+	for _, p := range prefixes {
+		if p.CustomerID == nil || *p.CustomerID == 0 || seen[*p.CustomerID] {
+			continue
+		}
+		seen[*p.CustomerID] = true
+		ids = append(ids, *p.CustomerID)
+	}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var rows []models.Customer
+	if err := db.Select("id", "name").Where("id IN ?", ids).Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		out[row.ID] = row.Name
+	}
+	return out, nil
 }
 
 func withDHCP(data TreeNodeData, dhcp PrefixDHCP) TreeNodeData {
