@@ -11,7 +11,7 @@ import (
 	"github.com/labstack/echo/v5"
 )
 
-// DCIM → Configuration loads a device's running config as a context tree
+// Tools → Device config loads a device's running config as a context tree
 // and commits one context at a time. EOS uses a configure session.
 // IOS-XR uses a candidate configure (commit, then abort). SROS-MD uses
 // an MD-CLI exclusive candidate. Nokia's tree is read from configuration

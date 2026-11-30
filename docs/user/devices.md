@@ -137,9 +137,9 @@ device only (typical for a lone chassis). Fill in a site when several
 devices share the same place — Factum creates or updates the NetBox site
 and assigns the device to it.
 
-## Configuration
+## Device config
 
-**DCIM → Configuration** opens the running configuration of one device.
+**Tools → Device config** opens the running configuration of one device.
 The device list shows only platforms the page can edit: Arista EOS,
 Cisco IOS-XR, and Nokia SR OS MD (classic SR OS is not edited here).
 Pick a device and refresh. EOS and IOS-XR are read with

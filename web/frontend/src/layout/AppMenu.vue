@@ -131,7 +131,6 @@ const groups = computed(() => {
         { label: 'Connections', icon: 'i-lucide-share-2', to: '/dcim/connections' },
       ]),
       section('DCIM', [
-        { label: 'Configuration', icon: 'i-lucide-square-terminal', to: '/dcim/configuration' },
         { label: 'Devices', icon: 'i-lucide-server', to: '/device' },
         { label: 'Interfaces', icon: 'i-lucide-cable', to: '/dcim/interfaces' },
         { label: 'Interface types', icon: 'i-lucide-tag', to: '/dcim/interface-types' },
@@ -164,6 +163,7 @@ const groups = computed(() => {
         },
       ]),
       section('Tools', [
+        { label: 'Device config', icon: 'i-lucide-square-terminal', to: '/tools/configuration' },
         {
           label: 'Packet capture',
           icon: 'i-lucide-radar',
@@ -244,9 +244,7 @@ const groups = computed(() => {
         {
           label: 'Services',
           icon: 'i-lucide-radio',
-          children: [
-            { label: 'RADIUS', icon: 'i-lucide-shield-check', to: '/admin/radius' },
-          ],
+          children: [{ label: 'RADIUS', icon: 'i-lucide-shield-check', to: '/admin/radius' }],
         },
       ]),
     )

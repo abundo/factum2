@@ -16,19 +16,19 @@ currently on GitHub.
 
 ## What you will see
 
-| Area | Menu | Typical use |
-| --- | --- | --- |
-| Dashboard | Home | Welcome plus admin-configured shortcut links |
-| Customers / Contacts / Sites | Organization | Only if **Organization** is enabled under Admin → Settings → Factum |
-| Services / Config / Maintenance | Provisioning | Capacity services, config tree (CLI / parameters), optical maintenance |
-| Network map / Racks / Floor plans / Connections | Infrastructure | Topology, room drawings, rack elevations, direct cables |
-| Configuration / Devices / Interfaces / Interface types / Device roles / Oxidized | DCIM | Inventory, live configuration, config backups |
-| Packet capture / Software | Tools | Port mirror and NOS images |
-| Prefixes / IP addresses / ASNs / Route targets | IPAM | Only if **IP address management** is enabled. ASNs has tabs for ranges and numbers |
-| DNS | Services | Zones, DNS templates, SOA templates, and DNSSEC policies, as tabs. Only if **DNS zone editor** is enabled |
-| Certificates | Services | Certificates, accounts, and challenges, as tabs. Only if **Certificates** is enabled (Destinations) |
-| Overview / scheduler | Jobs | Trigger and watch syncs. Overview, Status, and Workers are tabs |
-| Directory / Settings / Sources / Destinations / Services | Admin | Administrators only. Directory is the first entry |
+| Area                                                             | Menu           | Typical use                                                                                               |
+| ---------------------------------------------------------------- | -------------- | --------------------------------------------------------------------------------------------------------- |
+| Dashboard                                                        | Home           | Welcome plus admin-configured shortcut links                                                              |
+| Customers / Contacts / Sites                                     | Organization   | Only if **Organization** is enabled under Admin → Settings → Factum                                       |
+| Services / Config / Maintenance                                  | Provisioning   | Capacity services, config tree (CLI / parameters), optical maintenance                                    |
+| Network map / Racks / Floor plans / Connections                  | Infrastructure | Topology, room drawings, rack elevations, direct cables                                                   |
+| Devices / Interfaces / Interface types / Device roles / Oxidized | DCIM           | Inventory and config backups                                                                              |
+| Device config / Packet capture / Software                        | Tools          | Live device configuration, port mirror, and NOS images                                                    |
+| Prefixes / IP addresses / ASNs / Route targets                   | IPAM           | Only if **IP address management** is enabled. ASNs has tabs for ranges and numbers                        |
+| DNS                                                              | Services       | Zones, DNS templates, SOA templates, and DNSSEC policies, as tabs. Only if **DNS zone editor** is enabled |
+| Certificates                                                     | Services       | Certificates, accounts, and challenges, as tabs. Only if **Certificates** is enabled (Destinations)       |
+| Overview / scheduler                                             | Jobs           | Trigger and watch syncs. Overview, Status, and Workers are tabs                                           |
+| Directory / Settings / Sources / Destinations / Services         | Admin          | Administrators only. Directory is the first entry                                                         |
 
 Some entries appear only when the matching feature is on (Oxidized,
 Software, optical, IPAM, organization, DNS zone editor, DHCP). Turning a

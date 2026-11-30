@@ -245,9 +245,9 @@ const router = createRouter({
           component: () => import('@/views/topology/NetworkMap.vue'),
         },
         {
-          path: '/dcim/configuration',
-          name: 'dcim-configuration',
-          meta: { title: 'Configuration', requiresRead: true },
+          path: '/tools/configuration',
+          name: 'tools-configuration',
+          meta: { title: 'Device config', requiresRead: true },
           component: () => import('@/views/dcim/RunningConfigPage.vue'),
         },
         {

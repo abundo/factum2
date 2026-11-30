@@ -57,7 +57,9 @@ const editorText = computed({
 const selectedOriginal = computed(() => originals.value[selectedId.value] ?? '')
 
 function nodeDirty(id) {
-  return normalizeConfigText(drafts.value[id] ?? '') !== normalizeConfigText(originals.value[id] ?? '')
+  return (
+    normalizeConfigText(drafts.value[id] ?? '') !== normalizeConfigText(originals.value[id] ?? '')
+  )
 }
 
 function subtreeDirty(node) {
@@ -141,7 +143,9 @@ function errMsg(err, fallback) {
 async function loadDevices() {
   const [plats, list] = await Promise.all([getRunningConfigPlatforms(), getDevices()])
   platforms.value = (plats ?? []).map((p) => String(p).toLowerCase())
-  devices.value = (list ?? []).filter((d) => platforms.value.includes(String(d.platform ?? '').toLowerCase()))
+  devices.value = (list ?? []).filter((d) =>
+    platforms.value.includes(String(d.platform ?? '').toLowerCase()),
+  )
 }
 
 async function loadConfig() {
@@ -236,7 +240,7 @@ onMounted(async () => {
 <template>
   <div class="flex h-[calc(100vh-7rem)] min-h-0 flex-col gap-3">
     <div class="flex flex-wrap items-center gap-2">
-      <h4 class="m-0 mr-2">Configuration</h4>
+      <h4 class="m-0 mr-2">Device config</h4>
       <USelect
         :model-value="deviceId"
         :items="deviceItems"
@@ -262,10 +266,7 @@ onMounted(async () => {
 
     <p v-if="error" class="text-sm text-red-500">{{ error }}</p>
 
-    <div
-      v-if="result"
-      class="max-h-40 shrink-0 overflow-auto rounded-md border border-default p-2"
-    >
+    <div v-if="result" class="max-h-40 shrink-0 overflow-auto rounded-md border border-default p-2">
       <div class="mb-1 flex items-center gap-2">
         <span class="text-sm font-medium">Changes in {{ result.label }}</span>
         <UButton
@@ -281,14 +282,20 @@ onMounted(async () => {
         Committed. This context matches the text from before the commit.
       </p>
       <div v-else class="font-mono text-xs leading-5 whitespace-pre">
-        <div v-for="(line, i) in result.diff.split('\n')" :key="i" :class="diffClass(line)">{{ line || ' ' }}</div>
+        <div v-for="(line, i) in result.diff.split('\n')" :key="i" :class="diffClass(line)">
+          {{ line || ' ' }}
+        </div>
       </div>
     </div>
 
     <div class="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
-      <div class="max-h-56 shrink-0 overflow-auto rounded-md border border-default lg:max-h-none lg:w-72">
+      <div
+        class="max-h-56 shrink-0 overflow-auto rounded-md border border-default lg:max-h-none lg:w-72"
+      >
         <p v-if="!deviceId" class="p-3 text-sm text-muted">Select a device.</p>
-        <p v-else-if="loading && !rows.length" class="p-3 text-sm text-muted">Loading configuration…</p>
+        <p v-else-if="loading && !rows.length" class="p-3 text-sm text-muted">
+          Loading configuration…
+        </p>
         <button
           v-for="row in rows"
           :key="row.node.id"
@@ -303,11 +310,14 @@ onMounted(async () => {
             v-if="row.node.children?.length"
             class="inline-flex w-4 shrink-0 justify-center text-muted"
             @click.stop="toggle(row.node.id)"
-          >{{ expanded.has(row.node.id) ? '▾' : '▸' }}</span>
+            >{{ expanded.has(row.node.id) ? '▾' : '▸' }}</span
+          >
           <span v-else class="w-4 shrink-0" />
-          <span class="truncate font-mono" :class="row.node.editable ? '' : 'font-sans font-medium'">{{
-            row.node.label
-          }}</span>
+          <span
+            class="truncate font-mono"
+            :class="row.node.editable ? '' : 'font-sans font-medium'"
+            >{{ row.node.label }}</span
+          >
           <span
             v-if="subtreeDirty(row.node)"
             class="ml-auto h-2 w-2 shrink-0 rounded-full bg-amber-500"
@@ -316,16 +326,25 @@ onMounted(async () => {
         </button>
       </div>
 
-      <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-md border border-default">
-        <div v-if="selected?.editable" class="flex items-center gap-2 border-b border-default px-3 py-2">
+      <div
+        class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-md border border-default"
+      >
+        <div
+          v-if="selected?.editable"
+          class="flex items-center gap-2 border-b border-default px-3 py-2"
+        >
           <span class="truncate font-mono text-sm">{{ selected.label }}</span>
           <span
             v-if="nodeDirty(selected.id)"
             class="rounded bg-amber-500/15 px-1.5 py-0.5 text-xs text-amber-700 dark:text-amber-300"
-          >Modified</span>
+            >Modified</span
+          >
           <span v-if="removed" class="text-xs text-muted">{{ removed }} removed</span>
         </div>
-        <p v-if="selected?.editable" class="border-b border-default px-3 py-1.5 font-mono text-xs text-muted">
+        <p
+          v-if="selected?.editable"
+          class="border-b border-default px-3 py-1.5 font-mono text-xs text-muted"
+        >
           {{ enterLabel }}
         </p>
         <ConfigTextEditor
@@ -336,7 +355,9 @@ onMounted(async () => {
           class="min-h-0 flex-1"
         />
         <p v-else class="p-3 text-sm text-muted">
-          {{ deviceId ? 'Select a context.' : 'Select a device to read its running configuration.' }}
+          {{
+            deviceId ? 'Select a context.' : 'Select a device to read its running configuration.'
+          }}
         </p>
       </div>
     </div>

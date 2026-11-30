@@ -105,7 +105,7 @@ for an undeclared VID).
 (`eapiConfigLines`/`eapiDescend` walk it the way a hierarchical parser
 would walk indented CLI text) into interfaces/VLANs/ELINE/ELAN/VRF/L3VPN.
 
-DCIM → Configuration reads EOS as CLI text (`RunningConfigGet(false)`)
+Tools → Device config reads EOS as CLI text (`RunningConfigGet(false)`)
 and parses every indented block into a context (`running_config.go`).
 eAPI can also return that tree as JSON — each command line is a key
 whose `cmds` object is the context under it — but the page keeps the
@@ -175,7 +175,7 @@ CLI parser (`config_context.go`) and `tagparse.go`'s declarative
 `cfg:"..."`-tagged-struct engine, rather than a hand-written regexp+switch
 walk.
 
-DCIM → Configuration uses that same CLI text. IOS-XR has no JSON
+Tools → Device config uses that same CLI text. IOS-XR has no JSON
 running-config. The tree is the indented blocks (one space per level),
 with each interface under an `interfaces` folder. `CommitRunningContext`
 enters the context in a `configure` candidate, sends the line diff
@@ -256,7 +256,7 @@ unsupported: SR OS has no per-interface global-VLAN concept at all - every
 VLAN-tagged construct is a SAP scoped inside a service (epipe/vpls/vprn),
 not a standalone interface property.
 
-DCIM → Configuration for SROS-MD reads `admin show configuration json`
+Tools → Device config for SROS-MD reads `admin show configuration json`
 (`RunningConfigGet(true)`). The configure object is the context tree:
 a JSON object is a context, a list is a folder of contexts (one per
 element, labeled by its key), and scalar leaves stay in the parent

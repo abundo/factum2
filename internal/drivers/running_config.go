@@ -1,6 +1,6 @@
 package drivers
 
-// Running-config contexts for the DCIM Configuration page.
+// Running-config contexts for the Tools → Device config page.
 //
 // EOS and IOS-XR running-config are indented CLI. Every indented block
 // is a context, at every depth. root holds the top-level commands that
@@ -41,7 +41,7 @@ type ConfigContext struct {
 	Children []ConfigContext `json:"children,omitempty"`
 }
 
-// RunningConfigPlatforms are the platform slugs the Configuration page
+// RunningConfigPlatforms are the platform slugs the Device config page
 // can load. The device picker hides every other platform.
 func RunningConfigPlatforms() []string {
 	return []string{"eos", "ios-xr", "sros-md"}
