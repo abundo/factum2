@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { formatOxidizedAge } from './oxidized.js'
+import { describeOxidizedFailure, formatOxidizedAge } from './oxidized.js'
 
 const now = new Date(2026, 8, 29, 15, 0, 0)
 
@@ -24,7 +24,30 @@ test('one year or more is years and leftover days', () => {
 test('Feb 29 anniversary does not count a year early', () => {
   const later = new Date(2025, 1, 28, 12, 0, 0)
   assert.equal(formatOxidizedAge(new Date(2024, 1, 29, 12, 0, 0), later), '365 days')
-  assert.equal(formatOxidizedAge(new Date(2024, 1, 29, 12, 0, 0), new Date(2025, 2, 1, 12, 0, 0)), '1 year 0 days')
+  assert.equal(
+    formatOxidizedAge(new Date(2024, 1, 29, 12, 0, 0), new Date(2025, 2, 1, 12, 0, 0)),
+    '1 year 0 days',
+  )
+})
+
+test('a no_connection fetch explains the missing backup', () => {
+  const html =
+    'oxidized fetch lu17-lab-r0.itn.nu: HTTP 500: <!DOCTYPE html> <html> <head> <title>TypeError at /node/fetch/lu17-lab-r0.itn.nu</title> <script>function toggle(id) { var pre }</script> <h2>no implicit conversion of nil into String</h2>'
+  const failure = describeOxidizedFailure('no_connection', html, 'config')
+  assert.equal(failure.title, 'No stored configuration')
+  assert.match(failure.description, /could not connect/i)
+  assert.match(failure.description, /TypeError: no implicit conversion of nil into String/)
+  assert.doesNotMatch(failure.description, /DOCTYPE|<script|toggle/)
+})
+
+test('an HTML error without a node status still drops the page', () => {
+  const failure = describeOxidizedFailure(
+    '',
+    'oxidized fetch rtr1: HTTP 500: <!DOCTYPE html><html><head><title>RuntimeError at /node/fetch/rtr1</title></head><body><h2>boom</h2></body></html>',
+  )
+  assert.equal(failure.title, 'Could not load the configuration')
+  assert.match(failure.description, /RuntimeError: boom/)
+  assert.doesNotMatch(failure.description, /<html/)
 })
 
 test('missing or invalid timestamps', () => {

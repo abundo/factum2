@@ -15,8 +15,10 @@ package oxidized
 import (
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"net/url"
+	"regexp"
 	"strings"
 )
 
@@ -137,16 +139,81 @@ func (o *oxidizedClient) getJSON(path string, query url.Values, dest any) error 
 	return nil
 }
 
+var (
+	htmlTitleRE = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
+	htmlH2RE    = regexp.MustCompile(`(?is)<h2[^>]*>(.*?)</h2>`)
+	htmlTagRE   = regexp.MustCompile(`(?s)<[^>]*>`)
+)
+
 func truncateErr(body []byte) string {
-	s := strings.TrimSpace(string(body))
-	s = strings.ReplaceAll(s, "\n", " ")
-	if len(s) > 240 {
-		return s[:240] + "…"
-	}
+	s := summarizeErrBody(body)
 	if s == "" {
 		return "(empty body)"
 	}
+	if len(s) > 240 {
+		return s[:240] + "…"
+	}
 	return s
+}
+
+// summarizeErrBody turns an Oxidized HTTP error into one line. oxidized-web
+// renders unhandled exceptions as a Sinatra HTML page (title is the
+// exception class, the first h2 is the message). That page is not useful
+// in the GUI, so keep the exception and drop the markup.
+func summarizeErrBody(body []byte) string {
+	s := strings.TrimSpace(string(body))
+	if s == "" {
+		return ""
+	}
+	if htmlError(s) {
+		if msg := sinatraException(s); msg != "" {
+			return msg
+		}
+		s = stripHTML(s)
+	}
+	return strings.Join(strings.Fields(s), " ")
+}
+
+func htmlError(s string) bool {
+	sniff := s
+	if len(sniff) > 512 {
+		sniff = sniff[:512]
+	}
+	sniff = strings.ToLower(sniff)
+	return strings.Contains(sniff, "<!doctype") ||
+		strings.Contains(sniff, "<html") ||
+		strings.Contains(sniff, "<title")
+}
+
+func sinatraException(page string) string {
+	title := stripHTML(firstSubmatch(htmlTitleRE, page))
+	message := stripHTML(firstSubmatch(htmlH2RE, page))
+	class := title
+	if i := strings.Index(title, " at "); i > 0 {
+		class = strings.TrimSpace(title[:i])
+	}
+	switch {
+	case class != "" && message != "":
+		return class + ": " + message
+	case message != "":
+		return message
+	default:
+		return class
+	}
+}
+
+func firstSubmatch(re *regexp.Regexp, s string) string {
+	m := re.FindStringSubmatch(s)
+	if len(m) < 2 {
+		return ""
+	}
+	return m[1]
+}
+
+func stripHTML(s string) string {
+	s = htmlTagRE.ReplaceAllString(s, " ")
+	s = html.UnescapeString(s)
+	return strings.Join(strings.Fields(s), " ")
 }
 
 func jsonAsString(raw json.RawMessage) string {

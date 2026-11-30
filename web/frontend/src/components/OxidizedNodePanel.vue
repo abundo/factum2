@@ -11,11 +11,14 @@ import {
 import SearchInput from '@/components/SearchInput.vue'
 import {
   apiError,
+  describeOxidizedFailure,
   formatOxidizedAge,
   formatOxidizedTime,
   nodeKey,
   nodeMatches,
   statusColor,
+  statusHint,
+  statusLabel,
 } from '@/utils/oxidized'
 import { useSearch, valuesText } from '@/utils/search'
 
@@ -273,6 +276,19 @@ function diffLineClass(line) {
   return ''
 }
 
+const configFailure = computed(() =>
+  describeOxidizedFailure(shown.value?.status, configError.value, 'config'),
+)
+const versionsFailure = computed(() =>
+  describeOxidizedFailure(shown.value?.status, versionsError.value, 'versions'),
+)
+const versionFailure = computed(() =>
+  describeOxidizedFailure(shown.value?.status, versionError.value, 'version'),
+)
+const diffFailure = computed(() =>
+  describeOxidizedFailure(shown.value?.status, diffError.value, 'diff'),
+)
+
 const diffLines = computed(() => {
   const patch = diff.value?.patch
   if (!patch) {
@@ -361,7 +377,8 @@ function onConfigSearchEnter(event) {
     <div class="flex flex-wrap gap-2 items-center shrink-0">
       <UBadge
         v-if="shown?.status"
-        :label="shown.status"
+        :label="statusLabel(shown.status)"
+        :title="statusHint(shown.status) || shown.status"
         :color="statusColor(shown.status)"
         variant="subtle"
       />
@@ -384,10 +401,7 @@ function onConfigSearchEnter(event) {
                 placeholder="Search configuration..."
                 @keydown.enter="onConfigSearchEnter"
               />
-              <span
-                v-if="configSearch.trim()"
-                class="text-sm text-muted-color tabular-nums"
-              >
+              <span v-if="configSearch.trim()" class="text-sm text-muted-color tabular-nums">
                 {{ configView.total ? configMatchIndex + 1 : 0 }} / {{ configView.total }}
               </span>
               <UButton
@@ -424,7 +438,13 @@ function onConfigSearchEnter(event) {
           <div v-if="configLoading" class="flex justify-center p-4">
             <UIcon name="i-lucide-loader-2" class="size-8 animate-spin" />
           </div>
-          <UAlert v-else-if="configError" color="error" variant="subtle" :title="configError" />
+          <UAlert
+            v-else-if="configError"
+            color="error"
+            variant="subtle"
+            :title="configFailure.title"
+            :description="configFailure.description"
+          />
           <pre
             v-else-if="!configSearch.trim()"
             class="font-mono text-xs overflow-auto max-h-[calc(90vh-260px)] p-3 rounded-md bg-muted whitespace-pre"
@@ -434,7 +454,7 @@ function onConfigSearchEnter(event) {
             v-else
             ref="configPre"
             class="font-mono text-xs overflow-auto max-h-[calc(90vh-260px)] p-3 rounded-md bg-muted"
-            ><span
+          ><span
               v-for="(line, i) in configView.lines"
               :key="i"
               class="block whitespace-pre"
@@ -447,8 +467,7 @@ function onConfigSearchEnter(event) {
                   >{{ part.text }}</mark
                 ><template v-else>{{ part.text }}</template></template
               ></span
-            ></pre
-          >
+            ></pre>
         </div>
       </template>
 
@@ -457,7 +476,13 @@ function onConfigSearchEnter(event) {
           <div v-if="versionsLoading" class="flex justify-center p-4">
             <UIcon name="i-lucide-loader-2" class="size-8 animate-spin" />
           </div>
-          <UAlert v-else-if="versionsError" color="error" variant="subtle" :title="versionsError" />
+          <UAlert
+            v-else-if="versionsError"
+            color="error"
+            variant="subtle"
+            :title="versionsFailure.title"
+            :description="versionsFailure.description"
+          />
           <template v-else>
             <div class="flex flex-wrap gap-2 items-end">
               <div>
@@ -502,7 +527,9 @@ function onConfigSearchEnter(event) {
             <UTable
               :data="filteredVersions"
               :columns="versionColumns"
-              :empty="versionSearch && versions.length ? 'Nothing matches the search.' : 'No versions.'"
+              :empty="
+                versionSearch && versions.length ? 'Nothing matches the search.' : 'No versions.'
+              "
               class="max-h-48"
             >
               <template #pick-cell="{ row }">
@@ -538,7 +565,8 @@ function onConfigSearchEnter(event) {
                   v-else-if="versionError"
                   color="error"
                   variant="subtle"
-                  :title="versionError"
+                  :title="versionFailure.title"
+                  :description="versionFailure.description"
                 />
                 <pre
                   v-else
@@ -559,7 +587,13 @@ function onConfigSearchEnter(event) {
                 <div v-if="diffLoading" class="flex justify-center p-4">
                   <UIcon name="i-lucide-loader-2" class="size-6 animate-spin" />
                 </div>
-                <UAlert v-else-if="diffError" color="error" variant="subtle" :title="diffError" />
+                <UAlert
+                  v-else-if="diffError"
+                  color="error"
+                  variant="subtle"
+                  :title="diffFailure.title"
+                  :description="diffFailure.description"
+                />
                 <div v-else-if="diffLines.length === 0" class="text-muted-color text-sm p-3">
                   No diff available.
                 </div>

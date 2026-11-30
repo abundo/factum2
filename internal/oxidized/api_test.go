@@ -172,6 +172,63 @@ func TestListNodesRequiresURL(t *testing.T) {
 	}
 }
 
+func TestSummarizeSinatraErrorPage(t *testing.T) {
+	page := `<!DOCTYPE html>
+<html>
+<head>
+  <meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
+  <title>TypeError at /node/fetch/lu17-lab-r0.itn.nu</title>
+  <script type="text/javascript">
+  //<!--
+  function toggle(id) { var pre = document.getElementById("pre-" + id); }
+  //-->
+  </script>
+</head>
+<body>
+  <div id="summary">
+    <h1><strong>TypeError</strong> at <strong>/node/fetch/lu17-lab-r0.itn.nu</strong></h1>
+    <h2>no implicit conversion of nil into String</h2>
+  </div>
+</body>
+</html>`
+	got := summarizeErrBody([]byte(page))
+	want := "TypeError: no implicit conversion of nil into String"
+	if got != want {
+		t.Fatalf("summarize = %q, want %q", got, want)
+	}
+	short := truncateErr([]byte(page))
+	if strings.Contains(short, "<script") || strings.Contains(short, "DOCTYPE") {
+		t.Fatalf("truncate kept markup: %q", short)
+	}
+}
+
+func TestSummarizePlainError(t *testing.T) {
+	got := summarizeErrBody([]byte("  unable to find 'gone'\n"))
+	if got != "unable to find 'gone'" {
+		t.Fatalf("summarize = %q", got)
+	}
+}
+
+func TestFetchConfigHTMLError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = io.WriteString(w, `<!DOCTYPE html><html><head><title>TypeError at /node/fetch/rtr1</title></head><body><h2>no implicit conversion of nil into String</h2><script>function toggle(id) {}</script></body></html>`)
+	}))
+	t.Cleanup(srv.Close)
+	client := NewOxidizedClient(util.ConfigOxidized{URL: srv.URL})
+	_, err := client.FetchConfig("rtr1")
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "HTTP 500") || !strings.Contains(msg, "TypeError: no implicit conversion of nil into String") {
+		t.Fatalf("err = %v", err)
+	}
+	if strings.Contains(msg, "<html") || strings.Contains(msg, "toggle") {
+		t.Fatalf("err kept the HTML page: %v", err)
+	}
+}
+
 func TestFetchConfigMissingNode(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, "unable to find 'gone'")
