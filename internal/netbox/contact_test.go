@@ -125,7 +125,7 @@ func (f *fakeContactAPI) GetTenants() ([]*netboxtool.NBTenant, error) {
 
 func seedContact(t *testing.T, db *gorm.DB, name, email, phone string) models.Contact {
 	t.Helper()
-	c := models.Contact{Name: name, Email: email, Phone: phone, Source: "factum"}
+	c := models.Contact{Name: name, Email: email, Phone: phone, Source: "factum", Netbox: true}
 	if err := db.Create(&c).Error; err != nil {
 		t.Fatalf("create contact %q: %v", name, err)
 	}
@@ -265,7 +265,7 @@ func TestSyncContactsToNetbox_UnchangedSkipsUpdate(t *testing.T) {
 
 func TestSyncContactsToNetbox_SkipsEmptyName(t *testing.T) {
 	db := newImportTestDB(t)
-	c := models.Contact{Name: " ", Email: "x@example.com", Source: "factum"}
+	c := models.Contact{Name: " ", Email: "x@example.com", Source: "factum", Netbox: true}
 	if err := db.Create(&c).Error; err != nil {
 		t.Fatal(err)
 	}

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useToast } from '@nuxt/ui/composables'
 import {
   createDeviceType,
@@ -74,9 +74,10 @@ const templateEditingLocal = computed(() => {
 })
 
 const canWrite = computed(() => authStore.canWrite)
-const editingLocal = computed(() => {
-  if (!editingId.value) return true
-  return items.value.find((i) => i.id === editingId.value)?.source !== 'netbox'
+const editingLocal = computed(() => true)
+const netboxLocked = computed(() => {
+  const row = items.value.find((i) => i.id === editingId.value)
+  return !!row && (row.source === 'netbox' || !!row.netbox_id)
 })
 
 const detailTabItems = [
@@ -132,8 +133,16 @@ function emptyTypeForm() {
     vm: false,
     height_u: '',
     full_depth: false,
+    netbox: authStore.netboxEnabled,
   }
 }
+
+watch(
+  () => form.value.vm,
+  (vm) => {
+    if (vm && !netboxLocked.value) form.value.netbox = false
+  },
+)
 
 function fillFormFromType(row) {
   form.value = {
@@ -144,6 +153,7 @@ function fillFormFromType(row) {
     vm: !!row.vm,
     height_u: row.height_ticks != null ? String(row.height_ticks / 2) : '',
     full_depth: !!row.full_depth,
+    netbox: row.source === 'netbox' || !!row.netbox_id,
   }
 }
 
@@ -202,6 +212,7 @@ function typePayload() {
     vm: !!form.value.vm,
     height_ticks,
     full_depth: !!form.value.full_depth,
+    netbox: !!form.value.netbox && !form.value.vm,
   }
 }
 
@@ -481,6 +492,12 @@ onMounted(() => {
   <FormModal v-model:open="createDialog" :source="form" title="New device type">
     <template #body>
       <div class="flex flex-col gap-4">
+        <UCheckbox
+          v-if="authStore.netboxEnabled || form.netbox"
+          v-model="form.netbox"
+          :disabled="form.vm"
+          label="Also create in NetBox"
+        />
         <UFormField label="Manufacturer">
           <USelect v-model="form.manufacturer_id" :items="manufacturerItems" class="w-full" />
         </UFormField>
@@ -534,6 +551,14 @@ onMounted(() => {
     </template>
     <template #overview>
       <div class="flex flex-col gap-4">
+        <div v-if="authStore.netboxEnabled || form.netbox || netboxLocked">
+          <UCheckbox
+            v-model="form.netbox"
+            :disabled="form.vm || netboxLocked || !(canWrite && editingLocal)"
+            label="Also create in NetBox"
+          />
+          <p v-if="form.vm" class="mt-1 text-sm text-muted-color">VM types stay in Factum.</p>
+        </div>
         <UFormField label="Manufacturer">
           <USelect
             v-if="canWrite && editingLocal"

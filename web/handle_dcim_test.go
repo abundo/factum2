@@ -757,7 +757,7 @@ func TestApiDeviceCreateLocal(t *testing.T) {
 	if err := ctrl.ApiDeviceUpdate(c); err != nil {
 		t.Fatalf("update nb: %v", err)
 	}
-	if rec.Code != http.StatusForbidden {
+	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("update nb status = %d", rec.Code)
 	}
 }
@@ -779,7 +779,7 @@ func TestApiDeviceDeleteLocalVsNetbox(t *testing.T) {
 	if err := ctrl.ApiDeviceDelete(c); err != nil {
 		t.Fatalf("delete netbox: %v", err)
 	}
-	if rec.Code != http.StatusForbidden {
+	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("netbox delete status = %d", rec.Code)
 	}
 
@@ -920,7 +920,7 @@ func TestApiDCIMInterfacesCRUD(t *testing.T) {
 	if err := ctrl.ApiCreateDCIMInterface(c); err != nil {
 		t.Fatal(err)
 	}
-	if rec.Code != http.StatusForbidden {
+	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("nb create status = %d", rec.Code)
 	}
 
@@ -1152,7 +1152,7 @@ func TestApiDCIMAddressesCRUD(t *testing.T) {
 	if err := ctrl.ApiUpdateDCIMAddress(c); err != nil {
 		t.Fatal(err)
 	}
-	if rec.Code != http.StatusForbidden {
+	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("nb update status = %d", rec.Code)
 	}
 
@@ -1160,7 +1160,7 @@ func TestApiDCIMAddressesCRUD(t *testing.T) {
 	if err := ctrl.ApiDeleteDCIMAddress(c); err != nil {
 		t.Fatal(err)
 	}
-	if rec.Code != http.StatusForbidden {
+	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("nb delete status = %d", rec.Code)
 	}
 

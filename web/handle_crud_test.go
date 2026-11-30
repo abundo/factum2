@@ -35,6 +35,32 @@ func jsonRequest(t *testing.T, method, path string, body any, paramNames, paramV
 	return c, rec
 }
 
+func TestPlatformUpdateKeepsNetboxIdentity(t *testing.T) {
+	db := newTestDB(t)
+	handler := NewSecureCRUDHandler[models.Platform, models.PlatformDTO](db)
+	row := models.Platform{Name: "Arista EOS", Slug: "arista-eos", Source: "netbox", NetboxID: 4, ManufacturerID: 2}
+	if err := db.Create(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	id := strconv.FormatUint(uint64(row.ID), 10)
+	c, rec := jsonRequest(t, http.MethodPut, "/api/dcim/platforms/"+id, models.PlatformDTO{
+		Name: "Arista EOS", Slug: "eos", ManufacturerID: 9,
+	}, []string{"id"}, []string{id})
+	if err := handler.Update(c); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusOK {
+		t.Fatalf("update status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var saved models.Platform
+	if err := db.First(&saved, row.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if saved.Slug != "eos" || saved.ManufacturerID != 9 || saved.Source != "netbox" || saved.NetboxID != 4 {
+		t.Fatalf("saved = %+v", saved)
+	}
+}
+
 func TestSecureCRUDHandler_RoleLifecycle(t *testing.T) {
 	db := newTestDB(t)
 	handler := NewSecureCRUDHandler[models.Role, models.RoleDTO](db)

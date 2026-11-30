@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useToast } from '@nuxt/ui/composables'
 import { createSite, deleteSite, getSites, updateSite } from '@/api/sites'
@@ -41,7 +41,19 @@ const menu = ref({ open: false, x: 0, y: 0, node: null })
 
 const canWrite = computed(() => authStore.canWrite)
 const isLocal = computed(() => selected.value && selected.value.source !== 'netbox')
-const canSave = computed(() => canWrite.value && isLocal.value)
+const canSave = computed(() => canWrite.value && !!selected.value)
+const parentInNetbox = computed(() => {
+  const id = form.value.parent_id
+  if (!id) return false
+  const parent = sites.value.find((s) => s.id === id)
+  return !!parent && (parent.source === 'netbox' || !!parent.netbox_id)
+})
+const netboxLocked = computed(
+  () => parentInNetbox.value || selected.value?.source === 'netbox' || !!selected.value?.netbox_id,
+)
+watch(parentInNetbox, (on) => {
+  if (on) form.value.netbox = true
+})
 
 const parentItems = computed(() => {
   const skip = new Set()
@@ -57,7 +69,7 @@ const parentItems = computed(() => {
 const menuItems = computed(() => itemsFor(menu.value.node))
 
 function emptyForm() {
-  return { name: '', parent_id: null, latitude: '', longitude: '' }
+  return { name: '', parent_id: null, latitude: '', longitude: '', netbox: false }
 }
 
 function errMsg(err, fallback) {
@@ -115,6 +127,7 @@ function fillForm(node) {
     parent_id: node.parent_id || 0,
     latitude: node.latitude || '',
     longitude: node.longitude || '',
+    netbox: node.source === 'netbox' || !!node.netbox_id,
   }
   markSaved()
 }
@@ -160,6 +173,7 @@ async function openCreate(parentId = 0) {
     parent_id: parentId || 0,
     latitude: '',
     longitude: '',
+    netbox: authStore.netboxEnabled,
   }
   dialog.value = 'create'
 }
@@ -177,6 +191,7 @@ function payloadFromForm() {
     parent_id: !parent || parent === 0 ? null : Number(parent),
     latitude: parseCoord(form.value.latitude),
     longitude: parseCoord(form.value.longitude),
+    netbox: !!form.value.netbox || parentInNetbox.value,
   }
 }
 
@@ -316,6 +331,16 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
               </template>
               <UButton v-if="canSave" label="Save" :loading="saving" @click="saveSelected" />
             </PageFormBar>
+            <div v-if="authStore.netboxEnabled || form.netbox || netboxLocked">
+              <UCheckbox
+                v-model="form.netbox"
+                :disabled="!canSave || netboxLocked"
+                label="Also create in NetBox"
+              />
+              <p v-if="parentInNetbox" class="mt-1 text-sm text-muted-color">
+                A child of a NetBox site is always created in NetBox.
+              </p>
+            </div>
             <UFormField label="Name">
               <UInput v-model="form.name" :disabled="!canSave" class="w-full" />
             </UFormField>
@@ -401,6 +426,12 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
   >
     <template #body>
       <div class="flex flex-col gap-4">
+        <div v-if="authStore.netboxEnabled || form.netbox || netboxLocked">
+          <UCheckbox v-model="form.netbox" :disabled="netboxLocked" label="Also create in NetBox" />
+          <p v-if="parentInNetbox" class="mt-1 text-sm text-muted-color">
+            A child of a NetBox site is always created in NetBox.
+          </p>
+        </div>
         <UFormField label="Name">
           <UInput v-model="form.name" class="w-full" autofocus />
         </UFormField>

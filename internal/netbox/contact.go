@@ -376,6 +376,9 @@ func syncContactsToNetbox(db *gorm.DB, nb contactAPI, reporter jobevent.Reporter
 	}
 	liveIDs := make(map[string]struct{}, len(contacts))
 	for _, c := range contacts {
+		if !c.Netbox {
+			continue
+		}
 		liveIDs[strconv.FormatUint(uint64(c.ID), 10)] = struct{}{}
 	}
 	idx := newContactIndex(nbContacts, liveIDs)
@@ -383,6 +386,9 @@ func syncContactsToNetbox(db *gorm.DB, nb contactAPI, reporter jobevent.Reporter
 	factumToNetbox := make(map[uint]uint, len(contacts))
 	var countNew, countUpdated, countSkipped int
 	for _, contact := range contacts {
+		if !contact.Netbox {
+			continue
+		}
 		if strings.TrimSpace(contact.Name) == "" {
 			reporter.Emit(jobevent.Warning, "Netbox contact sync: skipping contact id=%d: empty name", contact.ID)
 			countSkipped++

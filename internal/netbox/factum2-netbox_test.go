@@ -532,7 +532,7 @@ func (c *captureReporter) EmitErr(err error) {
 
 func seedCustomer(t *testing.T, db *gorm.DB, name string) models.Customer {
 	t.Helper()
-	c := models.Customer{Name: name, Source: "factum"}
+	c := models.Customer{Name: name, Source: "factum", Netbox: true}
 	if err := db.Create(&c).Error; err != nil {
 		t.Fatalf("create customer %q: %v", name, err)
 	}

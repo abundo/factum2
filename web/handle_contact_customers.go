@@ -3,6 +3,7 @@ package web
 import (
 	"net/http"
 
+	"github.com/abundo/factum2/internal/netbox"
 	"github.com/abundo/factum2/models"
 	"github.com/labstack/echo/v5"
 )
@@ -44,6 +45,15 @@ func (ctrl *Controller) ApiContactCustomersPut(c *echo.Context) error {
 	}
 	if err := c.Bind(&body); err != nil {
 		return c.JSON(http.StatusBadRequest, map[string]any{"error": err.Error()})
+	}
+	if existing.Netbox {
+		nb, err := ctrl.requireConfiguredNetbox("NetBox is not configured; NetBox contacts cannot be changed here")
+		if err != nil {
+			return httpErrorJSON(c, err)
+		}
+		if err := netbox.LinkContactCustomers(ctrl.DB, nb, existing, body.CustomerIDs); err != nil {
+			return netboxUpstream(c, err)
+		}
 	}
 	if err := ctrl.DB.Where("contact_id = ?", id).Delete(&models.CustomerContact{}).Error; err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})

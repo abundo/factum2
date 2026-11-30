@@ -318,3 +318,36 @@ func TestSyncDeviceTypeDefaultPlatform(t *testing.T) {
 		t.Fatal("clearing the device-type default deleted the platform row")
 	}
 }
+
+func TestUpsertPlatformKeepsCustomSlug(t *testing.T) {
+	db := newImportTestDB(t)
+	row := models.Platform{
+		Name:           "Arista EOS",
+		Slug:           "eos",
+		Source:         "netbox",
+		NetboxID:       4,
+		ManufacturerID: 7,
+	}
+	if err := db.Create(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	got, err := upsertPlatform(db, "Arista EOS", 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Slug != "eos" || got.ManufacturerID != 7 || got.NetboxID != 4 || got.Source != "netbox" {
+		t.Fatalf("custom slug overwritten: %+v", got)
+	}
+
+	auto := models.Platform{Name: "Juniper Junos", Slug: "juniper-junos", Source: "netbox", NetboxID: 5}
+	if err := db.Create(&auto).Error; err != nil {
+		t.Fatal(err)
+	}
+	got, err = upsertPlatform(db, "Junos", 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Name != "Junos" || got.Slug != "junos" {
+		t.Fatalf("generated slug should follow a NetBox rename: %+v", got)
+	}
+}

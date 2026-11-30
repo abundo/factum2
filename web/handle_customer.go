@@ -1,10 +1,15 @@
 package web
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"strings"
 
+	"github.com/abundo/factum2/internal/netbox"
 	"github.com/abundo/factum2/models"
 	"gorm.io/gorm"
 
@@ -81,12 +86,67 @@ func (ctrl *Controller) ApiCustomerByID(c *echo.Context) error {
 	return c.JSON(http.StatusOK, item)
 }
 
+// ApiCustomerCreate inserts a Factum customer. When Netbox is set it also
+// creates the NetBox tenant; a NetBox failure removes the Factum row.
+func (ctrl *Controller) ApiCustomerCreate(c *echo.Context) error {
+	var dto models.CustomerDTO
+	if err := c.Bind(&dto); err != nil {
+		return c.JSON(http.StatusBadRequest, map[string]any{"error": err.Error()})
+	}
+	row := customerFromDTO(dto)
+	if strings.TrimSpace(row.Name) == "" {
+		return c.JSON(http.StatusBadRequest, map[string]any{"error": "name is required"})
+	}
+	if err := ctrl.DB.Create(&row).Error; err != nil {
+		return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
+	}
+	if row.Netbox {
+		nb, err := ctrl.requireConfiguredNetbox("NetBox is not configured; NetBox customers cannot be changed here")
+		if err != nil {
+			_ = ctrl.DB.Delete(&row)
+			return httpErrorJSON(c, err)
+		}
+		if err := netbox.PublishCustomer(nb, row); err != nil {
+			_ = ctrl.DB.Delete(&row)
+			return netboxUpstream(c, err)
+		}
+	}
+	return c.JSON(http.StatusCreated, row)
+}
+
+func customerFromDTO(dto models.CustomerDTO) models.Customer {
+	return models.Customer{
+		Name:               dto.Name,
+		Postaladdress1:     dto.Postaladdress1,
+		Postaladdress2:     dto.Postaladdress2,
+		Postalcity:         dto.Postalcity,
+		Postalzipcode:      dto.Postalzipcode,
+		Country:            dto.Country,
+		OrganizationNumber: dto.OrganizationNumber,
+		Netbox:             dto.Netbox,
+	}
+}
+
+func applyCustomerDTO(row *models.Customer, dto models.CustomerDTO) {
+	row.Name = dto.Name
+	row.Postaladdress1 = dto.Postaladdress1
+	row.Postaladdress2 = dto.Postaladdress2
+	row.Postalcity = dto.Postalcity
+	row.Postalzipcode = dto.Postalzipcode
+	row.Country = dto.Country
+	row.OrganizationNumber = dto.OrganizationNumber
+	if row.Netbox || dto.Netbox {
+		row.Netbox = true
+	}
+}
+
 // ApiCustomerUpdate rejects edits to customers synced from Lime (the existing
 // row's Source == "lime") before delegating to the generic CRUD handler for
 // everything else. Lime-sourced fields get overwritten wholesale on the
 // next sync run (SaveCustomer in internal/lime/lime.go), so letting an edit
 // through the API would just have it silently discarded on the next sync -
 // better to reject it upfront than have an edit mysteriously disappear.
+// A customer marked Netbox is patched in NetBox before the Factum row changes.
 func (ctrl *Controller) ApiCustomerUpdate(customers *SecureCRUDHandler[models.Customer, models.CustomerDTO]) echo.HandlerFunc {
 	return func(c *echo.Context) error {
 		id, err := echo.PathParam[uint](c, "id")
@@ -99,6 +159,29 @@ func (ctrl *Controller) ApiCustomerUpdate(customers *SecureCRUDHandler[models.Cu
 		}
 		if existing.Source == "lime" {
 			return c.JSON(http.StatusForbidden, map[string]any{"error": "customers synced from Lime cannot be edited"})
+		}
+		raw, err := readAndRestoreBody(c)
+		if err != nil {
+			return c.JSON(http.StatusBadRequest, map[string]any{"error": err.Error()})
+		}
+		var dto models.CustomerDTO
+		if err := json.Unmarshal(raw, &dto); err != nil {
+			return c.JSON(http.StatusBadRequest, map[string]any{"error": err.Error()})
+		}
+		if existing.Netbox || dto.Netbox {
+			next := existing
+			applyCustomerDTO(&next, dto)
+			nb, err := ctrl.requireConfiguredNetbox("NetBox is not configured; NetBox customers cannot be changed here")
+			if err != nil {
+				return httpErrorJSON(c, err)
+			}
+			if err := netbox.PublishCustomer(nb, next); err != nil {
+				return netboxUpstream(c, err)
+			}
+			if err := ctrl.DB.Save(&next).Error; err != nil {
+				return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			}
+			return c.JSON(http.StatusOK, next)
 		}
 		return customers.Update(c)
 	}
@@ -132,6 +215,15 @@ func (ctrl *Controller) ApiCustomerDelete(c *echo.Context) error {
 			"error": fmt.Sprintf("customer has %d service(s) and cannot be deleted", serviceCount),
 		})
 	}
+	if existing.Netbox {
+		nb, err := ctrl.requireConfiguredNetbox("NetBox is not configured; NetBox customers cannot be changed here")
+		if err != nil {
+			return httpErrorJSON(c, err)
+		}
+		if err := netbox.DeleteFactumTenant(nb, existing.ID); err != nil {
+			return netboxUpstream(c, err)
+		}
+	}
 
 	if err := ctrl.DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("customer_id = ?", existing.ID).Delete(&models.CustomerContact{}).Error; err != nil {
@@ -142,4 +234,13 @@ func (ctrl *Controller) ApiCustomerDelete(c *echo.Context) error {
 		return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
 	}
 	return c.NoContent(http.StatusNoContent)
+}
+
+func readAndRestoreBody(c *echo.Context) ([]byte, error) {
+	raw, err := io.ReadAll(c.Request().Body)
+	if err != nil {
+		return nil, err
+	}
+	c.Request().Body = io.NopCloser(bytes.NewReader(raw))
+	return raw, nil
 }

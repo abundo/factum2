@@ -1,8 +1,9 @@
 <script setup>
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { listASNRanges, listASNs } from '@/api/ipam'
+import { listASNRanges } from '@/api/ipam'
 import { valuesText } from '@/utils/search'
+import IpamASNList from './IpamASNList.vue'
 import IpamMirrorTable from './IpamMirrorTable.vue'
 
 defineOptions({ name: 'IpamASNPage' })
@@ -32,22 +33,17 @@ const rangeColumns = [
   { accessorKey: 'source', header: 'Source' },
 ]
 
-const asnColumns = [
-  { accessorKey: 'asn', header: 'ASN' },
-  { accessorKey: 'rir', header: 'RIR' },
-  { accessorKey: 'role', header: 'Role' },
-  { accessorKey: 'tenant', header: 'Tenant' },
-  { accessorKey: 'sites', header: 'Sites' },
-  { accessorKey: 'description', header: 'Description' },
-  { accessorKey: 'source', header: 'Source' },
-]
-
 function rangeText(row) {
-  return valuesText(row.name, row.slug, row.rir, row.start, row.end, row.tenant, row.description, row.source)
-}
-
-function asnText(row) {
-  return valuesText(row.asn, row.rir, row.role, row.tenant, row.sites, row.description, row.source)
+  return valuesText(
+    row.name,
+    row.slug,
+    row.rir,
+    row.start,
+    row.end,
+    row.tenant,
+    row.description,
+    row.source,
+  )
 }
 </script>
 
@@ -67,14 +63,7 @@ function asnText(row) {
     </template>
     <template #asns>
       <div class="flex min-h-0 flex-1 flex-col pt-2">
-        <IpamMirrorTable
-          title="ASNs"
-          :load="listASNs"
-          :columns="asnColumns"
-          :search-text="asnText"
-          empty="No ASNs yet. They appear after a NetBox sync."
-          failed="Failed to load ASNs."
-        />
+        <IpamASNList />
       </div>
     </template>
   </UTabs>

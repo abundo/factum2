@@ -236,6 +236,9 @@ type AddressCreateDTO struct {
 	// leaves the existing primary assignment unchanged (aside from
 	// keeping the denormalized address string in sync).
 	Management *bool `json:"management"`
+	// Netbox also creates or updates the address in NetBox. An address that
+	// already has a NetBox id is always written there.
+	Netbox bool `json:"netbox"`
 }
 
 // Connection is a direct interface-to-interface cable. NetBox-synced rows
@@ -293,13 +296,16 @@ type Site struct {
 
 // SiteDTO is the create/update body for /api/sites. Source/NetboxKind/
 // NetboxID are sync-managed and excluded so a caller cannot fake a NetBox
-// origin or rewrite the import key.
+// origin or rewrite the import key. Netbox asks Factum to create the site
+// in NetBox as well. A child of a site that already exists in NetBox is
+// always created there, whether or not Netbox is set.
 type SiteDTO struct {
 	ID        uint    `json:"id"`
 	ParentID  *uint   `json:"parent_id"`
 	Name      string  `json:"name"`
 	Latitude  float64 `json:"latitude"`
 	Longitude float64 `json:"longitude"`
+	Netbox    bool    `json:"netbox"`
 }
 
 func (s *Site) BeforeCreate(tx *gorm.DB) error {
@@ -345,9 +351,10 @@ type Manufacturer struct {
 }
 
 type ManufacturerDTO struct {
-	ID   uint   `json:"id"`
-	Name string `json:"name"`
-	Slug string `json:"slug"`
+	ID     uint   `json:"id"`
+	Name   string `json:"name"`
+	Slug   string `json:"slug"`
+	Netbox bool   `json:"netbox"`
 }
 
 func (m *Manufacturer) BeforeCreate(tx *gorm.DB) error {
@@ -398,6 +405,7 @@ type DeviceTypeDTO struct {
 	FullDepth      *bool  `json:"full_depth"`
 	FrontImage     string `json:"front_image"`
 	RearImage      string `json:"rear_image"`
+	Netbox         bool   `json:"netbox"`
 }
 
 func (d *DeviceType) BeforeCreate(tx *gorm.DB) error {
@@ -480,6 +488,7 @@ type PlatformDTO struct {
 	Name           string `json:"name"`
 	Slug           string `json:"slug"`
 	ManufacturerID uint   `json:"manufacturer_id"`
+	Netbox         bool   `json:"netbox"`
 }
 
 func (p *Platform) BeforeCreate(tx *gorm.DB) error {
@@ -596,7 +605,8 @@ func Slugify(s string) string {
 // device to NetBox and stamps those ids. Manufacturer/model/platform
 // strings on Device are copied from the catalog rows at create time.
 // Pointer bools distinguish omitted (leave existing / default) from false.
-// Interfaces and CreateInNetbox are ignored on update.
+// Interfaces are ignored on update. CreateInNetbox on update publishes a
+// device that is still only in Factum.
 type DeviceCreateDTO struct {
 	Name         string `json:"name"`
 	DeviceTypeID uint   `json:"device_type_id"`
@@ -622,7 +632,7 @@ type DeviceCreateDTO struct {
 	CfAlarmInterfaces *bool  `json:"cf_alarm_interfaces"`
 	OpticalKind       string `json:"optical_kind"`
 	// CreateInNetbox also creates the device, its interfaces, and the
-	// addresses below in NetBox. Ignored on update.
+	// addresses below in NetBox. On update it publishes a still-local device.
 	CreateInNetbox bool `json:"create_in_netbox"`
 	// Interfaces carries addresses to assign after the device type's
 	// templates are copied. Ignored on update.

@@ -2,12 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useToast } from '@nuxt/ui/composables'
 import { getDevices } from '@/api/devices'
-import {
-  createAddress,
-  deleteAddress,
-  getAddresses,
-  updateAddress,
-} from '@/api/dcim'
+import { createAddress, deleteAddress, getAddresses, updateAddress } from '@/api/dcim'
 import IpamAddressPicker from '@/components/IpamAddressPicker.vue'
 import SearchInput from '@/components/SearchInput.vue'
 import SortableColumnHeader from '@/components/SortableColumnHeader.vue'
@@ -64,9 +59,10 @@ const deleting = ref(false)
 
 const canWrite = computed(() => authStore.canWrite)
 const dialogTitle = computed(() => (editingId.value ? 'Edit IP address' : 'New IP address'))
-const editingLocal = computed(() => {
-  if (!editingId.value) return true
-  return items.value.find((i) => i.id === editingId.value)?.source !== 'netbox'
+const editingLocal = computed(() => true)
+const netboxLocked = computed(() => {
+  const row = items.value.find((i) => i.id === editingId.value)
+  return !!row && (row.source === 'netbox' || !!row.netbox_id)
 })
 
 function sourceBadgeColor(source) {
@@ -120,6 +116,7 @@ function openNew() {
     dns_name: '',
     vrf: '',
     role: '',
+    netbox: authStore.netboxEnabled,
   }
   dialog.value = true
   if (authStore.ipamEnabled) pickerOpen.value = true
@@ -134,6 +131,7 @@ function openEdit(row) {
     dns_name: row.dns_name ?? '',
     vrf: row.vrf ?? '',
     role: row.role ?? '',
+    netbox: row.source === 'netbox' || !!row.netbox_id,
   }
   dialog.value = true
 }
@@ -154,6 +152,7 @@ function save() {
     dns_name: form.value.dns_name.trim(),
     vrf: form.value.vrf.trim(),
     role: form.value.role.trim(),
+    netbox: !!form.value.netbox || netboxLocked.value,
   }
   const req = editingId.value ? updateAddress(editingId.value, payload) : createAddress(payload)
   req
@@ -291,7 +290,12 @@ onMounted(() => {
     <div class="flex flex-wrap items-center justify-between gap-3 mt-3 shrink-0">
       <div class="flex items-center gap-2 text-sm text-muted">
         <span>{{ pageFrom }}–{{ pageTo }} of {{ total }}</span>
-        <USelect v-model="pageSize" :items="pageSizeItems" class="w-24" @update:model-value="page = 1" />
+        <USelect
+          v-model="pageSize"
+          :items="pageSizeItems"
+          class="w-24"
+          @update:model-value="page = 1"
+        />
       </div>
       <UPagination
         v-model:page="page"
@@ -305,6 +309,12 @@ onMounted(() => {
   <FormModal v-model:open="dialog" :source="form" :title="dialogTitle">
     <template #body>
       <div class="flex flex-col gap-4">
+        <UCheckbox
+          v-if="authStore.netboxEnabled || form.netbox || netboxLocked"
+          v-model="form.netbox"
+          :disabled="netboxLocked"
+          label="Also create in NetBox"
+        />
         <UFormField label="Device">
           <USelect
             v-model="form.device_id"
@@ -321,7 +331,10 @@ onMounted(() => {
             class="w-full"
           />
         </UFormField>
-        <UFormField label="Address" hint="Must sit inside an allocated prefix; VRF is taken from that prefix.">
+        <UFormField
+          label="Address"
+          hint="Must sit inside an allocated prefix; VRF is taken from that prefix."
+        >
           <div class="flex gap-2">
             <UInput
               v-model="form.address"
@@ -343,7 +356,10 @@ onMounted(() => {
         <UFormField label="DNS name">
           <UInput v-model="form.dns_name" class="w-full" :disabled="!!editingId && !editingLocal" />
         </UFormField>
-        <UFormField label="VRF" hint="Optional. Used to pick the prefix when the same space exists in more than one VRF.">
+        <UFormField
+          label="VRF"
+          hint="Optional. Used to pick the prefix when the same space exists in more than one VRF."
+        >
           <UInput v-model="form.vrf" class="w-full" :disabled="!!editingId && !editingLocal" />
         </UFormField>
         <UFormField label="Role">

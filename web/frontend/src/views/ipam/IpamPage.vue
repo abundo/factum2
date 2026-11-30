@@ -36,8 +36,8 @@ const canDeleteSelected = computed(() => {
   if (!node || !authStore.canWrite) return false
   const kind = node.kind || node.type
   if (kind === 'namespace') return true
-  if (kind === 'allocated') return node.source !== 'netbox'
-  if (kind === 'vrf') return node.source !== 'netbox' && !node.is_default
+  if (kind === 'allocated') return true
+  if (kind === 'vrf') return !node.is_default
   return false
 })
 
@@ -325,16 +325,16 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
       </div>
     </div>
     <p class="text-muted-color text-sm mb-3 shrink-0">
-      Right-click empty space to add a prefix or VRF at the root (no namespace needed). Right-click a
-      namespace for prefixes and extra VRFs in that space. VRF names are unique across all
-      namespaces. Select a namespace, VRF, or prefix and use Delete in its details. A default VRF, a NetBox VRF,
-      and a VRF that still has prefixes cannot be removed. A prefix you add in Factum cannot overlap
-      another VRF in that namespace. The Netbox namespace follows NetBox: the same prefix may exist
-      in the global table and in a VRF, and in more than one VRF. Unique IP Space still keeps one
-      exact prefix inside that VRF. Editing a VRF or prefix there updates NetBox, including the
-      route distinguisher and import and export targets. Delete still happens in NetBox. Click a
-      row to see details. A prefix lists its IP addresses under the form, with the device
-      and interface when the address is connected. Click [+] / [−] to expand or collapse.
+      Right-click empty space to add a prefix or VRF at the root (no namespace needed). Right-click
+      a namespace for prefixes and extra VRFs in that space. VRF names are unique across all
+      namespaces. Select a namespace, VRF, or prefix and use Delete in its details. A default VRF, a
+      NetBox VRF, and a VRF that still has prefixes cannot be removed. A prefix you add in Factum
+      cannot overlap another VRF in that namespace. The Netbox namespace follows NetBox: the same
+      prefix may exist in the global table and in a VRF, and in more than one VRF. Unique IP Space
+      still keeps one exact prefix inside that VRF. Editing a VRF or prefix there updates NetBox,
+      including the route distinguisher and import and export targets. Delete still happens in
+      NetBox. Click a row to see details. A prefix lists its IP addresses under the form, with the
+      device and interface when the address is connected. Click [+] / [−] to expand or collapse.
     </p>
     <IpamPrefixTree
       ref="treeRef"

@@ -55,6 +55,7 @@ const emptyForm = () => ({
   postalcity: '',
   country: '',
   organization_number: '',
+  netbox: authStore.netboxEnabled,
 })
 
 const detailDialog = ref(false)
@@ -129,6 +130,7 @@ function showDetail(row) {
         postalcity: data.postalcity ?? '',
         country: data.country ?? '',
         organization_number: data.organization_number ?? '',
+        netbox: !!data.netbox,
       }
       relatedContacts.value = [...(contacts ?? [])].sort((a, b) =>
         (a.name ?? '').localeCompare(b.name ?? ''),
@@ -232,7 +234,8 @@ onMounted(loadCustomers)
       :columns="columns"
       :loading="loading"
       :empty="
-        error || (search && customers.length ? 'Nothing matches the search.' : 'No customers found.')
+        error ||
+        (search && customers.length ? 'Nothing matches the search.' : 'No customers found.')
       "
       :virtualize="{ estimateSize: 46 }"
       sticky
@@ -297,6 +300,12 @@ onMounted(loadCustomers)
 
       <div v-else>
         <div class="flex flex-col gap-4">
+          <UCheckbox
+            v-if="!isLime && (authStore.netboxEnabled || form.netbox)"
+            v-model="form.netbox"
+            :disabled="readOnly || (!!form.netbox && !isCreate)"
+            label="Also create in NetBox"
+          />
           <UFormField label="Name">
             <UInput v-model="form.name" :disabled="readOnly" class="w-full" />
           </UFormField>

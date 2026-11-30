@@ -296,6 +296,44 @@ func (ctrl *Controller) ApiDeviceTypeUpdateChecked(c *echo.Context) error {
 	if dto.RearImage != "" {
 		row.RearImage = dto.RearImage
 	}
+	publish := (row.Source == "netbox" || row.NetboxID != 0 || dto.Netbox) && !(row.VM && row.NetboxID == 0)
+	if publish {
+		nb, err := ctrl.requireConfiguredNetbox("NetBox is not configured; NetBox device types cannot be changed here")
+		if err != nil {
+			return httpErrorJSON(c, err)
+		}
+		mfrID, err := ctrl.manufacturerNetboxID(row.ManufacturerID, true)
+		if err != nil {
+			return httpErrorJSON(c, err)
+		}
+		platID, err := ctrl.deviceTypeNetboxPlatform(row.PlatformID)
+		if err != nil {
+			return httpErrorJSON(c, err)
+		}
+		var defaultPlatform any
+		if platID != 0 {
+			defaultPlatform = platID
+		}
+		changes := map[string]any{
+			"manufacturer":     mfrID,
+			"model":            row.Model,
+			"slug":             catalogSlug(row.Model, row.Slug),
+			"u_height":         deviceTypeUHeight(row.HeightTicks),
+			"is_full_depth":    deviceTypeFullDepth(row.FullDepth),
+			"default_platform": defaultPlatform,
+		}
+		row.Slug = changes["slug"].(string)
+		if row.NetboxID == 0 {
+			nid, err := nb.CreateDeviceType(mfrID, row.Model, row.Slug, deviceTypeUHeight(row.HeightTicks), deviceTypeFullDepth(row.FullDepth), platID)
+			if err != nil {
+				return netboxUpstream(c, err)
+			}
+			row.NetboxID = nid
+		} else if err := nb.UpdateDeviceType(row.NetboxID, changes); err != nil {
+			return netboxUpstream(c, err)
+		}
+		row.Source = "netbox"
+	}
 	if err := ctrl.DB.Save(&row).Error; err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
 	}

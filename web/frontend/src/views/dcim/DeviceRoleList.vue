@@ -1,12 +1,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { useToast } from '@nuxt/ui/composables'
-import {
-  createDeviceRole,
-  deleteDeviceRole,
-  getDeviceRoles,
-  updateDeviceRole,
-} from '@/api/dcim'
+import { createDeviceRole, deleteDeviceRole, getDeviceRoles, updateDeviceRole } from '@/api/dcim'
 import SearchInput from '@/components/SearchInput.vue'
 import SortableColumnHeader from '@/components/SortableColumnHeader.vue'
 import { useConfirm } from '@/composables/useConfirm'
@@ -50,7 +45,14 @@ const { search, filtered } = useSearch(items, (row) =>
 )
 
 function emptyForm() {
-  return { name: '', slug: '', color: '', description: '', vm_role: false, netbox: false }
+  return {
+    name: '',
+    slug: '',
+    color: '',
+    description: '',
+    vm_role: false,
+    netbox: authStore.netboxEnabled,
+  }
 }
 
 function sourceBadgeColor(source) {
@@ -173,7 +175,9 @@ onMounted(load)
       :data="filtered"
       :columns="columns"
       :loading="loading"
-      :empty="error || (search && items.length ? 'Nothing matches the search.' : 'No device roles found.')"
+      :empty="
+        error || (search && items.length ? 'Nothing matches the search.' : 'No device roles found.')
+      "
       :virtualize="{ estimateSize: 46 }"
       sticky
       class="min-h-0 flex-1"
@@ -221,22 +225,28 @@ onMounted(load)
   <FormModal v-model:open="dialog" :source="form" :title="dialogTitle">
     <template #body>
       <div class="flex flex-col gap-4">
+        <UCheckbox
+          v-if="authStore.netboxEnabled || form.netbox"
+          v-model="form.netbox"
+          :disabled="editingNetbox"
+          label="Also create in NetBox"
+        />
         <UFormField label="Name">
           <UInput v-model="form.name" class="w-full" autofocus />
         </UFormField>
         <UFormField label="Slug" hint="Leave blank to generate from the name">
           <UInput v-model="form.slug" class="w-full font-mono" />
         </UFormField>
-        <UFormField label="Color" hint="6 hex digits, without #. Blank uses NetBox's default when the role is in NetBox.">
+        <UFormField
+          label="Color"
+          hint="6 hex digits, without #. Blank uses NetBox's default when the role is in NetBox."
+        >
           <UInput v-model="form.color" class="w-full font-mono" maxlength="7" />
         </UFormField>
         <UFormField label="Description">
           <UTextarea v-model="form.description" :rows="3" class="w-full" />
         </UFormField>
         <UCheckbox v-model="form.vm_role" label="Can be assigned to virtual machines" />
-        <UFormField hint="Create and keep this role in NetBox. Leave off for a Factum-only role.">
-          <UCheckbox v-model="form.netbox" :disabled="editingNetbox" label="NetBox" />
-        </UFormField>
       </div>
     </template>
     <template #footer="{ close }">

@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/abundo/factum2/internal/netboxtool"
 	"github.com/abundo/factum2/models"
 	"github.com/labstack/echo/v5"
 	"gorm.io/gorm"
@@ -74,6 +75,10 @@ func (ctrl *Controller) ApiSiteCreate(c *echo.Context) error {
 	if err := ctrl.validateSiteParent(0, dto.ParentID); err != nil {
 		return httpErrorJSON(c, err)
 	}
+	parent, err := ctrl.loadSiteParent(dto.ParentID)
+	if err != nil {
+		return httpErrorJSON(c, err)
+	}
 	row := models.Site{
 		ParentID:  dto.ParentID,
 		Name:      name,
@@ -81,7 +86,21 @@ func (ctrl *Controller) ApiSiteCreate(c *echo.Context) error {
 		Longitude: dto.Longitude,
 		Source:    models.SiteSourceFactum,
 	}
+	mirror := dto.Netbox || parentForcesNetbox(parent)
+	var nb *netboxtool.NetboxClient
+	if mirror {
+		nb, err = ctrl.requireConfiguredNetbox("NetBox is not configured; NetBox sites cannot be changed here")
+		if err != nil {
+			return httpErrorJSON(c, err)
+		}
+		if err := ctrl.publishSite(nb, &row, parent); err != nil {
+			return netboxUpstream(c, err)
+		}
+	}
 	if err := ctrl.DB.Create(&row).Error; err != nil {
+		if nb != nil && row.NetboxID != 0 {
+			_ = ctrl.deleteNetboxSite(nb, row)
+		}
 		return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
 	}
 	return c.JSON(http.StatusCreated, row)
@@ -99,9 +118,6 @@ func (ctrl *Controller) ApiSiteUpdate(c *echo.Context) error {
 		}
 		return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
 	}
-	if !existing.IsLocal() {
-		return c.JSON(http.StatusForbidden, map[string]any{"error": "sites synced from NetBox cannot be edited here"})
-	}
 	var dto models.SiteDTO
 	if err := c.Bind(&dto); err != nil {
 		return c.JSON(http.StatusBadRequest, map[string]any{"error": err.Error()})
@@ -114,11 +130,29 @@ func (ctrl *Controller) ApiSiteUpdate(c *echo.Context) error {
 	if err := ctrl.validateSiteParent(existing.ID, dto.ParentID); err != nil {
 		return httpErrorJSON(c, err)
 	}
+	parent, err := ctrl.loadSiteParent(dto.ParentID)
+	if err != nil {
+		return httpErrorJSON(c, err)
+	}
 	existing.Name = name
 	existing.Slug = models.Slugify(name)
 	existing.ParentID = dto.ParentID
 	existing.Latitude = dto.Latitude
 	existing.Longitude = dto.Longitude
+	mirror := siteMirrorsNetbox(existing) || dto.Netbox || parentForcesNetbox(parent)
+	if mirror {
+		nb, err := ctrl.requireConfiguredNetbox("NetBox is not configured; NetBox sites cannot be changed here")
+		if err != nil {
+			return httpErrorJSON(c, err)
+		}
+		if existing.NetboxID == 0 {
+			if err := ctrl.publishSite(nb, &existing, parent); err != nil {
+				return netboxUpstream(c, err)
+			}
+		} else if err := ctrl.patchNetboxSite(nb, existing); err != nil {
+			return netboxUpstream(c, err)
+		}
+	}
 	if err := ctrl.DB.Save(&existing).Error; err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
 	}
@@ -137,9 +171,6 @@ func (ctrl *Controller) ApiSiteDelete(c *echo.Context) error {
 		}
 		return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
 	}
-	if !existing.IsLocal() {
-		return c.JSON(http.StatusForbidden, map[string]any{"error": "sites synced from NetBox cannot be deleted here"})
-	}
 	var childCount int64
 	if err := ctrl.DB.Model(&models.Site{}).Where("parent_id = ?", existing.ID).Count(&childCount).Error; err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
@@ -148,6 +179,17 @@ func (ctrl *Controller) ApiSiteDelete(c *echo.Context) error {
 		return c.JSON(http.StatusConflict, map[string]any{
 			"error": fmt.Sprintf("site has %d child site(s) and cannot be deleted", childCount),
 		})
+	}
+	if siteMirrorsNetbox(existing) {
+		nb, err := ctrl.requireConfiguredNetbox("NetBox is not configured; NetBox sites cannot be changed here")
+		if err != nil {
+			return httpErrorJSON(c, err)
+		}
+		if existing.NetboxID != 0 {
+			if err := ctrl.deleteNetboxSite(nb, existing); err != nil {
+				return netboxUpstream(c, err)
+			}
+		}
 	}
 	if err := ctrl.DB.Delete(&existing).Error; err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})

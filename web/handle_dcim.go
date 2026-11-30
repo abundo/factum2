@@ -650,8 +650,9 @@ func (ctrl *Controller) ApiDeviceCreate(c *echo.Context) error {
 	return c.JSON(http.StatusCreated, device)
 }
 
-// ApiDeviceUpdate edits a Factum-local device. NetBox-synced rows are
-// rejected — the next sync would overwrite them.
+// ApiDeviceUpdate edits a device. A NetBox device is patched there before
+// the Factum row changes. CreateInNetbox on a still-local device publishes
+// it after the Factum save.
 func (ctrl *Controller) ApiDeviceUpdate(c *echo.Context) error {
 	id, err := echo.PathParam[uint](c, "id")
 	if err != nil {
@@ -661,18 +662,36 @@ func (ctrl *Controller) ApiDeviceUpdate(c *echo.Context) error {
 	if err := ctrl.DB.First(&existing, id).Error; err != nil {
 		return c.JSON(http.StatusNotFound, map[string]any{"error": "Record not found"})
 	}
-	if !isLocalDevice(existing) {
-		return c.JSON(http.StatusForbidden, map[string]any{"error": "devices synced from NetBox cannot be edited here"})
-	}
 	var dto models.DeviceCreateDTO
 	if err := c.Bind(&dto); err != nil {
 		return c.JSON(http.StatusBadRequest, map[string]any{"error": err.Error()})
 	}
+	publish := dto.CreateInNetbox && isLocalDevice(existing)
+	if publish && existing.VM {
+		return c.JSON(http.StatusBadRequest, map[string]any{"error": "virtual machines are created in Factum only"})
+	}
+	var nb *netboxtool.NetboxClient
+	if !isLocalDevice(existing) || publish {
+		nb, err = ctrl.requireConfiguredNetbox("NetBox is not configured; NetBox devices cannot be changed here")
+		if err != nil {
+			return httpErrorJSON(c, err)
+		}
+	}
 	if err := applyDeviceWrite(ctrl.DB, &existing, dto); err != nil {
 		return httpErrorJSON(c, err)
 	}
+	if !isLocalDevice(existing) {
+		if err := pushDeviceUpdate(ctrl.DB, nb, &existing); err != nil {
+			return httpErrorJSON(c, err)
+		}
+	}
 	if err := ctrl.DB.Save(&existing).Error; err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
+	}
+	if publish {
+		if err := pushCreatedDeviceToNetbox(ctrl.DB, nb, &existing); err != nil {
+			return httpErrorJSON(c, err)
+		}
 	}
 	if err := instantiateDeviceTypeInterfaces(ctrl.DB, existing.ID, existing.DeviceTypeID); err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
@@ -696,7 +715,21 @@ func (ctrl *Controller) ApiDeviceDelete(c *echo.Context) error {
 		return c.JSON(http.StatusNotFound, map[string]any{"error": "Record not found"})
 	}
 	if !isLocalDevice(existing) {
-		return c.JSON(http.StatusForbidden, map[string]any{"error": "devices synced from NetBox cannot be deleted here"})
+		nb, err := ctrl.requireConfiguredNetbox("NetBox is not configured; NetBox devices cannot be changed here")
+		if err != nil {
+			return httpErrorJSON(c, err)
+		}
+		if existing.NetboxID != 0 {
+			var delErr error
+			if existing.VM {
+				delErr = nb.DeleteVM(int(existing.NetboxID))
+			} else {
+				delErr = nb.DeleteDevice(int(existing.NetboxID))
+			}
+			if delErr != nil {
+				return netboxUpstream(c, delErr)
+			}
+		}
 	}
 	var ifaces []models.Interface
 	if err := ctrl.DB.Where("device_id = ?", existing.ID).Find(&ifaces).Error; err != nil {
@@ -1011,14 +1044,30 @@ func (ctrl *Controller) ApiCreateDCIMInterface(c *echo.Context) error {
 	if err := ctrl.DB.First(&device, dto.DeviceID).Error; err != nil {
 		return c.JSON(http.StatusBadRequest, map[string]any{"error": "device not found"})
 	}
+	var nb *netboxtool.NetboxClient
 	if !isLocalDevice(device) {
-		return c.JSON(http.StatusForbidden, map[string]any{"error": "interfaces on NetBox-synced devices cannot be created here"})
+		var err error
+		nb, err = ctrl.requireConfiguredNetbox("NetBox is not configured; NetBox interfaces cannot be changed here")
+		if err != nil {
+			return httpErrorJSON(c, err)
+		}
+		if device.NetboxID == 0 {
+			return c.JSON(http.StatusBadRequest, map[string]any{"error": "device is not in NetBox"})
+		}
 	}
 	iface := models.Interface{DeviceID: device.ID}
 	if err := applyLocalInterfaceWrite(ctrl.DB, &iface, dto, true); err != nil {
 		return httpErrorJSON(c, err)
 	}
+	if nb != nil {
+		if err := writeNetboxInterface(nb, device, &iface); err != nil {
+			return netboxUpstream(c, err)
+		}
+	}
 	if err := ctrl.DB.Create(&iface).Error; err != nil {
+		if nb != nil && iface.NetboxID != 0 {
+			_ = deleteNetboxInterface(nb, device, iface.NetboxID)
+		}
 		return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
 	}
 	return c.JSON(http.StatusCreated, iface)
@@ -1033,15 +1082,19 @@ func (ctrl *Controller) ApiUpdateDCIMInterface(c *echo.Context) error {
 	if err := ctrl.DB.First(&iface, id).Error; err != nil {
 		return c.JSON(http.StatusNotFound, map[string]any{"error": "Record not found"})
 	}
-	if iface.NetboxID != 0 {
-		return c.JSON(http.StatusForbidden, map[string]any{"error": "interfaces synced from NetBox cannot be edited here"})
-	}
 	var device models.Device
 	if err := ctrl.DB.First(&device, iface.DeviceID).Error; err != nil {
 		return c.JSON(http.StatusNotFound, map[string]any{"error": "device not found"})
 	}
-	if !isLocalDevice(device) {
-		return c.JSON(http.StatusForbidden, map[string]any{"error": "interfaces on NetBox-synced devices cannot be edited here"})
+	var nb *netboxtool.NetboxClient
+	if iface.NetboxID != 0 || !isLocalDevice(device) {
+		nb, err = ctrl.requireConfiguredNetbox("NetBox is not configured; NetBox interfaces cannot be changed here")
+		if err != nil {
+			return httpErrorJSON(c, err)
+		}
+		if device.NetboxID == 0 {
+			return c.JSON(http.StatusBadRequest, map[string]any{"error": "device is not in NetBox"})
+		}
 	}
 	var dto models.InterfaceCreateDTO
 	if err := c.Bind(&dto); err != nil {
@@ -1049,6 +1102,11 @@ func (ctrl *Controller) ApiUpdateDCIMInterface(c *echo.Context) error {
 	}
 	if err := applyLocalInterfaceWrite(ctrl.DB, &iface, dto, false); err != nil {
 		return httpErrorJSON(c, err)
+	}
+	if nb != nil {
+		if err := writeNetboxInterface(nb, device, &iface); err != nil {
+			return netboxUpstream(c, err)
+		}
 	}
 	if err := ctrl.DB.Save(&iface).Error; err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
@@ -1065,15 +1123,20 @@ func (ctrl *Controller) ApiDeleteDCIMInterface(c *echo.Context) error {
 	if err := ctrl.DB.First(&iface, id).Error; err != nil {
 		return c.JSON(http.StatusNotFound, map[string]any{"error": "Record not found"})
 	}
-	if iface.NetboxID != 0 {
-		return c.JSON(http.StatusForbidden, map[string]any{"error": "interfaces synced from NetBox cannot be deleted here"})
-	}
 	var device models.Device
 	if err := ctrl.DB.First(&device, iface.DeviceID).Error; err != nil {
 		return c.JSON(http.StatusNotFound, map[string]any{"error": "device not found"})
 	}
-	if !isLocalDevice(device) {
-		return c.JSON(http.StatusForbidden, map[string]any{"error": "interfaces on NetBox-synced devices cannot be deleted here"})
+	if iface.NetboxID != 0 || !isLocalDevice(device) {
+		nb, err := ctrl.requireConfiguredNetbox("NetBox is not configured; NetBox interfaces cannot be changed here")
+		if err != nil {
+			return httpErrorJSON(c, err)
+		}
+		if iface.NetboxID != 0 {
+			if err := deleteNetboxInterface(nb, device, iface.NetboxID); err != nil {
+				return netboxUpstream(c, err)
+			}
+		}
 	}
 	if err := ctrl.DB.Where("interface_id = ?", iface.ID).Delete(&models.Address{}).Error; err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
@@ -1085,6 +1148,44 @@ func (ctrl *Controller) ApiDeleteDCIMInterface(c *echo.Context) error {
 		return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
 	}
 	return c.NoContent(http.StatusNoContent)
+}
+
+func writeNetboxInterface(nb *netboxtool.NetboxClient, device models.Device, iface *models.Interface) error {
+	changes := map[string]any{
+		"name":        iface.Name,
+		"description": iface.Description,
+		"enabled":     iface.Enabled,
+	}
+	if typ := strings.TrimSpace(iface.Type); typ != "" && typ != "other" {
+		changes["type"] = typ
+	}
+	if device.VM {
+		if iface.NetboxID == 0 {
+			id, err := nb.CreateVMInterface(device.NetboxID, iface.Name, changes)
+			if err != nil {
+				return err
+			}
+			iface.NetboxID = id
+			return nil
+		}
+		return nb.UpdateVMInterface(int(iface.NetboxID), changes)
+	}
+	if iface.NetboxID == 0 {
+		created, err := nb.CreateInterfaceWithOptions(device.NetboxID, iface.Name, changes)
+		if err != nil {
+			return err
+		}
+		iface.NetboxID = created.ID
+		return nil
+	}
+	return nb.InterfaceUpdate(int(iface.NetboxID), changes)
+}
+
+func deleteNetboxInterface(nb *netboxtool.NetboxClient, device models.Device, id uint) error {
+	if device.VM {
+		return nb.DeleteVMInterface(int(id))
+	}
+	return nb.InterfaceDelete(int(id))
 }
 
 type DCIMAddressDTO struct {
@@ -1362,21 +1463,77 @@ func applyAddressWrite(db *gorm.DB, addr *models.Address, dto models.AddressCrea
 	return nil
 }
 
+func writeNetboxAddress(db *gorm.DB, nb *netboxtool.NetboxClient, addr *models.Address, creating bool) error {
+	var iface models.Interface
+	if err := db.First(&iface, addr.InterfaceID).Error; err != nil || iface.NetboxID == 0 {
+		return echo.NewHTTPError(http.StatusBadRequest, "interface is not in NetBox")
+	}
+	var device models.Device
+	objectType := "dcim.interface"
+	if err := db.First(&device, iface.DeviceID).Error; err == nil && device.VM {
+		objectType = "virtualization.vminterface"
+	}
+	extra := map[string]any{}
+	if addr.DNSName != "" {
+		extra["dns_name"] = addr.DNSName
+	}
+	if addr.Role != "" {
+		extra["role"] = addr.Role
+	}
+	if vrfID, err := netboxVRFID(db, addr.VRF); err != nil {
+		return err
+	} else if vrfID != 0 {
+		extra["vrf"] = vrfID
+	}
+	if addr.NetboxID == 0 {
+		extra["assigned_object_type"] = objectType
+		created, err := nb.CreateInterfaceAddress(iface.NetboxID, addr.Address, extra)
+		if err != nil {
+			return echo.NewHTTPError(http.StatusBadGateway, "NetBox: "+err.Error())
+		}
+		addr.NetboxID = created.NetboxID
+		return nil
+	}
+	if !creating {
+		extra["address"] = addr.Address
+		if err := nb.AddressUpdate(int(addr.NetboxID), extra); err != nil {
+			return echo.NewHTTPError(http.StatusBadGateway, "NetBox: "+err.Error())
+		}
+	}
+	return nil
+}
+
 func (ctrl *Controller) ApiCreateDCIMAddress(c *echo.Context) error {
 	var dto models.AddressCreateDTO
 	if err := c.Bind(&dto); err != nil {
 		return c.JSON(http.StatusBadRequest, map[string]any{"error": err.Error()})
+	}
+	var nb *netboxtool.NetboxClient
+	if dto.Netbox {
+		var err error
+		nb, err = ctrl.requireConfiguredNetbox("NetBox is not configured; NetBox addresses cannot be changed here")
+		if err != nil {
+			return httpErrorJSON(c, err)
+		}
 	}
 	var addr models.Address
 	if err := ctrl.DB.Transaction(func(tx *gorm.DB) error {
 		if err := applyAddressWrite(tx, &addr, dto, true); err != nil {
 			return err
 		}
+		if nb != nil {
+			if err := writeNetboxAddress(tx, nb, &addr, true); err != nil {
+				return err
+			}
+		}
 		if err := tx.Create(&addr).Error; err != nil {
 			return err
 		}
 		return syncDevicePrimaryFromAddress(tx, &addr, dto.Management)
 	}); err != nil {
+		if nb != nil && addr.NetboxID != 0 {
+			_ = nb.AddressDelete(int(addr.NetboxID))
+		}
 		return httpErrorJSON(c, err)
 	}
 	return c.JSON(http.StatusCreated, addr)
@@ -1391,16 +1548,25 @@ func (ctrl *Controller) ApiUpdateDCIMAddress(c *echo.Context) error {
 	if err := ctrl.DB.First(&addr, id).Error; err != nil {
 		return c.JSON(http.StatusNotFound, map[string]any{"error": "Record not found"})
 	}
-	if addr.NetboxID != 0 {
-		return c.JSON(http.StatusForbidden, map[string]any{"error": "addresses synced from NetBox cannot be edited here"})
-	}
 	var dto models.AddressCreateDTO
 	if err := c.Bind(&dto); err != nil {
 		return c.JSON(http.StatusBadRequest, map[string]any{"error": err.Error()})
 	}
+	var nb *netboxtool.NetboxClient
+	if addr.NetboxID != 0 || dto.Netbox {
+		nb, err = ctrl.requireConfiguredNetbox("NetBox is not configured; NetBox addresses cannot be changed here")
+		if err != nil {
+			return httpErrorJSON(c, err)
+		}
+	}
 	if err := ctrl.DB.Transaction(func(tx *gorm.DB) error {
 		if err := applyAddressWrite(tx, &addr, dto, false); err != nil {
 			return err
+		}
+		if nb != nil {
+			if err := writeNetboxAddress(tx, nb, &addr, false); err != nil {
+				return err
+			}
 		}
 		if err := tx.Save(&addr).Error; err != nil {
 			return err
@@ -1422,7 +1588,13 @@ func (ctrl *Controller) ApiDeleteDCIMAddress(c *echo.Context) error {
 		return c.JSON(http.StatusNotFound, map[string]any{"error": "Record not found"})
 	}
 	if addr.NetboxID != 0 {
-		return c.JSON(http.StatusForbidden, map[string]any{"error": "addresses synced from NetBox cannot be deleted here"})
+		nb, err := ctrl.requireConfiguredNetbox("NetBox is not configured; NetBox addresses cannot be changed here")
+		if err != nil {
+			return httpErrorJSON(c, err)
+		}
+		if err := nb.AddressDelete(int(addr.NetboxID)); err != nil {
+			return netboxUpstream(c, err)
+		}
 	}
 	clear := false
 	if err := ctrl.DB.Transaction(func(tx *gorm.DB) error {

@@ -295,6 +295,42 @@ func (ctrl *Controller) ApiIpamVRFDelete(c *echo.Context) error {
 	if err != nil {
 		return c.JSON(http.StatusBadRequest, map[string]any{"error": "invalid vrf id"})
 	}
+	var row models.IpamVRF
+	if err := ctrl.DB.Where("id = ? AND namespace_id = ?", vrfID, id).First(&row).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return c.JSON(http.StatusNotFound, map[string]any{"error": "VRF not found"})
+		}
+		return ipamWriteError(c, err)
+	}
+	nsName, err := ctrl.ipamNamespaceName(row.NamespaceID)
+	if err != nil {
+		return ipamWriteError(c, err)
+	}
+	if ipamMirrorsNetbox(nsName, row.NetboxID, row.Source) {
+		if row.IsDefault {
+			return c.JSON(http.StatusConflict, map[string]any{"error": "the default VRF cannot be deleted"})
+		}
+		var n int64
+		if err := ctrl.DB.Model(&models.IpamPrefix{}).Where("vrf_id = ?", row.ID).Count(&n).Error; err != nil {
+			return ipamWriteError(c, err)
+		}
+		if n > 0 {
+			return c.JSON(http.StatusConflict, map[string]any{"error": "VRF still has allocated prefixes"})
+		}
+		nb, err := ctrl.requireNetboxClient()
+		if err != nil {
+			return ipamWriteError(c, err)
+		}
+		if row.NetboxID != 0 {
+			if err := nb.DeleteVRF(row.NetboxID); err != nil {
+				return ipamWriteError(c, netboxUpstreamErr(err))
+			}
+		}
+		if err := ipam.DeleteVRFMirrored(ctrl.DB, id, vrfID); err != nil {
+			return ipamWriteError(c, err)
+		}
+		return c.NoContent(http.StatusNoContent)
+	}
 	if err := ipam.DeleteVRF(ctrl.DB, id, vrfID); err != nil {
 		return ipamWriteError(c, err)
 	}
@@ -379,10 +415,67 @@ func (ctrl *Controller) ApiIpamPrefixDelete(c *echo.Context) error {
 	if err != nil {
 		return c.JSON(http.StatusBadRequest, map[string]any{"error": "invalid prefix id"})
 	}
+	var row models.IpamPrefix
+	if err := ctrl.DB.Where("id = ? AND namespace_id = ?", prefixID, id).First(&row).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return c.JSON(http.StatusNotFound, map[string]any{"error": "prefix not found"})
+		}
+		return ipamWriteError(c, err)
+	}
+	nsName, err := ctrl.ipamNamespaceName(row.NamespaceID)
+	if err != nil {
+		return ipamWriteError(c, err)
+	}
+	if ipamMirrorsNetbox(nsName, row.NetboxID, row.Source) {
+		if err := prefixDeleteBlocked(ctrl.DB, row); err != nil {
+			return ipamWriteError(c, err)
+		}
+		nb, err := ctrl.requireNetboxClient()
+		if err != nil {
+			return ipamWriteError(c, err)
+		}
+		if row.NetboxID != 0 {
+			if err := nb.DeletePrefix(row.NetboxID); err != nil {
+				return ipamWriteError(c, netboxUpstreamErr(err))
+			}
+		}
+		if err := ipam.DeletePrefixMirrored(ctrl.DB, id, prefixID); err != nil {
+			return ipamWriteError(c, err)
+		}
+		return c.NoContent(http.StatusNoContent)
+	}
 	if err := ipam.DeletePrefix(ctrl.DB, id, prefixID); err != nil {
 		return ipamWriteError(c, err)
 	}
 	return c.NoContent(http.StatusNoContent)
+}
+
+func prefixDeleteBlocked(db *gorm.DB, row models.IpamPrefix) error {
+	parent, err := ipam.ParsePrefix(row.Prefix)
+	if err != nil {
+		return err
+	}
+	var siblings []models.IpamPrefix
+	if err := db.Where("namespace_id = ? AND vrf_id = ? AND id <> ?", row.NamespaceID, row.VRFID, row.ID).Find(&siblings).Error; err != nil {
+		return err
+	}
+	for _, s := range siblings {
+		child, err := ipam.ParsePrefix(s.Prefix)
+		if err != nil {
+			continue
+		}
+		if parent.Bits() < child.Bits() && parent.Contains(child.Addr()) && parent.Overlaps(child) {
+			return &ipam.StatusError{Status: 409, Message: "prefix still has more-specific allocations"}
+		}
+	}
+	var n int64
+	if err := db.Model(&models.Address{}).Where("prefix_id = ?", row.ID).Count(&n).Error; err != nil {
+		return err
+	}
+	if n > 0 {
+		return &ipam.StatusError{Status: 409, Message: "prefix still has IP addresses"}
+	}
+	return nil
 }
 
 func (ctrl *Controller) ApiIpamTree(c *echo.Context) error {

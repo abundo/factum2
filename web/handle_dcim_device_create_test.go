@@ -281,6 +281,117 @@ func TestApiDeviceCreateInNetboxReusesTemplateInterfaces(t *testing.T) {
 	}
 }
 
+func TestApiDeviceUpdatePushesCustomFields(t *testing.T) {
+	db := newTestDB(t)
+	ctrl := &Controller{DB: db}
+	fake := &deviceUpdateNetboxFake{}
+	srv := httptest.NewServer(http.HandlerFunc(fake.serve))
+	t.Cleanup(srv.Close)
+	settings, err := util.GetOrCreateSettings(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings.NetboxApiURL = srv.URL
+	settings.NetboxApiToken = "t"
+	if err := db.Save(settings).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	mfr := models.Manufacturer{Name: "Cisco", Slug: "cisco", NetboxID: 3}
+	if err := db.Create(&mfr).Error; err != nil {
+		t.Fatal(err)
+	}
+	dt := models.DeviceType{ManufacturerID: mfr.ID, Model: "ASR", Slug: "asr", NetboxID: 9, Source: "netbox"}
+	if err := db.Create(&dt).Error; err != nil {
+		t.Fatal(err)
+	}
+	site := models.Site{Name: "STO", Source: models.SiteSourceNetbox, NetboxKind: models.SiteNetboxKindSite, NetboxID: 4}
+	if err := db.Create(&site).Error; err != nil {
+		t.Fatal(err)
+	}
+	dev := models.Device{
+		Name: "lu1-lab10", NetboxID: 11, CfSource: "netbox", CfSourceID: 11,
+		DeviceTypeID: dt.ID, SiteID: site.ID, Site: site.Name, Status: "active",
+	}
+	if err := db.Create(&dev).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	oxidized := true
+	icinga := true
+	librenms := false
+	grafana := false
+	alarms := true
+	c, rec := jsonRequest(t, http.MethodPut, "/api/device/"+strconv.FormatUint(uint64(dev.ID), 10), models.DeviceCreateDTO{
+		Name:              "lu1-lab10",
+		DeviceTypeID:      dt.ID,
+		SiteID:            site.ID,
+		Status:            "active",
+		CfLocation:        "row-a",
+		CfMonitorIcinga:   &icinga,
+		CfMonitorLibrenms: &librenms,
+		CfMonitorGrafana:  &grafana,
+		CfBackupOxidized:  &oxidized,
+		CfAlarmInterfaces: &alarms,
+	}, []string{"id"}, []string{strconv.FormatUint(uint64(dev.ID), 10)})
+	if err := ctrl.ApiDeviceUpdate(c); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	fake.mu.Lock()
+	cf, _ := fake.patch["custom_fields"].(map[string]any)
+	fake.mu.Unlock()
+	if cf["backup_oxidized"] != true {
+		t.Fatalf("backup_oxidized = %#v, want true", cf["backup_oxidized"])
+	}
+	if cf["location"] != "row-a" || cf["monitor_icinga"] != true || cf["monitor_librenms"] != false ||
+		cf["monitor_grafana"] != false || cf["alarm_interfaces"] != true {
+		t.Fatalf("custom_fields = %#v", cf)
+	}
+
+	oxidized = false
+	c, rec = jsonRequest(t, http.MethodPut, "/api/device/"+strconv.FormatUint(uint64(dev.ID), 10), models.DeviceCreateDTO{
+		Name:             "lu1-lab10",
+		DeviceTypeID:     dt.ID,
+		SiteID:           site.ID,
+		Status:           "active",
+		CfBackupOxidized: &oxidized,
+	}, []string{"id"}, []string{strconv.FormatUint(uint64(dev.ID), 10)})
+	if err := ctrl.ApiDeviceUpdate(c); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusOK {
+		t.Fatalf("clear status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	fake.mu.Lock()
+	cf, _ = fake.patch["custom_fields"].(map[string]any)
+	fake.mu.Unlock()
+	if cf["backup_oxidized"] != false {
+		t.Fatalf("cleared backup_oxidized = %#v, want false", cf["backup_oxidized"])
+	}
+}
+
+type deviceUpdateNetboxFake struct {
+	mu    sync.Mutex
+	patch map[string]any
+}
+
+func (f *deviceUpdateNetboxFake) serve(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	if r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, "/api/dcim/devices/") {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.patch = body
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": 11})
+		return
+	}
+	w.WriteHeader(http.StatusNotFound)
+}
+
 func TestApiDeviceCreateNetboxRequiresSite(t *testing.T) {
 	db := newTestDB(t)
 	ctrl := &Controller{DB: db}

@@ -1,11 +1,13 @@
 package web
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"sort"
 	"strings"
 
+	"github.com/abundo/factum2/internal/netbox"
 	"github.com/abundo/factum2/models"
 	"gorm.io/gorm"
 
@@ -102,6 +104,40 @@ func (ctrl *Controller) ApiContactByID(c *echo.Context) error {
 	return c.JSON(http.StatusOK, item)
 }
 
+// ApiContactCreate inserts a Factum contact. When Netbox is set it also
+// creates the NetBox contact; a NetBox failure removes the Factum row.
+func (ctrl *Controller) ApiContactCreate(c *echo.Context) error {
+	var dto models.ContactDTO
+	if err := c.Bind(&dto); err != nil {
+		return c.JSON(http.StatusBadRequest, map[string]any{"error": err.Error()})
+	}
+	if strings.TrimSpace(dto.Name) == "" {
+		return c.JSON(http.StatusBadRequest, map[string]any{"error": "name is required"})
+	}
+	row := models.Contact{
+		Name:              dto.Name,
+		Email:             dto.Email,
+		Phone:             dto.Phone,
+		NotifyMaintenance: dto.NotifyMaintenance,
+		Netbox:            dto.Netbox,
+	}
+	if err := ctrl.DB.Create(&row).Error; err != nil {
+		return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
+	}
+	if row.Netbox {
+		nb, err := ctrl.requireConfiguredNetbox("NetBox is not configured; NetBox contacts cannot be changed here")
+		if err != nil {
+			_ = ctrl.DB.Delete(&row)
+			return httpErrorJSON(c, err)
+		}
+		if err := netbox.PublishContact(nb, row); err != nil {
+			_ = ctrl.DB.Delete(&row)
+			return netboxUpstream(c, err)
+		}
+	}
+	return c.JSON(http.StatusCreated, row)
+}
+
 // ApiContactUpdate rejects Lime-owned field edits on contacts synced from
 // Lime (name/email/phone get overwritten by the next person-sync in
 // internal/lime/lime.go). NotifyMaintenance is factum-owned, so a Lime
@@ -118,12 +154,34 @@ func (ctrl *Controller) ApiContactUpdate(contacts *SecureCRUDHandler[models.Cont
 		if err := ctrl.DB.First(&existing, id).Error; err != nil {
 			return c.JSON(http.StatusNotFound, map[string]any{"error": "Record not found"})
 		}
+		raw, err := readAndRestoreBody(c)
+		if err != nil {
+			return c.JSON(http.StatusBadRequest, map[string]any{"error": err.Error()})
+		}
+		var dto models.ContactDTO
+		if err := json.Unmarshal(raw, &dto); err != nil {
+			return c.JSON(http.StatusBadRequest, map[string]any{"error": err.Error()})
+		}
 		if existing.Source == "lime" {
-			var dto models.ContactDTO
-			if err := c.Bind(&dto); err != nil {
-				return c.JSON(http.StatusBadRequest, map[string]any{"error": err.Error()})
-			}
 			existing.NotifyMaintenance = dto.NotifyMaintenance
+			if err := ctrl.DB.Save(&existing).Error; err != nil {
+				return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			}
+			return c.JSON(http.StatusOK, existing)
+		}
+		if existing.Netbox || dto.Netbox {
+			existing.Name = dto.Name
+			existing.Email = dto.Email
+			existing.Phone = dto.Phone
+			existing.NotifyMaintenance = dto.NotifyMaintenance
+			existing.Netbox = true
+			nb, err := ctrl.requireConfiguredNetbox("NetBox is not configured; NetBox contacts cannot be changed here")
+			if err != nil {
+				return httpErrorJSON(c, err)
+			}
+			if err := netbox.PublishContact(nb, existing); err != nil {
+				return netboxUpstream(c, err)
+			}
 			if err := ctrl.DB.Save(&existing).Error; err != nil {
 				return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			}
@@ -150,6 +208,15 @@ func (ctrl *Controller) ApiContactDelete(c *echo.Context) error {
 	}
 	if existing.Source == "lime" {
 		return c.JSON(http.StatusForbidden, map[string]any{"error": "contacts synced from Lime cannot be deleted"})
+	}
+	if existing.Netbox {
+		nb, err := ctrl.requireConfiguredNetbox("NetBox is not configured; NetBox contacts cannot be changed here")
+		if err != nil {
+			return httpErrorJSON(c, err)
+		}
+		if err := netbox.DeleteFactumContact(nb, existing.ID); err != nil {
+			return netboxUpstream(c, err)
+		}
 	}
 
 	if err := ctrl.DB.Transaction(func(tx *gorm.DB) error {

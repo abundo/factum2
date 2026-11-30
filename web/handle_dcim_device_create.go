@@ -209,10 +209,10 @@ func pushCreatedDeviceToNetbox(tx *gorm.DB, nb *netboxtool.NetboxClient, device 
 		}
 	}
 
+	customFields := deviceNetboxCustomFields(device)
+	customFields[netboxtool.SourceField] = netboxtool.FormatSourceRef("factum", strconv.FormatUint(uint64(device.ID), 10))
 	changes := map[string]any{
-		"custom_fields": map[string]any{
-			netboxtool.SourceField: netboxtool.FormatSourceRef("factum", strconv.FormatUint(uint64(device.ID), 10)),
-		},
+		"custom_fields": customFields,
 	}
 	if primary4 != 0 {
 		changes["primary_ip4"] = primary4
@@ -235,6 +235,72 @@ func pushCreatedDeviceToNetbox(tx *gorm.DB, nb *netboxtool.NetboxClient, device 
 	}
 	cleanup = false
 	return nil
+}
+
+// pushDeviceUpdate writes an existing NetBox device or VM. The caller opens
+// nb before changing the Factum row.
+func pushDeviceUpdate(db *gorm.DB, nb *netboxtool.NetboxClient, device *models.Device) error {
+	if device.NetboxID == 0 {
+		return echo.NewHTTPError(http.StatusBadRequest, "device is not in NetBox")
+	}
+	changes := map[string]any{
+		"name":     device.Name,
+		"status":   device.Status,
+		"comments": device.Comments,
+	}
+	if device.SiteID == 0 {
+		return echo.NewHTTPError(http.StatusBadRequest, "pick a site that exists in NetBox")
+	}
+	var site models.Site
+	if err := db.First(&site, device.SiteID).Error; err != nil || site.NetboxKind != models.SiteNetboxKindSite || site.NetboxID == 0 {
+		return echo.NewHTTPError(http.StatusBadRequest, "pick a site that exists in NetBox")
+	}
+	changes["site"] = site.NetboxID
+	roleID, err := netboxRoleID(db, device.Role)
+	if err != nil {
+		return err
+	}
+	if roleID != 0 {
+		changes["role"] = roleID
+	}
+	if device.PlatformID != 0 {
+		var plat models.Platform
+		if err := db.First(&plat, device.PlatformID).Error; err != nil || plat.NetboxID == 0 {
+			return echo.NewHTTPError(http.StatusBadRequest, "platform is not in NetBox")
+		}
+		changes["platform"] = plat.NetboxID
+	}
+	if device.VM {
+		if err := nb.UpdateVM(device.NetboxID, changes); err != nil {
+			return echo.NewHTTPError(http.StatusBadGateway, "NetBox: "+err.Error())
+		}
+		return nil
+	}
+	var dt models.DeviceType
+	if err := db.First(&dt, device.DeviceTypeID).Error; err != nil || dt.NetboxID == 0 {
+		return echo.NewHTTPError(http.StatusBadRequest, "device type is not in NetBox")
+	}
+	changes["device_type"] = dt.NetboxID
+	// These fields exist on dcim.device. VMs do not have them, so a VM
+	// update leaves the NetBox custom fields alone.
+	changes["custom_fields"] = deviceNetboxCustomFields(device)
+	if err := nb.UpdateDevice(device.NetboxID, changes); err != nil {
+		return echo.NewHTTPError(http.StatusBadGateway, "NetBox: "+err.Error())
+	}
+	return nil
+}
+
+// deviceNetboxCustomFields is the device-form subset NetBox stores as
+// custom fields. Names match extras.CustomField, not the Factum cf_ columns.
+func deviceNetboxCustomFields(device *models.Device) map[string]any {
+	return map[string]any{
+		"location":         device.CfLocation,
+		"monitor_icinga":   device.CfMonitorIcinga,
+		"monitor_librenms": device.CfMonitorLibrenms,
+		"monitor_grafana":  device.CfMonitorGrafana,
+		"backup_oxidized":  device.CfBackupOxidized,
+		"alarm_interfaces": device.CfAlarmInterfaces,
+	}
 }
 
 func netboxRoleID(tx *gorm.DB, name string) (uint, error) {

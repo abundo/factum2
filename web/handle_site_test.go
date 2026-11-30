@@ -86,8 +86,8 @@ func TestApiSiteUpdate_RejectsNetboxAndCycle(t *testing.T) {
 	if err := ctrl.ApiSiteUpdate(c); err != nil {
 		t.Fatal(err)
 	}
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("netbox edit status = %d, want 403, body=%s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("netbox edit status = %d, want 400, body=%s", rec.Code, rec.Body.String())
 	}
 
 	a := models.Site{Name: "A"}
@@ -134,8 +134,8 @@ func TestApiSiteDelete_BlocksChildrenAndNetbox(t *testing.T) {
 	if err := ctrl.ApiSiteDelete(c); err != nil {
 		t.Fatal(err)
 	}
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("netbox delete status = %d, want 403", rec.Code)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("netbox delete status = %d, want 400", rec.Code)
 	}
 }
 

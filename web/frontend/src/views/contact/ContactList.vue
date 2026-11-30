@@ -53,7 +53,8 @@ const emptyForm = () => ({
   name: '',
   email: '',
   phone: '',
-  notify_maintenance: true,
+  notify_maintenance: false,
+  netbox: authStore.netboxEnabled,
 })
 
 const detailDialog = ref(false)
@@ -127,7 +128,8 @@ function showDetail(row) {
         name: data.name ?? '',
         email: data.email ?? '',
         phone: data.phone ?? '',
-        notify_maintenance: data.notify_maintenance,
+        notify_maintenance: !!data.notify_maintenance,
+        netbox: !!data.netbox,
       }
       selectedCustomers.value = (list ?? []).map((c) => c.id)
     })
@@ -226,7 +228,9 @@ onMounted(loadContacts)
       :data="filtered"
       :columns="columns"
       :loading="loading"
-      :empty="error || (search && contacts.length ? 'Nothing matches the search.' : 'No contacts found.')"
+      :empty="
+        error || (search && contacts.length ? 'Nothing matches the search.' : 'No contacts found.')
+      "
       :virtualize="{ estimateSize: 46 }"
       sticky
       class="min-h-0 flex-1"
@@ -289,6 +293,12 @@ onMounted(loadContacts)
       <UAlert v-else-if="contactError" color="error" variant="subtle" :title="contactError" />
 
       <div v-else class="flex flex-col gap-4">
+        <UCheckbox
+          v-if="!isLime && (authStore.netboxEnabled || form.netbox)"
+          v-model="form.netbox"
+          :disabled="fieldsReadOnly || (!!form.netbox && !isCreate)"
+          label="Also create in NetBox"
+        />
         <UFormField label="Name">
           <UInput v-model="form.name" :disabled="fieldsReadOnly" class="w-full" />
         </UFormField>

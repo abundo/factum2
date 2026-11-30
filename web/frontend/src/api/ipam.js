@@ -74,9 +74,27 @@ export function listASNRanges() {
 export function listASNs() {
   return http.get('/ipam/asns').then((res) => res.data ?? [])
 }
+export function createASN(payload) {
+  return http.post('/ipam/asns', payload).then((res) => res.data)
+}
+export function updateASN(id, payload) {
+  return http.put(`/ipam/asns/${id}`, payload).then((res) => res.data)
+}
+export function deleteASN(id) {
+  return http.delete(`/ipam/asns/${id}`)
+}
 
 export function listRouteTargets() {
   return http.get('/ipam/route-targets').then((res) => res.data ?? [])
+}
+export function createRouteTarget(payload) {
+  return http.post('/ipam/route-targets', payload).then((res) => res.data)
+}
+export function updateRouteTarget(id, payload) {
+  return http.put(`/ipam/route-targets/${id}`, payload).then((res) => res.data)
+}
+export function deleteRouteTarget(id) {
+  return http.delete(`/ipam/route-targets/${id}`)
 }
 
 export function getPrefixHosts(prefixId, page) {

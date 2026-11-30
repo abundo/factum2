@@ -683,12 +683,18 @@ func syncCustomersToNetbox(db *gorm.DB, nb tenantAPI, reporter jobevent.Reporter
 	}
 	liveIDs := make(map[string]struct{}, len(customers))
 	for _, c := range customers {
+		if !c.Netbox {
+			continue
+		}
 		liveIDs[strconv.FormatUint(uint64(c.ID), 10)] = struct{}{}
 	}
 	idx := newTenantIndex(nb_tenants, liveIDs)
 
 	var count_new, count_updated, count_skipped int
 	for _, customer := range customers {
+		if !customer.Netbox {
+			continue
+		}
 		_, action, err := ensureTenant(nb, customer, idx)
 		if err != nil {
 			if isTenantConflict(err) {

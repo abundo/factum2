@@ -397,21 +397,43 @@ func UpdateVRF(db *gorm.DB, nsID, vrfID uint, w VRFWrite) (*models.IpamVRF, erro
 }
 
 func DeleteVRF(db *gorm.DB, nsID, vrfID uint) error {
-	var row models.IpamVRF
-	if err := db.Where("id = ? AND namespace_id = ?", vrfID, nsID).First(&row).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return statusErr(404, "VRF not found")
-		}
+	row, err := vrfForDelete(db, nsID, vrfID)
+	if err != nil {
 		return err
 	}
 	if !row.IsLocal() {
 		return statusErr(403, "VRFs synced from NetBox cannot be deleted here")
 	}
+	return removeVRF(db, row)
+}
+
+// DeleteVRFMirrored removes a VRF that the caller has already deleted in
+// NetBox. The default VRF and a VRF that still has prefixes stay.
+func DeleteVRFMirrored(db *gorm.DB, nsID, vrfID uint) error {
+	row, err := vrfForDelete(db, nsID, vrfID)
+	if err != nil {
+		return err
+	}
+	return removeVRF(db, row)
+}
+
+func vrfForDelete(db *gorm.DB, nsID, vrfID uint) (models.IpamVRF, error) {
+	var row models.IpamVRF
+	if err := db.Where("id = ? AND namespace_id = ?", vrfID, nsID).First(&row).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return row, statusErr(404, "VRF not found")
+		}
+		return row, err
+	}
+	return row, nil
+}
+
+func removeVRF(db *gorm.DB, row models.IpamVRF) error {
 	if row.IsDefault {
 		return statusErr(409, "the default VRF cannot be deleted")
 	}
 	var n int64
-	if err := db.Model(&models.IpamPrefix{}).Where("vrf_id = ?", vrfID).Count(&n).Error; err != nil {
+	if err := db.Model(&models.IpamPrefix{}).Where("vrf_id = ?", row.ID).Count(&n).Error; err != nil {
 		return err
 	}
 	if n > 0 {
@@ -554,22 +576,44 @@ func ResolveAddressPrefix(db *gorm.DB, addr *models.Address, host netip.Prefix, 
 }
 
 func DeletePrefix(db *gorm.DB, nsID, prefixID uint) error {
-	var row models.IpamPrefix
-	if err := db.Where("id = ? AND namespace_id = ?", prefixID, nsID).First(&row).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return statusErr(404, "prefix not found")
-		}
+	row, err := loadPrefix(db, nsID, prefixID)
+	if err != nil {
 		return err
 	}
 	if !row.IsLocal() {
 		return statusErr(403, "prefixes synced from NetBox cannot be deleted here")
 	}
+	return removePrefix(db, row)
+}
+
+// DeletePrefixMirrored removes a prefix that the caller has already deleted
+// in NetBox. A prefix that still has children or addresses stays.
+func DeletePrefixMirrored(db *gorm.DB, nsID, prefixID uint) error {
+	row, err := loadPrefix(db, nsID, prefixID)
+	if err != nil {
+		return err
+	}
+	return removePrefix(db, row)
+}
+
+func loadPrefix(db *gorm.DB, nsID, prefixID uint) (models.IpamPrefix, error) {
+	var row models.IpamPrefix
+	if err := db.Where("id = ? AND namespace_id = ?", prefixID, nsID).First(&row).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return row, statusErr(404, "prefix not found")
+		}
+		return row, err
+	}
+	return row, nil
+}
+
+func removePrefix(db *gorm.DB, row models.IpamPrefix) error {
 	parent, err := ParsePrefix(row.Prefix)
 	if err != nil {
 		return err
 	}
 	var siblings []models.IpamPrefix
-	if err := db.Where("namespace_id = ? AND vrf_id = ? AND id <> ?", nsID, row.VRFID, prefixID).Find(&siblings).Error; err != nil {
+	if err := db.Where("namespace_id = ? AND vrf_id = ? AND id <> ?", row.NamespaceID, row.VRFID, row.ID).Find(&siblings).Error; err != nil {
 		return err
 	}
 	for _, s := range siblings {
@@ -582,7 +626,7 @@ func DeletePrefix(db *gorm.DB, nsID, prefixID uint) error {
 		}
 	}
 	var n int64
-	if err := db.Model(&models.Address{}).Where("prefix_id = ?", prefixID).Count(&n).Error; err != nil {
+	if err := db.Model(&models.Address{}).Where("prefix_id = ?", row.ID).Count(&n).Error; err != nil {
 		return err
 	}
 	if n > 0 {

@@ -114,6 +114,7 @@ function emptyDeviceForm() {
     cf_backup_oxidized: false,
     cf_alarm_interfaces: false,
     optical_kind: 'none',
+    create_in_netbox: false,
   }
 }
 
@@ -127,6 +128,8 @@ const deletingDevice = ref(false)
 const isLocalDevice = computed(
   () => device.value && !device.value.netbox_id && device.value.cf_source !== 'netbox',
 )
+// Writers edit NetBox devices too. Viewers of a local device still see the form.
+const deviceForm = computed(() => isLocalDevice.value || authStore.canWrite)
 
 const manufacturerById = computed(() => {
   const map = new Map()
@@ -201,7 +204,7 @@ const detailTabItems = computed(() => {
 
 const deviceTypeLabel = computed(() => {
   if (!device.value) return ''
-  if (isLocalDevice.value) {
+  if (deviceForm.value) {
     return (
       deviceTypeItems.value.find((i) => i.value === createForm.value.device_type_id)?.label || ''
     )
@@ -211,7 +214,7 @@ const deviceTypeLabel = computed(() => {
 
 const deviceLocation = computed(() => {
   if (!device.value) return ''
-  return (isLocalDevice.value ? createForm.value.cf_location : device.value.cf_location) || ''
+  return (deviceForm.value ? createForm.value.cf_location : device.value.cf_location) || ''
 })
 
 function resolveSelectedSite(d) {
@@ -247,6 +250,7 @@ function deviceWritePayload(form) {
     cf_backup_oxidized: !!form.cf_backup_oxidized,
     cf_alarm_interfaces: !!form.cf_alarm_interfaces,
     optical_kind: !form.optical_kind || form.optical_kind === 'none' ? '' : form.optical_kind,
+    create_in_netbox: !!form.create_in_netbox && !form.vm,
   }
 }
 
@@ -274,6 +278,7 @@ function fillFormFromDevice(d) {
     cf_backup_oxidized: !!d.cf_backup_oxidized,
     cf_alarm_interfaces: !!d.cf_alarm_interfaces,
     optical_kind: d.optical_kind || 'none',
+    create_in_netbox: authStore.netboxEnabled && !d.netbox_id && d.cf_source !== 'netbox' && !d.vm,
   }
 }
 
@@ -576,7 +581,6 @@ function loadDevice(row) {
       device.value = data
       snapshotDescriptions()
       resetXcForm(data.optical_kind)
-      const local = !data.netbox_id && data.cf_source !== 'netbox'
       Promise.all([
         getManufacturers(),
         getDeviceTypes(),
@@ -590,15 +594,11 @@ function loadDevice(row) {
           platforms.value = plats ?? []
           sites.value = siteRows ?? []
           deviceRoles.value = roleRows ?? []
-          if (local) fillFormFromDevice(data)
-          else {
-            createForm.value.site = data.site ?? ''
-            createForm.value.site_id = data.site_id || 0
-          }
+          fillFormFromDevice(data)
           resolveSelectedSite(data)
         })
         .catch(() => {
-          if (local) fillFormFromDevice(data)
+          fillFormFromDevice(data)
           resolveSelectedSite(data)
         })
     })
@@ -619,12 +619,7 @@ const ifaceDeleting = ref(false)
 const ifaceEditingId = ref(null)
 const ifaceForm = ref(emptyIfaceForm())
 const ifaceDialogTitle = computed(() => (ifaceEditingId.value ? 'Edit interface' : 'New interface'))
-const ifaceFormWritable = computed(() => {
-  if (!ifaceEditingId.value) return isLocalDevice.value
-  if (!isLocalDevice.value) return false
-  const iface = (device.value?.interfaces ?? []).find((i) => i.id === ifaceEditingId.value)
-  return !iface?.netbox_id
-})
+const ifaceFormWritable = computed(() => authStore.canWrite)
 
 function emptyIfaceForm() {
   return { name: '', type: '1000base-t', label: '', description: '', vrf: '', enabled: true }
@@ -722,6 +717,8 @@ const addrForm = ref({
   vrf: '',
   role: '',
   management: false,
+  netbox: false,
+  netbox_id: 0,
 })
 const addrDialogTitle = computed(() =>
   addrEditingId.value
@@ -750,6 +747,8 @@ function openAddAddr(iface) {
     vrf: iface.vrf ?? '',
     role: '',
     management: false,
+    netbox: authStore.netboxEnabled,
+    netbox_id: 0,
   }
   addrFormOpen.value = true
   if (authStore.ipamEnabled) addrPickerOpen.value = true
@@ -766,6 +765,8 @@ function openEditAddr(iface, addr) {
     vrf: addr.vrf ?? '',
     role: addr.role ?? '',
     management: isManagementAddr(addr),
+    netbox: !!addr.netbox_id,
+    netbox_id: addr.netbox_id || 0,
   }
   addrFormOpen.value = true
 }
@@ -817,6 +818,7 @@ function commitAddr() {
     vrf: addrForm.value.vrf.trim(),
     role: addrForm.value.role.trim(),
     management: !!addrForm.value.management,
+    netbox: !!addrForm.value.netbox || !!addrForm.value.netbox_id,
   }
   const req = addrEditingId.value
     ? updateAddress(addrEditingId.value, payload)
@@ -1104,26 +1106,33 @@ onMounted(() => {
     </template>
     <template #overview>
       <div class="grid grid-cols-[9rem_minmax(0,1fr)] items-center gap-y-3 gap-x-3">
+        <UCheckbox
+          v-if="isLocalDevice && authStore.canWrite && authStore.netboxEnabled"
+          v-model="createForm.create_in_netbox"
+          :disabled="createForm.vm"
+          label="Also create in NetBox"
+          class="col-span-2"
+        />
         <span class="font-bold whitespace-nowrap">Kind</span>
         <div class="flex items-center gap-3">
           <UBadge
-            :label="(isLocalDevice ? createForm.vm : device.vm) ? 'VM' : 'Device'"
-            :color="(isLocalDevice ? createForm.vm : device.vm) ? 'warning' : 'neutral'"
+            :label="(deviceForm ? createForm.vm : device.vm) ? 'VM' : 'Device'"
+            :color="(deviceForm ? createForm.vm : device.vm) ? 'warning' : 'neutral'"
             variant="subtle"
           />
-          <USwitch v-if="isLocalDevice" id="device-vm" v-model="createForm.vm" />
+          <USwitch v-if="deviceForm" id="device-vm" v-model="createForm.vm" />
         </div>
 
         <span class="font-bold whitespace-nowrap">Status</span>
         <div class="flex flex-wrap items-center gap-2">
           <UBadge
-            v-if="isLocalDevice ? createForm.status : device.status"
-            :label="isLocalDevice ? createForm.status : device.status"
-            :color="statusColor(isLocalDevice ? createForm.status : device.status)"
+            v-if="deviceForm ? createForm.status : device.status"
+            :label="deviceForm ? createForm.status : device.status"
+            :color="statusColor(deviceForm ? createForm.status : device.status)"
             variant="subtle"
           />
           <UBadge
-            v-if="!(isLocalDevice ? createForm.enabled : device.enabled)"
+            v-if="!(deviceForm ? createForm.enabled : device.enabled)"
             label="Disabled"
             color="neutral"
             variant="subtle"
@@ -1141,7 +1150,7 @@ onMounted(() => {
           >
         </div>
 
-        <template v-if="isLocalDevice">
+        <template v-if="deviceForm">
           <label for="device-enabled" class="font-bold whitespace-nowrap">Enabled</label>
           <USwitch id="device-enabled" v-model="createForm.enabled" />
         </template>
@@ -1154,7 +1163,7 @@ onMounted(() => {
         </template>
 
         <label for="device-name" class="font-bold whitespace-nowrap">Name</label>
-        <UInput v-if="isLocalDevice" id="device-name" v-model="createForm.name" class="w-full" />
+        <UInput v-if="deviceForm" id="device-name" v-model="createForm.name" class="w-full" />
         <UInput v-else id="device-name" :model-value="device.name || ''" disabled class="w-full" />
 
         <label class="font-bold whitespace-nowrap">Site</label>
@@ -1172,7 +1181,7 @@ onMounted(() => {
             </template>
             <span v-else class="text-muted-color">{{ device.site || 'No site' }}</span>
           </div>
-          <template v-if="isLocalDevice && authStore.canWrite">
+          <template v-if="deviceForm && authStore.canWrite">
             <UButton
               icon="i-lucide-map-pin"
               label="Browse"
@@ -1192,7 +1201,7 @@ onMounted(() => {
 
         <label for="device-role" class="font-bold whitespace-nowrap">Role</label>
         <USelect
-          v-if="isLocalDevice"
+          v-if="deviceForm"
           id="device-role"
           v-model="createForm.role"
           :items="roleItems"
@@ -1228,7 +1237,7 @@ onMounted(() => {
 
         <label for="device-type" class="font-bold whitespace-nowrap">Device type</label>
         <USelect
-          v-if="isLocalDevice"
+          v-if="deviceForm"
           id="device-type"
           v-model="createForm.device_type_id"
           :items="deviceTypeItems"
@@ -1244,7 +1253,7 @@ onMounted(() => {
 
         <label for="device-platform" class="font-bold whitespace-nowrap">Platform</label>
         <USelect
-          v-if="isLocalDevice"
+          v-if="deviceForm"
           id="device-platform"
           v-model="createForm.platform_id"
           :items="platformItems"
@@ -1258,7 +1267,7 @@ onMounted(() => {
           class="w-full"
         />
 
-        <template v-if="isLocalDevice">
+        <template v-if="deviceForm">
           <label for="device-status" class="font-bold whitespace-nowrap">Status</label>
           <USelect
             id="device-status"
@@ -1288,7 +1297,7 @@ onMounted(() => {
 
         <label for="device-location" class="font-bold whitespace-nowrap">Location</label>
         <UInput
-          v-if="isLocalDevice"
+          v-if="deviceForm"
           id="device-location"
           v-model="createForm.cf_location"
           class="w-full"
@@ -1304,7 +1313,7 @@ onMounted(() => {
         <template v-if="authStore.opticalEnabled">
           <label for="device-optical-kind" class="font-bold whitespace-nowrap">Optical kind</label>
           <USelect
-            v-if="isLocalDevice"
+            v-if="deviceForm"
             id="device-optical-kind"
             v-model="createForm.optical_kind"
             :items="opticalKindItems"
@@ -1323,7 +1332,7 @@ onMounted(() => {
           >Comments</label
         >
         <UTextarea
-          v-if="isLocalDevice"
+          v-if="deviceForm"
           id="device-comments"
           v-model="createForm.comments"
           :rows="2"
@@ -1341,27 +1350,27 @@ onMounted(() => {
         <span class="font-bold whitespace-nowrap self-start mt-1">Monitoring</span>
         <div class="flex flex-col gap-2">
           <label class="flex items-center gap-2">
-            <USwitch v-if="isLocalDevice" v-model="createForm.cf_monitor_icinga" />
+            <USwitch v-if="deviceForm" v-model="createForm.cf_monitor_icinga" />
             <USwitch v-else :model-value="!!device.cf_monitor_icinga" disabled />
             <span>Icinga</span>
           </label>
           <label class="flex items-center gap-2">
-            <USwitch v-if="isLocalDevice" v-model="createForm.cf_monitor_librenms" />
+            <USwitch v-if="deviceForm" v-model="createForm.cf_monitor_librenms" />
             <USwitch v-else :model-value="!!device.cf_monitor_librenms" disabled />
             <span>LibreNMS</span>
           </label>
           <label class="flex items-center gap-2">
-            <USwitch v-if="isLocalDevice" v-model="createForm.cf_monitor_grafana" />
+            <USwitch v-if="deviceForm" v-model="createForm.cf_monitor_grafana" />
             <USwitch v-else :model-value="!!device.cf_monitor_grafana" disabled />
             <span>Grafana</span>
           </label>
           <label class="flex items-center gap-2">
-            <USwitch v-if="isLocalDevice" v-model="createForm.cf_backup_oxidized" />
+            <USwitch v-if="deviceForm" v-model="createForm.cf_backup_oxidized" />
             <USwitch v-else :model-value="!!device.cf_backup_oxidized" disabled />
             <span>Oxidized backup</span>
           </label>
           <label class="flex items-center gap-2">
-            <USwitch v-if="isLocalDevice" v-model="createForm.cf_alarm_interfaces" />
+            <USwitch v-if="deviceForm" v-model="createForm.cf_alarm_interfaces" />
             <USwitch v-else :model-value="!!device.cf_alarm_interfaces" disabled />
             <span>Interface alarms</span>
           </label>
@@ -1373,7 +1382,7 @@ onMounted(() => {
       <div class="flex flex-col h-full min-h-0">
         <div class="flex flex-wrap items-end gap-2 mb-4 shrink-0">
           <UButton
-            v-if="isLocalDevice && authStore.canWrite"
+            v-if="deviceForm && authStore.canWrite"
             label="New"
             icon="i-lucide-plus"
             size="sm"
@@ -1534,7 +1543,7 @@ onMounted(() => {
                   mgmt
                 </UBadge>
                 <UButton
-                  v-if="authStore.canWrite && !addr.netbox_id"
+                  v-if="authStore.canWrite"
                   icon="i-lucide-pencil"
                   size="xs"
                   variant="outline"
@@ -1631,7 +1640,7 @@ onMounted(() => {
     <template #footer="{ close }">
       <div class="flex w-full gap-2">
         <UButton
-          v-if="isLocalDevice && authStore.canWrite"
+          v-if="deviceForm && authStore.canWrite"
           label="Delete"
           icon="i-lucide-trash"
           color="error"
@@ -1641,7 +1650,7 @@ onMounted(() => {
         />
         <UButton label="Close" icon="i-lucide-x" variant="ghost" class="ms-auto" @click="close" />
         <UButton
-          v-if="isLocalDevice && authStore.canWrite"
+          v-if="deviceForm && authStore.canWrite"
           label="Save"
           icon="i-lucide-check"
           :loading="createSaving"
@@ -1669,6 +1678,12 @@ onMounted(() => {
   <FormModal v-model:open="addrFormOpen" :source="addrForm" :title="addrDialogTitle">
     <template #body>
       <div class="flex flex-col gap-4">
+        <UCheckbox
+          v-if="authStore.netboxEnabled || addrForm.netbox"
+          v-model="addrForm.netbox"
+          :disabled="!!addrForm.netbox_id"
+          label="Also create in NetBox"
+        />
         <UFormField label="Address">
           <div class="flex gap-2">
             <UInput

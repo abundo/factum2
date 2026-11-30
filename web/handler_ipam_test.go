@@ -356,8 +356,8 @@ func TestIpamVRFRouteTargetsAndNetboxReadonly(t *testing.T) {
 	if err := ctrl.ApiIpamVRFDelete(c); err != nil {
 		t.Fatal(err)
 	}
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("netbox delete status = %d, want 403, body=%s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("netbox delete status = %d, want 400, body=%s", rec.Code, rec.Body.String())
 	}
 
 	c, rec = jsonRequest(t, http.MethodGet, "/api/ipam/tree", nil, nil, nil)

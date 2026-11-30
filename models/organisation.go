@@ -45,6 +45,9 @@ type Customer struct {
 
 	Source   string `json:"source"`
 	SourceID string `json:"source_id"`
+	// Netbox is set when this customer is also a NetBox tenant. Full sync
+	// pushes only these rows. A Factum-only customer leaves it false.
+	Netbox bool `json:"netbox"`
 }
 
 // BeforeCreate defaults a customer's Source to "factum" when nothing set it
@@ -80,6 +83,8 @@ type CustomerDTO struct {
 	Postalzipcode      string `json:"postalzipcode"`
 	Country            string `json:"country"`
 	OrganizationNumber string `json:"organization_number"`
+	// Netbox creates or keeps the customer as a NetBox tenant.
+	Netbox bool `json:"netbox"`
 }
 
 type Contact struct {
@@ -91,6 +96,10 @@ type Contact struct {
 	NotifyMaintenance bool   `json:"notify_maintenance"`
 	Source            string `json:"source"`
 	SourceID          string `json:"source_id"`
+	// Netbox is set when this contact is also a NetBox contact. Full sync
+	// pushes only these rows. Linking customers then creates the NetBox
+	// contact assignment as well.
+	Netbox bool `json:"netbox"`
 }
 
 // BeforeCreate defaults a contact's Source to "factum" when nothing set it
@@ -125,6 +134,8 @@ type ContactDTO struct {
 	Email             string `json:"email"`
 	Phone             string `json:"phone"`
 	NotifyMaintenance bool   `json:"notify_maintenance"`
+	// Netbox creates or keeps the contact in NetBox.
+	Netbox bool `json:"netbox"`
 }
 
 type Product struct {

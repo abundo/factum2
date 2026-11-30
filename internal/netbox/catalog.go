@@ -114,8 +114,15 @@ func upsertPlatform(db *gorm.DB, name string, netboxID uint) (models.Platform, e
 	if err != nil {
 		return models.Platform{}, err
 	}
+	// A slug that does not match the previous name was set in Factum (the
+	// driver key, such as eos). Sync still fills a blank slug and still
+	// follows a rename while the slug is the generated one.
+	prevName := row.Name
+	prevSlug := strings.TrimSpace(row.Slug)
 	row.Name = name
-	row.Slug = slug
+	if prevSlug == "" || prevSlug == models.Slugify(prevName) {
+		row.Slug = slug
+	}
 	if netboxID != 0 {
 		row.NetboxID = netboxID
 		row.Source = "netbox"

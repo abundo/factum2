@@ -64,7 +64,7 @@ function emptyForm() {
     cf_backup_oxidized: false,
     cf_alarm_interfaces: false,
     optical_kind: 'none',
-    create_in_netbox: false,
+    create_in_netbox: authStore.netboxEnabled,
   }
 }
 
@@ -228,12 +228,12 @@ watch(manufacturerId, () => {
 function applyTypeDefaults() {
   const dt = findType(form.value.device_type_id)
   if (!dt) {
-    form.value.create_in_netbox = false
+    form.value.create_in_netbox = !!authStore.netboxEnabled
     return
   }
   form.value.platform_id = dt.platform_id || 0
   form.value.vm = !!dt.vm
-  if (dt.vm || !dt.netbox_id) form.value.create_in_netbox = false
+  form.value.create_in_netbox = !!authStore.netboxEnabled && !dt.vm && !!dt.netbox_id
 }
 
 watch(() => form.value.device_type_id, applyTypeDefaults)
@@ -242,6 +242,9 @@ watch(
   () => form.value.vm,
   (vm) => {
     if (vm) form.value.create_in_netbox = false
+    else if (authStore.netboxEnabled && selectedType.value?.netbox_id) {
+      form.value.create_in_netbox = true
+    }
   },
 )
 
@@ -471,23 +474,18 @@ function submit() {
       </div>
 
       <div v-if="step === 0" class="flex flex-col gap-4">
-        <UFormField label="Manufacturer" :ui="inlineField">
-          <USelect v-model="manufacturerId" :items="manufacturerItems" class="w-full" />
-        </UFormField>
-        <UFormField label="Device type" :ui="inlineField">
-          <USelect v-model="form.device_type_id" :items="deviceTypeItems" class="w-full" />
-        </UFormField>
-        <UFormField
-          v-if="authStore.netboxEnabled"
-          label="NetBox"
-          :ui="inlineField"
-          :help="netboxHelp"
-        >
+        <UFormField v-if="authStore.netboxEnabled" :help="netboxHelp">
           <UCheckbox
             v-model="form.create_in_netbox"
             label="Also create in NetBox"
             :disabled="!netboxTypeOk"
           />
+        </UFormField>
+        <UFormField label="Manufacturer" :ui="inlineField">
+          <USelect v-model="manufacturerId" :items="manufacturerItems" class="w-full" />
+        </UFormField>
+        <UFormField label="Device type" :ui="inlineField">
+          <USelect v-model="form.device_type_id" :items="deviceTypeItems" class="w-full" />
         </UFormField>
       </div>
 

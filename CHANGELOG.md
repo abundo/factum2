@@ -7,6 +7,10 @@ here (`dev/release-notes.sh`); the full list is `git log <previous tag>..<tag>`.
 
 ### Fixed
 
+- Editing a platform shows Save, including platforms synced from NetBox.
+  The name is replaced on the next sync. A slug that does not match the
+  name is kept, so the driver key can stay `eos` while NetBox calls the
+  platform Arista EOS. Delete stays limited to Factum-created platforms.
 - NetBox sync looks up virtual chassis in `virtual_chassis`. GORM was
   querying `virtual_chasses`, which does not exist.
 - Creating a device in NetBox reuses the interfaces NetBox already made

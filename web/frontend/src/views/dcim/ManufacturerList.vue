@@ -40,9 +40,10 @@ const deleting = ref(false)
 
 const canWrite = computed(() => authStore.canWrite)
 const dialogTitle = computed(() => (editingId.value ? 'Edit manufacturer' : 'New manufacturer'))
-const editingLocal = computed(() => {
-  if (!editingId.value) return true
-  return items.value.find((i) => i.id === editingId.value)?.source !== 'netbox'
+const editingLocal = computed(() => true)
+const netboxLocked = computed(() => {
+  const row = items.value.find((i) => i.id === editingId.value)
+  return !!row && (row.source === 'netbox' || !!row.netbox_id)
 })
 
 function load() {
@@ -62,7 +63,7 @@ function load() {
 
 function openNew() {
   editingId.value = null
-  form.value = { name: '', slug: '' }
+  form.value = { name: '', slug: '', netbox: authStore.netboxEnabled }
   dialog.value = true
 }
 
@@ -74,7 +75,11 @@ function sourceBadgeColor(source) {
 
 function openEdit(row) {
   editingId.value = row.id
-  form.value = { name: row.name ?? '', slug: row.slug ?? '' }
+  form.value = {
+    name: row.name ?? '',
+    slug: row.slug ?? '',
+    netbox: row.source === 'netbox' || !!row.netbox_id,
+  }
   dialog.value = true
 }
 
@@ -84,7 +89,11 @@ function save() {
     return
   }
   saving.value = true
-  const payload = { name: form.value.name.trim(), slug: form.value.slug.trim() }
+  const payload = {
+    name: form.value.name.trim(),
+    slug: form.value.slug.trim(),
+    netbox: !!form.value.netbox,
+  }
   const req = editingId.value
     ? updateManufacturer(editingId.value, payload)
     : createManufacturer(payload)
@@ -153,7 +162,8 @@ onMounted(load)
       :columns="columns"
       :loading="loading"
       :empty="
-        error || (search && items.length ? 'Nothing matches the search.' : 'No manufacturers found.')
+        error ||
+        (search && items.length ? 'Nothing matches the search.' : 'No manufacturers found.')
       "
       :virtualize="{ estimateSize: 46 }"
       sticky
@@ -189,6 +199,12 @@ onMounted(load)
   <FormModal v-model:open="dialog" :source="form" :title="dialogTitle">
     <template #body>
       <div class="flex flex-col gap-4">
+        <UCheckbox
+          v-if="authStore.netboxEnabled || form.netbox"
+          v-model="form.netbox"
+          :disabled="netboxLocked"
+          label="Also create in NetBox"
+        />
         <UFormField label="Name">
           <UInput v-model="form.name" class="w-full" autofocus />
         </UFormField>

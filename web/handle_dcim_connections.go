@@ -52,6 +52,17 @@ func (ctrl *Controller) netboxClientIfConfigured() (*netboxtool.NetboxClient, er
 	return ctrl.newNetboxClient(settings)
 }
 
+func (ctrl *Controller) requireConfiguredNetbox(msg string) (*netboxtool.NetboxClient, error) {
+	nb, err := ctrl.netboxClientIfConfigured()
+	if err != nil {
+		return nil, echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	if nb == nil {
+		return nil, echo.NewHTTPError(http.StatusBadRequest, msg)
+	}
+	return nb, nil
+}
+
 func netboxUnavailable(c *echo.Context) error {
 	return c.JSON(http.StatusBadRequest, map[string]any{
 		"error": "NetBox is not configured; cables between NetBox interfaces cannot be changed here",

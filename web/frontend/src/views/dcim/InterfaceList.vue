@@ -59,10 +59,7 @@ const interfaceTypeItems = computed(() => typeItems(form.value?.type))
 
 const canWrite = computed(() => authStore.canWrite)
 const dialogTitle = computed(() => (editingId.value ? 'Edit interface' : 'New interface'))
-const editingLocal = computed(() => {
-  if (!editingId.value) return true
-  return items.value.find((i) => i.id === editingId.value)?.source !== 'netbox'
-})
+const editingLocal = computed(() => true)
 
 function sourceBadgeColor(source) {
   if (source === 'factum') return 'success'
@@ -70,9 +67,7 @@ function sourceBadgeColor(source) {
 }
 
 const localDeviceItems = computed(() =>
-  devices.value
-    .filter((d) => !d.netbox_id && d.cf_source !== 'netbox')
-    .map((d) => ({ label: d.name, value: d.id })),
+  devices.value.filter((d) => d).map((d) => ({ label: d.name, value: d.id })),
 )
 
 function loadDevices() {

@@ -42,9 +42,10 @@ const deleting = ref(false)
 
 const canWrite = computed(() => authStore.canWrite)
 const dialogTitle = computed(() => (editingId.value ? 'Edit platform' : 'New platform'))
-const editingLocal = computed(() => {
-  if (!editingId.value) return true
-  return items.value.find((i) => i.id === editingId.value)?.source !== 'netbox'
+const editingLocal = computed(() => true)
+const netboxLocked = computed(() => {
+  const row = items.value.find((i) => i.id === editingId.value)
+  return !!row && (row.source === 'netbox' || !!row.netbox_id)
 })
 
 function sourceBadgeColor(source) {
@@ -82,7 +83,7 @@ function load() {
 
 function openNew() {
   editingId.value = null
-  form.value = { name: '', slug: '', manufacturer_id: 0 }
+  form.value = { name: '', slug: '', manufacturer_id: 0, netbox: authStore.netboxEnabled }
   dialog.value = true
 }
 
@@ -92,6 +93,7 @@ function openEdit(row) {
     name: row.name ?? '',
     slug: row.slug ?? '',
     manufacturer_id: row.manufacturer_id ?? 0,
+    netbox: row.source === 'netbox' || !!row.netbox_id,
   }
   dialog.value = true
 }
@@ -106,6 +108,7 @@ function save() {
     name: form.value.name.trim(),
     slug: form.value.slug.trim(),
     manufacturer_id: form.value.manufacturer_id || 0,
+    netbox: !!form.value.netbox,
   }
   const req = editingId.value ? updatePlatform(editingId.value, payload) : createPlatform(payload)
   req
@@ -172,7 +175,9 @@ onMounted(load)
       :data="filtered"
       :columns="columns"
       :loading="loading"
-      :empty="error || (search && items.length ? 'Nothing matches the search.' : 'No platforms found.')"
+      :empty="
+        error || (search && items.length ? 'Nothing matches the search.' : 'No platforms found.')
+      "
       :virtualize="{ estimateSize: 46 }"
       sticky
       class="min-h-0 flex-1"
@@ -210,6 +215,15 @@ onMounted(load)
   <FormModal v-model:open="dialog" :source="form" :title="dialogTitle">
     <template #body>
       <div class="flex flex-col gap-4">
+        <UCheckbox
+          v-if="authStore.netboxEnabled || form.netbox"
+          v-model="form.netbox"
+          :disabled="netboxLocked"
+          label="Also create in NetBox"
+        />
+        <p v-if="editingId && !editingLocal" class="text-sm text-muted-color m-0">
+          Synced from NetBox. The name is replaced on the next sync. A slug you change is kept.
+        </p>
         <UFormField label="Name">
           <UInput v-model="form.name" class="w-full" autofocus />
         </UFormField>
@@ -219,7 +233,10 @@ onMounted(load)
         >
           <UInput v-model="form.slug" class="w-full font-mono" />
         </UFormField>
-        <UFormField label="Manufacturer">
+        <UFormField
+          label="Manufacturer"
+          help="The manufacturer must already be in NetBox when this platform is created there."
+        >
           <USelect v-model="form.manufacturer_id" :items="manufacturerItems" class="w-full" />
         </UFormField>
       </div>
@@ -237,7 +254,7 @@ onMounted(load)
         />
         <UButton class="ms-auto" label="Cancel" icon="i-lucide-x" variant="ghost" @click="close" />
         <UButton
-          v-if="canWrite && editingLocal"
+          v-if="canWrite"
           label="Save"
           icon="i-lucide-check"
           :loading="saving"

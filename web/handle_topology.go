@@ -600,12 +600,20 @@ func (ctrl *Controller) ApiTopologySiteLocation(c *echo.Context) error {
 		}
 		return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
 	}
+	if site.NetboxID != 0 && (site.NetboxKind == models.SiteNetboxKindSite || site.NetboxKind == "") {
+		if _, err := ctrl.requireConfiguredNetbox("NetBox is not configured; NetBox sites cannot be changed here"); err != nil {
+			return httpErrorJSON(c, err)
+		}
+	}
 	got, err := assignFactumSiteLocation(ctrl.DB, site, req.Latitude, req.Longitude)
 	if err != nil {
 		if errors.Is(err, netbox.ErrInvalidLocation) {
 			return c.JSON(http.StatusBadRequest, map[string]any{"error": err.Error()})
 		}
 		return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
+	}
+	if err := ctrl.pushSiteCoordinates(*got); err != nil {
+		return netboxUpstream(c, err)
 	}
 	return c.JSON(http.StatusOK, TopologySiteLocationResponse{Site: topologySiteDTO(*got)})
 }
@@ -691,9 +699,6 @@ func assignFactumDeviceLocation(db *gorm.DB, device models.Device, req topologyL
 }
 
 func assignFactumSiteLocation(db *gorm.DB, site models.Site, latPtr, lngPtr *float64) (*models.Site, error) {
-	if !site.IsLocal() {
-		return nil, fmt.Errorf("%w: sites synced from NetBox cannot be edited here", netbox.ErrInvalidLocation)
-	}
 	lat, lng, err := locationCoords(latPtr, lngPtr)
 	if err != nil {
 		return nil, err
