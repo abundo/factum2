@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { useToast } from '@nuxt/ui/composables'
 import { createSite, deleteSite, getSites, updateSite } from '@/api/sites'
 import FormModal from '@/components/FormModal.vue'
+import InfoPopover from '@/components/InfoPopover.vue'
 import PageFormBar from '@/components/PageFormBar.vue'
 import SearchInput from '@/components/SearchInput.vue'
 import SiteTree from '@/components/SiteTree.vue'
@@ -271,7 +272,13 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
 <template>
   <div class="card flex min-h-0 flex-1 flex-col overflow-hidden">
     <div class="flex flex-wrap gap-2 items-center justify-between mb-3 shrink-0">
-      <h4 class="m-0">Sites</h4>
+      <div class="flex items-center gap-1">
+        <h4 class="m-0">Sites</h4>
+        <InfoPopover label="About sites">
+          Regions, sites and locations synced from NetBox appear as one site tree. You can add
+          Factum sites under any node. Right-click to add a child. NetBox-synced rows are read-only.
+        </InfoPopover>
+      </div>
       <div class="flex flex-wrap gap-2 items-center">
         <SearchInput
           v-model="filter"
@@ -304,10 +311,6 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
         />
       </div>
     </div>
-    <p class="text-muted-color text-sm mb-3 shrink-0">
-      Regions, sites and locations synced from NetBox appear as one site tree. You can add Factum
-      sites under any node. Right-click to add a child. NetBox-synced rows are read-only.
-    </p>
     <div class="flex min-h-0 flex-1 flex-row overflow-hidden">
       <div class="flex shrink-0 flex-col overflow-hidden" style="width: 520px; min-width: 320px">
         <SiteTree ref="treeRef" class="h-full" @contextmenu="onContextMenu" @select="onSelect" />

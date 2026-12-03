@@ -9,6 +9,7 @@ import {
   deletePrefix,
   deleteVrf,
 } from '@/api/ipam'
+import InfoPopover from '@/components/InfoPopover.vue'
 import IpamPrefixForm from '@/components/IpamPrefixForm.vue'
 import IpamPrefixTree from '@/components/IpamPrefixTree.vue'
 import SearchInput from '@/components/SearchInput.vue'
@@ -293,7 +294,22 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
 <template>
   <div class="card flex min-h-0 flex-1 flex-col overflow-hidden">
     <div class="flex flex-wrap gap-2 items-center justify-between mb-3 shrink-0">
-      <h4 class="m-0">IPAM</h4>
+      <div class="flex items-center gap-1">
+        <h4 class="m-0">IPAM</h4>
+        <InfoPopover label="About prefixes">
+          Right-click empty space to add a prefix or VRF at the root (no namespace needed).
+          Right-click a namespace for prefixes and extra VRFs in that space. VRF names are unique
+          across all namespaces. Select a namespace, VRF, or prefix and use Delete in its details. A
+          default VRF, a NetBox VRF, and a VRF that still has prefixes cannot be removed. A prefix
+          you add in Factum cannot overlap another VRF in that namespace. The Netbox namespace
+          follows NetBox: the same prefix may exist in the global table and in a VRF, and in more
+          than one VRF. Unique IP Space still keeps one exact prefix inside that VRF. Editing a VRF
+          or prefix there updates NetBox, including the route distinguisher and import and export
+          targets. Delete still happens in NetBox. Click a row to see details. A prefix lists its IP
+          addresses under the form, with the device and interface when the address is connected.
+          Click [+] / [−] to expand or collapse.
+        </InfoPopover>
+      </div>
       <div class="flex flex-wrap gap-2 items-center">
         <SearchInput
           v-model="filter"
@@ -340,18 +356,6 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
         />
       </div>
     </div>
-    <p class="text-muted-color text-sm mb-3 shrink-0">
-      Right-click empty space to add a prefix or VRF at the root (no namespace needed). Right-click
-      a namespace for prefixes and extra VRFs in that space. VRF names are unique across all
-      namespaces. Select a namespace, VRF, or prefix and use Delete in its details. A default VRF, a
-      NetBox VRF, and a VRF that still has prefixes cannot be removed. A prefix you add in Factum
-      cannot overlap another VRF in that namespace. The Netbox namespace follows NetBox: the same
-      prefix may exist in the global table and in a VRF, and in more than one VRF. Unique IP Space
-      still keeps one exact prefix inside that VRF. Editing a VRF or prefix there updates NetBox,
-      including the route distinguisher and import and export targets. Delete still happens in
-      NetBox. Click a row to see details. A prefix lists its IP addresses under the form, with the
-      device and interface when the address is connected. Click [+] / [−] to expand or collapse.
-    </p>
     <IpamPrefixTree
       ref="treeRef"
       class="min-h-0 flex-1"
