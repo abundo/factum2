@@ -83,7 +83,11 @@ const stepTitle = computed(() => {
 })
 
 const manufacturerItems = computed(() =>
-  manufacturers.value.map((m) => ({ label: m.name, value: m.id })),
+  manufacturers.value
+    .map((m) => ({ label: m.name, value: m.id }))
+    .sort((a, b) =>
+      (a.label || '').localeCompare(b.label || '', undefined, { sensitivity: 'base' }),
+    ),
 )
 const deviceTypeItems = computed(() =>
   deviceTypes.value
