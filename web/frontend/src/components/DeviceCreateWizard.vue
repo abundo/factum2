@@ -504,7 +504,7 @@ function submit() {
         </UFormField>
         <UFormField label="Site" :ui="inlineField" :required="form.create_in_netbox">
           <div class="flex items-center gap-2">
-            <div class="min-w-0 flex-1 text-sm">
+            <div class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 text-sm">
               <template v-if="selectedSite">
                 <span class="font-medium">{{ selectedSite.name }}</span>
                 <span

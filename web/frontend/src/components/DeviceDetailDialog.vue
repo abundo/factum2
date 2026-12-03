@@ -1183,7 +1183,7 @@ onMounted(() => {
 
         <label class="font-bold whitespace-nowrap">Site</label>
         <div class="min-w-0 flex items-center gap-2">
-          <div class="min-w-0 flex-1 text-sm">
+          <div class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 text-sm">
             <template v-if="selectedSite">
               <span class="font-medium">{{ selectedSite.name }}</span>
               <span
