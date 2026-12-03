@@ -113,7 +113,7 @@ func (ctrl *Controller) ApiUserUpdate(c *echo.Context) error {
 		return c.JSON(http.StatusNotFound, map[string]any{"error": "Record not found"})
 	}
 	var user models.User
-	if err := ctrl.DB.First(&user, id).Error; err != nil {
+	if err := ctrl.DB.Preload("Roles").First(&user, id).Error; err != nil {
 		return c.JSON(http.StatusNotFound, map[string]any{"error": "Record not found"})
 	}
 
@@ -143,6 +143,16 @@ func (ctrl *Controller) ApiUserUpdate(c *echo.Context) error {
 		user.PasswordHash = hash
 	}
 
+	if user.HasRole("admin") && !rolesInclude(roles, "admin") {
+		others, err := ctrl.otherAdminCount(user.ID)
+		if err != nil {
+			return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		}
+		if others == 0 {
+			return c.JSON(http.StatusForbidden, map[string]any{"error": "the last admin cannot lose the admin role"})
+		}
+	}
+
 	if err := ctrl.DB.Save(&user).Error; err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
 	}
@@ -158,9 +168,9 @@ func (ctrl *Controller) ApiUserUpdate(c *echo.Context) error {
 	return c.JSON(http.StatusOK, toUserDTO(user))
 }
 
-// ApiUserDelete refuses to delete a user holding the "admin" role, so the
-// last admin account can never be removed through this endpoint (there's no
-// other way to grant that role back once nobody holds it).
+// ApiUserDelete refuses to delete the last account that holds the "admin"
+// role. There is no other way to grant that role back once nobody holds it.
+// Any other account, including one that also holds admin, can be deleted.
 func (ctrl *Controller) ApiUserDelete(c *echo.Context) error {
 	id, err := echo.PathParam[uint](c, "id")
 	if err != nil {
@@ -171,12 +181,39 @@ func (ctrl *Controller) ApiUserDelete(c *echo.Context) error {
 		return c.JSON(http.StatusNotFound, map[string]any{"error": "Record not found"})
 	}
 	if user.HasRole("admin") {
-		return c.JSON(http.StatusForbidden, map[string]any{"error": "the admin user cannot be deleted"})
+		others, err := ctrl.otherAdminCount(user.ID)
+		if err != nil {
+			return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		}
+		if others == 0 {
+			return c.JSON(http.StatusForbidden, map[string]any{"error": "the last admin cannot be deleted"})
+		}
 	}
 	if err := ctrl.DB.Delete(&user).Error; err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
 	}
 	return c.NoContent(http.StatusNoContent)
+}
+
+func rolesInclude(roles []*models.Role, name string) bool {
+	for _, role := range roles {
+		if role != nil && role.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// otherAdminCount is how many accounts besides exceptID hold the admin role.
+func (ctrl *Controller) otherAdminCount(exceptID uint) (int64, error) {
+	var n int64
+	err := ctrl.DB.Model(&models.User{}).
+		Joins("JOIN user_roles ON user_roles.user_id = users.id").
+		Joins("JOIN roles ON roles.id = user_roles.role_id").
+		Where("roles.name = ? AND users.id <> ?", "admin", exceptID).
+		Distinct("users.id").
+		Count(&n).Error
+	return n, err
 }
 
 // --------------------------------------------------------------------------

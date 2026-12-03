@@ -18,9 +18,9 @@ serve the internal directory. Server connection settings are edited on
 the selected server. Login tries enabled servers in order and denies the
 client when none accepts. OpenLDAP entries can be added and changed when
 `ldap_writeback` is set in the config file. Active Directory is
-browse-only. `admin` cannot be deleted. The **Authorization** tab maps
-LDAP group DNs to Factum roles, and sets a default role for users who
-match no group. See [Directory](directory.md).
+browse-only. The last account with the admin role cannot be deleted. The
+**Authorization** tab maps LDAP group DNs to Factum roles, and sets a
+default role for users who match no group. See [Directory](directory.md).
 
 ## Settings → Factum
 

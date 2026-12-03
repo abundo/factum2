@@ -7,6 +7,9 @@ here (`dev/release-notes.sh`); the full list is `git log <previous tag>..<tag>`.
 
 ### Fixed
 
+- Directory shows Delete for an account that holds the admin role when
+  another admin account remains. The last admin still cannot be deleted
+  or lose that role.
 - Editing a platform shows Save, including platforms synced from NetBox.
   The name is replaced on the next sync. A slug that does not match the
   name is kept, so the driver key can stay `eos` while NetBox calls the

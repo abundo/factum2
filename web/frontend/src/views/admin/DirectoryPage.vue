@@ -229,7 +229,8 @@ const menuItems = computed(() => {
   }
   if (kind === 'server') items.push({ id: 'delete', label: 'Delete', danger: true })
   if (kind === 'ou') items.push({ id: 'delete', label: 'Delete', danger: true })
-  if (kind === 'user' && !isAdmin(node)) items.push({ id: 'delete', label: 'Delete', danger: true })
+  if (kind === 'user' && !isLastAdmin(node))
+    items.push({ id: 'delete', label: 'Delete', danger: true })
   if ((kind === 'person' || kind === 'group') && nodeWritable(node)) {
     items.push({ id: 'delete', label: 'Delete', danger: true })
   }
@@ -412,7 +413,10 @@ function ldapNodeKey(serverId, dn) {
 function renderCell(e) {
   for (const col of Object.values(e.renderColInfosById ?? {})) {
     if (col.id === 'kind') {
-      col.elem.textContent = ldapKindLabel(e.node.data?.kind || e.node.type, e.node.data?.object_class)
+      col.elem.textContent = ldapKindLabel(
+        e.node.data?.kind || e.node.type,
+        e.node.data?.object_class,
+      )
     }
   }
 }
@@ -915,8 +919,20 @@ function roleNames(row) {
     .filter(Boolean)
 }
 
-function isAdmin(row) {
+function accountIsAdmin(row) {
+  if (!row) return false
+  if ((row.roles ?? []).includes('admin')) return true
   return roleNames(row).includes('admin')
+}
+
+// The last account that holds admin stays. Removing it would leave nobody
+// who can grant the role again.
+function isLastAdmin(row) {
+  const id = row?.id || row?.user_id
+  if (!id) return false
+  const saved = users.value.find((u) => u.id === id)
+  if (!saved || !accountIsAdmin(saved)) return false
+  return !users.value.some((u) => u.id !== id && accountIsAdmin(u))
 }
 
 async function guardEdits() {
@@ -1176,7 +1192,7 @@ function saveUser() {
 async function performDeleteUser(target) {
   const row = target || user.value
   const id = row?.id || row?.user_id
-  if (!id || isAdmin(row)) return
+  if (!id || isLastAdmin(row)) return
   if (!(await confirmDelete(`user ${row.username}`))) return
   userDeleting.value = true
   deleteUser(id)
@@ -2121,7 +2137,7 @@ onBeforeUnmount(() => {
               </UFormField>
               <div class="flex gap-2">
                 <UButton
-                  v-if="user.id && !isAdmin(user)"
+                  v-if="user.id && !isLastAdmin(user)"
                   label="Delete"
                   icon="i-lucide-trash"
                   color="error"
@@ -2129,6 +2145,9 @@ onBeforeUnmount(() => {
                   :loading="userDeleting"
                   @click="performDeleteUser()"
                 />
+                <small v-else-if="user.id" class="text-muted-color">
+                  The last account with the admin role cannot be deleted.
+                </small>
               </div>
             </form>
 
@@ -2189,7 +2208,9 @@ onBeforeUnmount(() => {
               class="flex flex-col gap-4"
               @submit.prevent="savePerson"
             >
-              <h5 class="m-0">{{ person.dn ? person.object_class || 'inetOrgPerson' : 'New inetOrgPerson' }}</h5>
+              <h5 class="m-0">
+                {{ person.dn ? person.object_class || 'inetOrgPerson' : 'New inetOrgPerson' }}
+              </h5>
               <p v-if="personLoading" class="text-sm text-muted-color">Loading…</p>
               <UAlert
                 v-if="person.dn && !person.editable && !personLoading"
@@ -2198,108 +2219,114 @@ onBeforeUnmount(() => {
                 title="This entry is shown read-only. Factum edits inetOrgPerson on an OpenLDAP server when ldap_writeback or the server bind account can write."
               />
               <template v-if="!personLoading">
-              <UFormField label="Parent">
-                <UInput :model-value="personParent()" readonly class="w-full font-mono" />
-                <small class="text-muted-color">
-                  ou= is an organizationalUnit. container is a different Active Directory class.
-                </small>
-              </UFormField>
-              <UFormField label="Username">
-                <UInput
-                  v-model.trim="person.uid"
-                  :disabled="!person.editable"
-                  :color="submitted && !person.uid?.trim() ? 'error' : undefined"
-                  :highlight="submitted && !person.uid?.trim()"
-                  autofocus
-                  class="w-full"
-                />
-                <small v-if="submitted && !person.uid?.trim()" class="text-red-500"
-                  >Username is required.</small
-                >
-              </UFormField>
-              <UFormField label="Name">
-                <UInput v-model="person.cn" :disabled="!person.editable" class="w-full" />
-                <small v-if="submitted && !person.cn?.trim()" class="text-red-500"
-                  >Name is required.</small
-                >
-              </UFormField>
-              <UFormField label="Surname">
-                <UInput v-model="person.sn" :disabled="!person.editable" class="w-full" />
-                <small class="text-muted-color">OpenLDAP requires a surname (sn).</small>
-                <small v-if="submitted && !person.sn?.trim()" class="text-red-500"
-                  >Surname is required.</small
-                >
-              </UFormField>
-              <UFormField label="Email" :hint="emailAttr(person.server_id)">
-                <UInput
-                  v-model="person.mail"
-                  :disabled="!person.editable"
-                  autocomplete="off"
-                  class="w-full"
-                />
-              </UFormField>
-              <UFormField label="Display name">
-                <UInput v-model="person.display_name" :disabled="!person.editable" class="w-full" />
-              </UFormField>
-              <UFormField label="Mobile">
-                <UInput v-model="person.mobile" :disabled="!person.editable" class="w-full" />
-              </UFormField>
-              <UFormField label="memberOf">
-                <div class="flex flex-col gap-2">
-                  <div
-                    v-for="groupDn in person.groups ?? []"
-                    :key="groupDn"
-                    class="flex items-center gap-2"
+                <UFormField label="Parent">
+                  <UInput :model-value="personParent()" readonly class="w-full font-mono" />
+                  <small class="text-muted-color">
+                    ou= is an organizationalUnit. container is a different Active Directory class.
+                  </small>
+                </UFormField>
+                <UFormField label="Username">
+                  <UInput
+                    v-model.trim="person.uid"
+                    :disabled="!person.editable"
+                    :color="submitted && !person.uid?.trim() ? 'error' : undefined"
+                    :highlight="submitted && !person.uid?.trim()"
+                    autofocus
+                    class="w-full"
+                  />
+                  <small v-if="submitted && !person.uid?.trim()" class="text-red-500"
+                    >Username is required.</small
                   >
-                    <span class="min-w-0 flex-1 truncate font-mono text-sm" :title="groupDn">{{
-                      groupDn
-                    }}</span>
+                </UFormField>
+                <UFormField label="Name">
+                  <UInput v-model="person.cn" :disabled="!person.editable" class="w-full" />
+                  <small v-if="submitted && !person.cn?.trim()" class="text-red-500"
+                    >Name is required.</small
+                  >
+                </UFormField>
+                <UFormField label="Surname">
+                  <UInput v-model="person.sn" :disabled="!person.editable" class="w-full" />
+                  <small class="text-muted-color">OpenLDAP requires a surname (sn).</small>
+                  <small v-if="submitted && !person.sn?.trim()" class="text-red-500"
+                    >Surname is required.</small
+                  >
+                </UFormField>
+                <UFormField label="Email" :hint="emailAttr(person.server_id)">
+                  <UInput
+                    v-model="person.mail"
+                    :disabled="!person.editable"
+                    autocomplete="off"
+                    class="w-full"
+                  />
+                </UFormField>
+                <UFormField label="Display name">
+                  <UInput
+                    v-model="person.display_name"
+                    :disabled="!person.editable"
+                    class="w-full"
+                  />
+                </UFormField>
+                <UFormField label="Mobile">
+                  <UInput v-model="person.mobile" :disabled="!person.editable" class="w-full" />
+                </UFormField>
+                <UFormField label="memberOf">
+                  <div class="flex flex-col gap-2">
+                    <div
+                      v-for="groupDn in person.groups ?? []"
+                      :key="groupDn"
+                      class="flex items-center gap-2"
+                    >
+                      <span class="min-w-0 flex-1 truncate font-mono text-sm" :title="groupDn">{{
+                        groupDn
+                      }}</span>
+                      <UButton
+                        v-if="person.editable"
+                        icon="i-lucide-x"
+                        color="neutral"
+                        variant="ghost"
+                        size="sm"
+                        aria-label="Remove group"
+                        @click="removePersonGroup(groupDn)"
+                      />
+                    </div>
                     <UButton
                       v-if="person.editable"
-                      icon="i-lucide-x"
+                      label="Add group"
+                      icon="i-lucide-plus"
                       color="neutral"
-                      variant="ghost"
                       size="sm"
-                      aria-label="Remove group"
-                      @click="removePersonGroup(groupDn)"
+                      class="self-start"
+                      @click="openBrowser('person-groups')"
                     />
+                    <small class="text-muted-color"
+                      >Direct groups. Nested groups are not listed.</small
+                    >
                   </div>
-                  <UButton
-                    v-if="person.editable"
-                    label="Add group"
-                    icon="i-lucide-plus"
-                    color="neutral"
-                    size="sm"
-                    class="self-start"
-                    @click="openBrowser('person-groups')"
+                </UFormField>
+                <UFormField v-if="person.editable" label="Password">
+                  <PasswordInput
+                    v-model="person.password"
+                    :color="submitted && !person.dn && !person.password ? 'error' : undefined"
+                    :highlight="submitted && !person.dn && !person.password"
                   />
-                  <small class="text-muted-color">Direct groups. Nested groups are not listed.</small>
+                  <small v-if="submitted && !person.dn && !person.password" class="text-red-500"
+                    >Password is required.</small
+                  >
+                  <small v-else-if="person.dn" class="text-muted-color"
+                    >Leave blank to keep the current password.</small
+                  >
+                </UFormField>
+                <div class="flex gap-2">
+                  <UButton
+                    v-if="person.dn && person.editable"
+                    label="Delete"
+                    icon="i-lucide-trash"
+                    color="error"
+                    variant="ghost"
+                    :loading="personDeleting"
+                    @click="performDeletePerson()"
+                  />
                 </div>
-              </UFormField>
-              <UFormField v-if="person.editable" label="Password">
-                <PasswordInput
-                  v-model="person.password"
-                  :color="submitted && !person.dn && !person.password ? 'error' : undefined"
-                  :highlight="submitted && !person.dn && !person.password"
-                />
-                <small v-if="submitted && !person.dn && !person.password" class="text-red-500"
-                  >Password is required.</small
-                >
-                <small v-else-if="person.dn" class="text-muted-color"
-                  >Leave blank to keep the current password.</small
-                >
-              </UFormField>
-              <div class="flex gap-2">
-                <UButton
-                  v-if="person.dn && person.editable"
-                  label="Delete"
-                  icon="i-lucide-trash"
-                  color="error"
-                  variant="ghost"
-                  :loading="personDeleting"
-                  @click="performDeletePerson()"
-                />
-              </div>
               </template>
             </form>
 
@@ -2320,83 +2347,87 @@ onBeforeUnmount(() => {
                 title="This group is shown read-only. Factum edits groupOfNames, groupOfUniqueNames, and posixGroup on an OpenLDAP server."
               />
               <template v-if="!groupLoading">
-              <UFormField label="Parent">
-                <UInput
-                  :model-value="group.dn ? parentOfDN(group.dn) : group.parent_dn"
-                  readonly
-                  class="w-full font-mono"
-                />
-                <small class="text-muted-color">
-                  ou= is an organizationalUnit. container is a different Active Directory class.
-                </small>
-              </UFormField>
-              <UFormField label="Name">
-                <UInput
-                  v-model.trim="group.cn"
-                  :disabled="!group.editable"
-                  :color="submitted && !group.cn?.trim() ? 'error' : undefined"
-                  :highlight="submitted && !group.cn?.trim()"
-                  autofocus
-                  class="w-full"
-                />
-                <small v-if="submitted && !group.cn?.trim()" class="text-red-500"
-                  >Name is required.</small
-                >
-              </UFormField>
-              <UFormField label="Description">
-                <UTextarea
-                  v-model="group.description"
-                  :disabled="!group.editable"
-                  :rows="3"
-                  class="w-full"
-                />
-              </UFormField>
-              <UFormField :label="group.member_attr || 'member'">
-                <div class="flex flex-col gap-2">
-                  <div
-                    v-for="member in group.members ?? []"
-                    :key="member"
-                    class="flex items-center gap-2"
+                <UFormField label="Parent">
+                  <UInput
+                    :model-value="group.dn ? parentOfDN(group.dn) : group.parent_dn"
+                    readonly
+                    class="w-full font-mono"
+                  />
+                  <small class="text-muted-color">
+                    ou= is an organizationalUnit. container is a different Active Directory class.
+                  </small>
+                </UFormField>
+                <UFormField label="Name">
+                  <UInput
+                    v-model.trim="group.cn"
+                    :disabled="!group.editable"
+                    :color="submitted && !group.cn?.trim() ? 'error' : undefined"
+                    :highlight="submitted && !group.cn?.trim()"
+                    autofocus
+                    class="w-full"
+                  />
+                  <small v-if="submitted && !group.cn?.trim()" class="text-red-500"
+                    >Name is required.</small
                   >
-                    <span class="min-w-0 flex-1 truncate font-mono text-sm">{{ member }}</span>
+                </UFormField>
+                <UFormField label="Description">
+                  <UTextarea
+                    v-model="group.description"
+                    :disabled="!group.editable"
+                    :rows="3"
+                    class="w-full"
+                  />
+                </UFormField>
+                <UFormField :label="group.member_attr || 'member'">
+                  <div class="flex flex-col gap-2">
+                    <div
+                      v-for="member in group.members ?? []"
+                      :key="member"
+                      class="flex items-center gap-2"
+                    >
+                      <span class="min-w-0 flex-1 truncate font-mono text-sm">{{ member }}</span>
+                      <UButton
+                        v-if="group.editable"
+                        icon="i-lucide-x"
+                        color="neutral"
+                        variant="ghost"
+                        size="sm"
+                        aria-label="Remove member"
+                        @click="removeMember(member)"
+                      />
+                    </div>
                     <UButton
                       v-if="group.editable"
-                      icon="i-lucide-x"
+                      label="Add member"
+                      icon="i-lucide-plus"
                       color="neutral"
-                      variant="ghost"
                       size="sm"
-                      aria-label="Remove member"
-                      @click="removeMember(member)"
+                      class="self-start"
+                      @click="openBrowser('group-members')"
                     />
+                    <small
+                      v-if="
+                        submitted &&
+                        group.member_attr !== 'memberUid' &&
+                        !(group.members ?? []).length
+                      "
+                      class="text-red-500"
+                    >
+                      A groupOfNames group needs at least one member.
+                    </small>
                   </div>
+                </UFormField>
+                <div class="flex gap-2">
                   <UButton
-                    v-if="group.editable"
-                    label="Add member"
-                    icon="i-lucide-plus"
-                    color="neutral"
-                    size="sm"
-                    class="self-start"
-                    @click="openBrowser('group-members')"
+                    v-if="group.dn && group.editable"
+                    label="Delete"
+                    icon="i-lucide-trash"
+                    color="error"
+                    variant="ghost"
+                    :loading="groupDeleting"
+                    @click="performDeleteGroup()"
                   />
-                  <small
-                    v-if="submitted && group.member_attr !== 'memberUid' && !(group.members ?? []).length"
-                    class="text-red-500"
-                  >
-                    A groupOfNames group needs at least one member.
-                  </small>
                 </div>
-              </UFormField>
-              <div class="flex gap-2">
-                <UButton
-                  v-if="group.dn && group.editable"
-                  label="Delete"
-                  icon="i-lucide-trash"
-                  color="error"
-                  variant="ghost"
-                  :loading="groupDeleting"
-                  @click="performDeleteGroup()"
-                />
-              </div>
               </template>
             </form>
           </div>
