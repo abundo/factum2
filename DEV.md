@@ -245,8 +245,8 @@ process uses — often root's key on the primary — and that public key
 belongs in `factum`'s `authorized_keys` on each worker.
 
 On a production primary with no source tree, put the installer in
-`/etc/factum2` and pick a published GitHub release (see [README.md §
-Quickstart](README.md#production-github-release)):
+`/etc/factum2` and pick a published GitHub release (see
+[Production install](docs/install/index.md)):
 
 ```sh
 sudo mkdir -p /etc/factum2
@@ -596,6 +596,6 @@ large"}` without putting that body on the websocket (gorilla would close
   See `AGENTS.md`'s "Sync jobs" bullet for how the agent decides a stdout
   line is a structured event rather than plain text.
 
-See [README.md § Installing a worker node](README.md#installing-a-worker-node)
-for how to set up a `factum2-worker` instance on a remote host (inbound
-`/hub` only, group `factum`, when `:443` may close).
+See [Worker nodes](docs/install/workers.md) for how to set up a
+`factum2-worker` instance on a remote host (inbound `/hub` only, group
+`factum`, when `:443` may close).

@@ -59,10 +59,15 @@ updates, or removes customers, services, or contacts, Factum emails that
 list. A sync with no changes does not send mail. The message uses the
 SMTP settings on Settings → Factum → Email.
 
-NetBox also has a webhook secret (HMAC on
-`POST /api/netbox-webhook`) and options to sync Factum customers to
-NetBox tenants and Factum contacts to NetBox contacts (assigned onto
-the matching tenant when that tenant exists).
+NetBox also has a webhook secret. Paste the same secret on the NetBox
+webhook that posts to Factum, and subscribe create, update, and delete
+for devices, device roles, virtual chassis, interfaces, cables, sites,
+regions, locations, virtual machines and their interfaces, IP addresses,
+prefixes, ASN ranges, ASNs, and route targets. A change then shows up
+here after a short quiet period. Customers and contacts are pushed to
+NetBox tenants and contacts when those options are on (a contact is
+assigned to the matching tenant when that tenant exists). The customer
+and contact copy is part of the full sync.
 
 When NetBox is enabled, jobs show two NetBox targets. **Netbox** is the
 full inventory sync; schedule it a few times a day. **Netbox changes**

@@ -3,128 +3,141 @@
 The major changes in each release. A release's notes on GitHub are its section
 here (`dev/release-notes.sh`); the full list is `git log <previous tag>..<tag>`.
 
-## Unreleased
-
-### Fixed
-
-- Creating a prefix from Pick IP address keeps the rest of the prefix
-  tree. The new prefix is expanded in place. The tree is no longer
-  replaced by a search for that prefix.
-- Directory shows Delete for an account that holds the admin role when
-  another admin account remains. The last admin still cannot be deleted
-  or lose that role.
-- Editing a platform shows Save, including platforms synced from NetBox.
-  The name is replaced on the next sync. A slug that does not match the
-  name is kept, so the driver key can stay `eos` while NetBox calls the
-  platform Arista EOS. Delete stays limited to Factum-created platforms.
-- NetBox sync looks up virtual chassis in `virtual_chassis`. GORM was
-  querying `virtual_chasses`, which does not exist.
-- Creating a device in NetBox reuses the interfaces NetBox already made
-  from the device type. Posting those names again returned
-  "Interface with this Device and Name already exists."
-
-### Changed
-
-- Profile has a sort language for lists ordered in the browser. Empty
-  follows the browser language. Swedish, English, and the other Nordic
-  languages override it. Database order is unchanged.
-- Assign IP uses the same prefix tree as IPAM → Prefixes: namespaces, VRFs,
-  and prefixes, with Name, Kind, and Description. The DHCP column is no
-  longer on that tree. Adding an IP on a device interface uses that same
-  tree, not only prefixes in the interface VRF.
-- NetBox prefix sync copies status, role, is a pool, tenant, and comment.
-  The tenant is stored as the Factum customer: the tenant `source`
-  `factum:<id>` wins, and otherwise a tenant name that matches exactly
-  one customer is used. Editing a prefix in the Netbox namespace writes
-  description, status, role, is a pool, customer, and comment back to
-  NetBox. A role name that does not exist yet is created. The customer
-  is the NetBox tenant.
-- The device detail shows whether that device also exists in NetBox.
-  **In NetBox** means the Factum row is linked to a NetBox device.
-  **Not in NetBox** means it exists only in Factum. The badge is in the
-  dialog title and on the overview.
-- The new-device wizard asks whether to create the device in NetBox on
-  the manufacturer and device type step. Name is marked required. Site
-  and role are marked required when the device is also created in NetBox.
-- The new-device wizard sets **VM** on the first step. A virtual machine
-  has no manufacturer or device type. Start on boot, vCPUs, memory (MB),
-  and disk (MB) are in a **Virtual machine** section on the second step.
-  A physical device shows its device type in a **Device** section there.
-  A virtual machine can be created in NetBox. An existing device stays a
-  virtual machine or a physical device.
-- NetBox sync copies a device type's default platform onto the Factum
-  device type. Clearing that default in NetBox clears it here. Creating
-  a device fills that platform in.
+## v1.7.0
 
 ### New
 
-- Device sync reads a FortiGate (platform `fortios`) over SSH: links and
-  addresses from `show system interface` and `diagnose ip`/`ipv6 address
-list`, and LLDP from `diagnose lldprx` (`diagnose lldp rx` on FortiOS
-  7.6.3+). LAG members that learn the same remote port are cabled on the
-  aggregate. The driver answers a `--More--` prompt on that SSH session.
-  FortiOS has no per-session pager command, so `config system console`
-  is left unchanged. The read-only admin profile is in the user settings
-  doc.
-- Device sync reads a Linux host (platform `linux`) over SSH: links,
-  addresses, bridges, and bonds via `ip -json`, and LLDP via `lldpcli`.
-  If `lldpcli` fails and the credential has an SNMP community, LLDP-MIB
-  is used. lldpd answers SNMP only when its AgentX subagent is enabled.
-- **Tools → Software** can view and edit a text file in a large window.
-  Markdown files (`.md`) open in the markdown editor. Save writes the
-  text back to the repository.
-- Creating or editing a Factum device picks its role from **DCIM → Device
-  roles**. Creating a device fills the platform from the device type.
-- **Devices → New** and **Provisioning → Config → New device** create a
-  device from its manufacturer and type, then its fields, then its
-  interface templates. Each interface can take an address from the prefix
-  tree. Search matches the prefix, description, VRF, and namespace.
-  Saving with no primary IP asks whether to continue or go back. When
-  NetBox is configured, **Also create in NetBox** creates the device,
-  interfaces, and addresses there and links the Factum row. A NetBox
-  failure leaves no Factum device.
-- NetBox rendered config context `snmp.community_ro` is stored on the
-  device. Prometheus writes one snmp_exporter auth per distinct community
-  (`worker.paths.prometheus_auths_file`) and selects it on that target.
-  Icinga polls that community for the device. LibreNMS creates and updates
-  the device with it. An empty value keeps the destination default.
+- Destinations → Common is one ignore list and one role list for DNS,
+  Icinga, LibreNMS, Oxidized, and Prometheus. A destination that leaves
+  its own list empty follows Common, so a filter is maintained in one
+  place. Ignored interfaces match a regular expression: DNS skips those
+  records, Icinga skips the interface check, Prometheus does not store
+  the samples, and LibreNMS turns alerting off. Roles enabled limits
+  DNS, Icinga, Oxidized, and Prometheus to devices whose role matches,
+  and tells LibreNMS to alert on a matching interface role.
+- DCIM → Device roles is the catalog of roles. A role can exist only in
+  Factum, or be created, renamed, and deleted in NetBox. NetBox sync
+  leaves a Factum-only role alone. A role that a device still uses
+  cannot be deleted. A rename in NetBox follows the devices that use
+  it. RADIUS can offer a role before any device has it, so a login
+  policy does not wait for the first device of that kind.
+- A NetBox virtual chassis appears in Factum. A ROADM keeps its shelf
+  controller and one device per degree, with position, in the device
+  list and the device dialog. The shelf reads as one system.
+- IPAM shows NetBox ASN ranges, ASNs, and route targets. ASNs is one
+  page with tabs for ranges and numbers. Route targets has its own
+  page, next to the prefixes they belong with.
+- Device sync reads a FortiGate. Interfaces, addresses, and neighbors
+  become inventory and cables, including a LAG whose members see the
+  same remote port. The firewall does not have to be typed in by hand.
+- Device sync reads a Linux host. Interfaces, addresses, bridges, and
+  bonds come from the host, and neighbors become cables. When the host
+  has no LLDP client, SNMP is used if the sync credential has a
+  community.
+- Tools → Software opens a text file in a large editor. Markdown opens
+  in the markdown editor, and Save writes it back. A note in the
+  software repository can be corrected on the page.
+- Devices → New builds a device in one pass: manufacturer and type,
+  then the fields, then an address on each interface from the prefix
+  tree. The same wizard is at Provisioning → Config → New device.
+  Manufacturers are alphabetical. The role comes from Device roles, and
+  the platform comes from the device type. With NetBox configured,
+  Also create in NetBox creates the device, its interfaces, and those
+  addresses there and links them. If NetBox refuses, Factum keeps
+  nothing from that attempt. Saving with no primary address asks
+  whether to continue.
+- A device can carry its own SNMP community from NetBox. Prometheus,
+  Icinga, and LibreNMS use it for that device. A device without one
+  keeps the destination default, so a shared community still works and
+  a device that differs needs no separate monitoring setup.
+- A prefix page lists the addresses in that prefix and the device and
+  interface that hold each one.
+- A new IPv4 /29, /30, or /31 is described with the devices that have
+  an address in it. A link subnet is recognizable from that
+  description. Larger prefixes are left blank.
+
+### Changed
+
+- Profile has a sort language for lists in the browser. Leave it empty
+  to follow the browser, so a Swedish browser orders å, ä, ö after z.
+  Swedish, English, or another Nordic language overrides that. Stored
+  order is unchanged.
+- Assign IP uses the same tree as IPAM → Prefixes: namespaces, VRFs,
+  and prefixes, with name, kind, and description. Search matches the
+  prefix, the description, the VRF, and the namespace. An address on
+  an interface can come from any prefix in that tree, so the right
+  block stays visible when it sits in another VRF. VRFs are listed
+  before the prefixes inside them.
+- Prefixes from NetBox keep status, role, whether the prefix is a pool,
+  the customer, and the comment. The customer is the NetBox tenant when
+  that tenant is already this customer, or when the name matches one
+  customer. Editing a prefix in the NetBox namespace writes those
+  fields back, and creates a role that does not exist yet. One edit
+  updates both sides.
+- Edits and deletes in Factum are written back to NetBox when the row
+  already lives there: customers and sites, devices and racks, and
+  IPAM. That includes device fields such as Oxidized backup, and the
+  default platform on a device type. Something added under a NetBox
+  site is created in NetBox too. The device dialog shows In NetBox or
+  Not in NetBox in the title and on the overview, so a local-only
+  device is obvious.
+- The new-device wizard asks on the first step whether the device is
+  also created in NetBox. Name is required. Site and role are required
+  only in that case.
+- The wizard can create a virtual machine. Mark VM on the first step.
+  A VM has no manufacturer or device type. The next step records start
+  on boot, vCPUs, memory, and disk, and can create the VM in NetBox.
+  An existing device stays a VM or a physical device.
+- A device type brings its default platform from NetBox. Clearing the
+  default there clears it here. A new device starts with that platform
+  filled in, so the driver matches the hardware you picked.
+- Network map sits under Infrastructure, with racks and floor plans. A
+  site ring keeps its size while you zoom. A busier site gets a larger
+  ring, and the outline stays a thin line, so names remain readable.
+- The config tree lists regions, sites, and locations before the
+  devices in them.
+- Live device configuration is under Tools, with packet capture and
+  software.
+- Config, Maintenance, DNS, Certificates, and Jobs are shown to
+  administrators. Operators keep Provisioning → Services. Unfinished
+  areas stay out of the operator menu. Collapsing a section inside
+  Admin leaves Admin open.
+- The device dashboard shows address, site, hardware, OS, and the
+  system description in one table, each on a single line. Uptime stays
+  correct after the counter has wrapped, past about 497 days. Outbound
+  traffic on the mirrored graphs stays a positive rate.
+
+### Removed
+
+- The DHCP column is gone from the prefix tree used to assign an
+  address. The tree matches IPAM → Prefixes.
+
+### Fixed
+
+- Creating a prefix from Pick IP address leaves the rest of the tree
+  in place and expands the new prefix. The page stays on the tree you
+  were browsing.
+- Directory can delete an admin account while another admin remains.
+  The last admin still cannot be deleted or lose that role, so the
+  system cannot be locked out.
+- A platform can be saved, including one that came from NetBox. The
+  next sync replaces the name and keeps a slug you set yourself, so
+  the driver can stay EOS while NetBox calls the platform Arista EOS.
+  Only a platform created in Factum can be deleted.
+- Virtual chassis sync finds the chassis again. Membership shows on
+  the device.
+- Creating a device in NetBox uses the interfaces the device type
+  already created. The create completes with those interfaces in place.
+- An Oxidized fetch that fails shows the reason.
+- A packet capture can be started again right after it is stopped.
+  Factum waits until the switch has removed the previous mirror, and
+  the new capture runs.
+
 
 ## v1.6.0
 
 ### New
 
-- Admin → Destinations → Common, after Certificates, holds shared ignore
-  lists for devices, models, platforms, manufacturers, and interfaces,
-  plus Roles enabled. DNS, Icinga, LibreNMS, Oxidized, and Prometheus
-  have the same six fields and use the Common list when their own
-  matching field is empty. Ignore interfaces is regular expressions:
-  DNS omits those interface records, Icinga omits the interface check,
-  Prometheus drops matching samples, and LibreNMS turns alerting off.
-  Roles enabled is regular expressions. DNS, Icinga, Oxidized, and
-  Prometheus include a device only when its role matches a non-empty
-  list. LibreNMS uses the list to turn alerting on for a matching
-  interface role.
-- Device roles can be created in Factum only, or created, renamed, and
-  deleted in NetBox from **DCIM → Device roles**. A Factum-only role is
-  left alone by NetBox sync. A role that is still assigned to a device
-  cannot be deleted.
-- NetBox device roles sync into Factum. A full sync stores every
-  `dcim.device-role`. A role rename updates devices that still point
-  at that NetBox role. RADIUS lists those roles, including a role no
-  device uses yet. `factum2-netbox check --update` adds
-  `dcim.devicerole` to the webhook event rule. A role change queues a
-  delta sync.
-- NetBox virtual chassis sync into Factum. A ROADM modeled as a virtual
-  chassis keeps its shelf controller (the NetBox master) and one device
-  per degree, with position. The device list and the device dialog show
-  that membership. `factum2-netbox check --update` adds
-  `dcim.virtualchassis` to the webhook event rule. A chassis change
-  queues a delta sync, which refetches the member devices.
-- NetBox ASN ranges, ASNs, and route targets sync into IPAM. ASNs is one
-  page with tabs for ranges and numbers. Route targets is its own page.
-  `factum2-netbox check --update` adds `ipam.asnrange`, `ipam.asn`, and
-  `ipam.routetarget` to the webhook event rule. A change queues the same
-  delta sync as a prefix change.
 - Sign-in accepts an email address as well as a username.
 - OpenLDAP people and groups, including memberships, can be added and
   changed from Admin → Directory when write-back is configured. A person
@@ -160,9 +173,8 @@ list`, and LLDP from `diagnose lldprx` (`diagnose lldp rx` on FortiOS
 - SQL slower than 200 ms is logged at debug, so it stays out of the GUI
   log.
 - The example Prometheus device dashboard shows the identity in one
-  panel, as a table of address, site, hardware, OS, and
-  sysDescr. Each interface is listed once. Line breaks inside sysDescr
-  are collapsed to spaces, so the version stays on one line.
+  panel, and address, site, hardware, OS, and sysDescr. Each interface
+  is listed once.
 
 ### Fixed
 
@@ -173,22 +185,11 @@ list`, and LLDP from `diagnose lldprx` (`diagnose lldp rx` on FortiOS
 
 ### Upgrading
 
-- Install applies goose migrations `00047` and `00048`. `00047` stores
-  NetBox device roles and fills them from devices already synced.
-  `00048` lets a Factum-only role and a NetBox role share a slug. Run
-  `factum2-web migrate` before the next NetBox sync.
-- Run `factum2-netbox check --update` so the webhook event rule includes
-  `dcim.devicerole`.
 - Install applies goose migration `00044`. It stores the Prometheus
   Ignore interfaces list. Run `factum2-web migrate` before the next
   Prometheus sync. An empty list keeps every interface.
 - Run `factum2-netbox check --update` so the webhook event rule includes
   `virtualization.virtualmachine` and `virtualization.vminterface`.
-- Install applies goose migration `00045`. It stores NetBox ASN ranges,
-  ASNs, and route targets. Run `factum2-web migrate` before the next
-  NetBox sync.
-- Run `factum2-netbox check --update` so the webhook event rule includes
-  `ipam.asnrange`, `ipam.asn`, and `ipam.routetarget`.
 
 ## v1.5.0
 

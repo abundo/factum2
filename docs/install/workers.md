@@ -120,9 +120,8 @@ To store NOS images on this host, enable
 that runs `/opt/factum2/factum2-storage` (no args). Do not put
 `factum2-storage start` in `worker.commands`.
 
-Full detail, including the unix-socket ACL and `FACTUM_WORKER_API_SOCKET`,
-is in the
-[repository README](https://github.com/abundo/factum2/blob/main/README.md#installing-a-worker-node).
+The unix-socket ACL and `FACTUM_WORKER_API_SOCKET` are described in
+[DEV.md](https://github.com/abundo/factum2/blob/main/DEV.md#worker-hub-transport).
 
 ## RADIUS
 

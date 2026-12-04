@@ -7,9 +7,8 @@ The copy at `/etc/factum2/install.py` is only a launcher: after you pick a
 tag it runs **that release's** `install.py` so install steps match those
 binaries.
 
-The same steps are in the
-[repository README](https://github.com/abundo/factum2/blob/main/README.md)
-if you prefer to work from a clone.
+The [repository README](https://github.com/abundo/factum2/blob/main/README.md)
+is the overview. This page is the install.
 
 ## 1. PostgreSQL
 
