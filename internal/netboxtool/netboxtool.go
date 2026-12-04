@@ -2051,11 +2051,15 @@ func (nb *NetboxClient) GetPrefix(prefix string) (*NBPrefix, error) {
 	return page.Results[0].toNBPrefix(), nil
 }
 
-// CreatePrefix creates a new prefix with status "active".
-func (nb *NetboxClient) CreatePrefix(prefix string) (*NBPrefix, error) {
+// CreatePrefix creates a new prefix with status "active". An empty
+// description is omitted. NetBox limits description to 200 characters.
+func (nb *NetboxClient) CreatePrefix(prefix, description string) (*NBPrefix, error) {
 	payload := map[string]any{
 		"prefix": prefix,
 		"status": "active",
+	}
+	if description != "" {
+		payload["description"] = description
 	}
 	var result netboxPrefixREST
 	if err := nb.restPost("/api/ipam/prefixes/", payload, &result); err != nil {

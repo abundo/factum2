@@ -34,7 +34,7 @@ type NetboxAPI interface {
 	UpdateCableTermination(cableID uint, side int, interfaceID uint) error
 
 	GetPrefix(prefix string) (*netboxtool.NBPrefix, error)
-	CreatePrefix(prefix string) (*netboxtool.NBPrefix, error)
+	CreatePrefix(prefix, description string) (*netboxtool.NBPrefix, error)
 
 	GetVlanGroup(name string) (*netboxtool.NBVlanGroup, error)
 	CreateVlanGroup(name, slug string) (*netboxtool.NBVlanGroup, error)
@@ -293,10 +293,11 @@ func (m *NetboxMgr) SetConnectionTermination(device *models.Device, cable *netbo
 // ----- Prefix -----
 
 // EnsurePrefix creates prefix (a CIDR network literal) if it doesn't
-// already exist. Locked because it's a check-then-create: two devices whose
-// addresses fall in the same prefix, synced concurrently, would otherwise
-// both see it missing and race to create it.
-func (m *NetboxMgr) EnsurePrefix(prefix string) error {
+// already exist. description is written only on create; an existing prefix
+// is left unchanged. Locked because it's a check-then-create: two devices
+// whose addresses fall in the same prefix, synced concurrently, would
+// otherwise both see it missing and race to create it.
+func (m *NetboxMgr) EnsurePrefix(prefix, description string) error {
 	m.sharedMu.Lock()
 	defer m.sharedMu.Unlock()
 	existing, err := m.api.GetPrefix(prefix)
@@ -306,11 +307,15 @@ func (m *NetboxMgr) EnsurePrefix(prefix string) error {
 	if existing != nil {
 		return nil
 	}
-	if _, err := m.api.CreatePrefix(prefix); err != nil {
+	if _, err := m.api.CreatePrefix(prefix, description); err != nil {
 		m.reporter.Emit(jobevent.Error, "create prefix %s: %v", prefix, err)
 		return err
 	}
-	m.reporter.Emit(jobevent.Info, "created prefix %s", prefix)
+	if description != "" {
+		m.reporter.Emit(jobevent.Info, "created prefix %s (%s)", prefix, description)
+	} else {
+		m.reporter.Emit(jobevent.Info, "created prefix %s", prefix)
+	}
 	return nil
 }
 

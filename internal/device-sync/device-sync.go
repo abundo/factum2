@@ -46,6 +46,10 @@ type FactumAPI interface {
 	// GetDeviceByName returns one device with interfaces/addresses
 	// populated.
 	GetDeviceByName(name string) (*models.Device, error)
+	// GetDevicesWithInterfaces returns every device with interfaces and
+	// addresses populated. Prefix creation uses it to name devices that
+	// already hold an address in a new /29, /30, or /31.
+	GetDevicesWithInterfaces() ([]*models.Device, error)
 	// ApplyOpticalInventory persists a driver's optical dump on the device.
 	ApplyOpticalInventory(deviceID uint, inv optical.Inventory) (*optical.ApplyResult, error)
 	// ForgetNetboxCable drops a connection device-sync has already deleted
@@ -91,6 +95,13 @@ type DeviceSync struct {
 	// that are both being synced in this run.
 	deviceCache   map[string]*models.Device
 	deviceCacheMu sync.Mutex
+
+	// factumPrefixNames is masked CIDR → device names from Factum that
+	// hold an address in that prefix. Loaded once, and only when a /29,
+	// /30, or /31 is created. Devices connected in this run are left out:
+	// their live config is the address list for those names.
+	factumPrefixNamesOnce sync.Once
+	factumPrefixNames     map[string]map[string]struct{}
 
 	// inventoryMaps is sync_source → netbox_type from cfgmgmt service
 	// types (ELINE→evpl, ELAN→vpls, L3VPN→vrf), fetched via
@@ -1596,7 +1607,8 @@ func (ds *DeviceSync) syncInterfaceVlans(pair *devicePair) {
 
 // syncPrefixes ensures a Netbox prefix exists for every network containing
 // an address just synced from this device, skipping host-only prefixes
-// (/32, /128).
+// (/32, /128). A new IPv4 /29, /30, or /31 is described with the device
+// names that hold an address in it.
 func (ds *DeviceSync) syncPrefixes(pair *devicePair) {
 	if externalInventory(pair.driver) {
 		return
@@ -1614,9 +1626,139 @@ func (ds *DeviceSync) syncPrefixes(pair *devicePair) {
 				continue
 			}
 			seen[key] = true
-			ds.nb.EnsurePrefix(key)
+			ds.nb.EnsurePrefix(key, ds.prefixDescription(network))
 		}
 	}
+}
+
+// prefixDescription is the NetBox description for a prefix created from
+// network. IPv4 /29, /30, and /31 list the devices that have an address
+// in the prefix (live config for this run, Factum for every other device).
+// Every other length is left blank.
+func (ds *DeviceSync) prefixDescription(network netip.Prefix) string {
+	if !linkPrefix(network) {
+		return ""
+	}
+	names := map[string]struct{}{}
+	for i := range ds.pairs {
+		pair := &ds.pairs[i]
+		if pair.nbDevice == nil || pair.nbDevice.Name == "" || pair.config == nil {
+			continue
+		}
+		if configHasPrefix(pair.config, network) {
+			names[pair.nbDevice.Name] = struct{}{}
+		}
+	}
+	for name := range ds.factumDevicesInPrefix(network) {
+		names[name] = struct{}{}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	sorted := make([]string, 0, len(names))
+	for name := range names {
+		sorted = append(sorted, name)
+	}
+	sort.Strings(sorted)
+	return joinWithin(sorted, ", ", netboxPrefixDescriptionMax)
+}
+
+// linkPrefix reports an IPv4 prefix whose description should name the
+// devices that use it. /31 and /30 are point-to-point; /29 is a small
+// shared subnet.
+func linkPrefix(network netip.Prefix) bool {
+	if !network.Addr().Is4() {
+		return false
+	}
+	switch network.Bits() {
+	case 29, 30, 31:
+		return true
+	default:
+		return false
+	}
+}
+
+func configHasPrefix(cfg *drivers.DeviceConfig, network netip.Prefix) bool {
+	if cfg == nil {
+		return false
+	}
+	for _, iface := range cfg.Interfaces {
+		for _, addr := range iface.IPAddresses {
+			if addr.Address.Masked() == network {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// factumDevicesInPrefix returns Factum device names, other than devices
+// connected in this run, that have an address in network. A connected
+// device's live config wins over the Factum snapshot, which does not yet
+// include addresses this run just wrote.
+func (ds *DeviceSync) factumDevicesInPrefix(network netip.Prefix) map[string]struct{} {
+	ds.factumPrefixNamesOnce.Do(func() {
+		ds.factumPrefixNames = map[string]map[string]struct{}{}
+		if ds.factum == nil {
+			return
+		}
+		devices, err := ds.factum.GetDevicesWithInterfaces()
+		if err != nil {
+			ds.reporter.Emit(jobevent.Warning, "prefix device names: %v", err)
+			return
+		}
+		live := map[string]struct{}{}
+		for i := range ds.pairs {
+			if ds.pairs[i].nbDevice != nil && ds.pairs[i].nbDevice.Name != "" {
+				live[ds.pairs[i].nbDevice.Name] = struct{}{}
+			}
+		}
+		for _, dev := range devices {
+			if dev == nil || dev.Name == "" {
+				continue
+			}
+			if _, ok := live[dev.Name]; ok {
+				continue
+			}
+			for _, iface := range dev.Interfaces {
+				for _, addr := range iface.Addresses {
+					p, err := netip.ParsePrefix(strings.TrimSpace(addr.Address))
+					if err != nil || !linkPrefix(p.Masked()) {
+						continue
+					}
+					key := p.Masked().String()
+					if ds.factumPrefixNames[key] == nil {
+						ds.factumPrefixNames[key] = map[string]struct{}{}
+					}
+					ds.factumPrefixNames[key][dev.Name] = struct{}{}
+				}
+			}
+		}
+	})
+	return ds.factumPrefixNames[network.String()]
+}
+
+// netboxPrefixDescriptionMax is NetBox ipam.Prefix.description.
+const netboxPrefixDescriptionMax = 200
+
+// joinWithin joins parts with sep and stops before the result would pass
+// max. A single part longer than max is cut to max.
+func joinWithin(parts []string, sep string, max int) string {
+	var b strings.Builder
+	for _, part := range parts {
+		next := part
+		if b.Len() > 0 {
+			next = sep + part
+		}
+		if b.Len()+len(next) > max {
+			if b.Len() == 0 && max > 0 {
+				b.WriteString(part[:max])
+			}
+			break
+		}
+		b.WriteString(next)
+	}
+	return b.String()
 }
 
 // ----- Inventory services (cfgmgmt SyncSource → NetBox) -----

@@ -69,8 +69,9 @@ type fakeNetboxAPI struct {
 	deletedCableIDs    []uint
 	terminationUpdates []cableTerminationUpdate
 
-	prefixesByCIDR  map[string]*netboxtool.NBPrefix
-	createdPrefixes []string
+	prefixesByCIDR    map[string]*netboxtool.NBPrefix
+	createdPrefixes   []string
+	createdPrefixDesc map[string]string
 
 	vlanGroupsByName   map[string]*netboxtool.NBVlanGroup
 	createdVlanGroups  []string
@@ -250,10 +251,14 @@ func (f *fakeNetboxAPI) GetPrefix(prefix string) (*netboxtool.NBPrefix, error) {
 	return f.prefixesByCIDR[prefix], nil
 }
 
-func (f *fakeNetboxAPI) CreatePrefix(prefix string) (*netboxtool.NBPrefix, error) {
+func (f *fakeNetboxAPI) CreatePrefix(prefix, description string) (*netboxtool.NBPrefix, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.createdPrefixes = append(f.createdPrefixes, prefix)
+	if f.createdPrefixDesc == nil {
+		f.createdPrefixDesc = map[string]string{}
+	}
+	f.createdPrefixDesc[prefix] = description
 	p := &netboxtool.NBPrefix{Prefix: prefix, Status: "active"}
 	f.prefixesByCIDR[prefix] = p
 	return p, nil
@@ -423,6 +428,10 @@ func newFakeFactumAPI() *fakeFactumAPI {
 }
 
 var _ FactumAPI = (*fakeFactumAPI)(nil)
+
+func (f *fakeFactumAPI) GetDevicesWithInterfaces() ([]*models.Device, error) {
+	return f.GetDevices()
+}
 
 func (f *fakeFactumAPI) GetDevices() ([]*models.Device, error) {
 	f.mu.Lock()
@@ -1942,6 +1951,87 @@ func TestSyncPrefixesSkipsExisting(t *testing.T) {
 
 	if len(fake.createdPrefixes) != 0 {
 		t.Errorf("createdPrefixes = %v, want none (already exists)", fake.createdPrefixes)
+	}
+}
+
+// TestSyncPrefixesSmallNetsDescribeDevices covers a new IPv4 /29, /30, and
+// /31: the description names every device that holds an address in the
+// prefix. Live config supplies devices connected in this run (and wins
+// over a stale Factum copy of those devices). Factum supplies the rest.
+// A /28 and an IPv6 prefix stay undescribed.
+func TestSyncPrefixesSmallNetsDescribeDevices(t *testing.T) {
+	fake := newFakeNetboxAPI()
+	factumAPI := newFakeFactumAPI()
+	factumAPI.devices["core2"] = &models.Device{
+		Name: "core2",
+		Interfaces: []models.Interface{{
+			Name:      "eth0",
+			Addresses: []models.Address{{Address: "10.1.1.2/30"}},
+		}},
+	}
+	// Stale snapshot of a device this run connected. Its live config has
+	// no 192.0.2.0/30, so that address must not create a prefix or a name.
+	factumAPI.devices["core1"] = &models.Device{
+		Name: "core1",
+		Interfaces: []models.Interface{{
+			Name:      "eth0",
+			Addresses: []models.Address{{Address: "192.0.2.1/30"}},
+		}},
+	}
+	factumAPI.devices["agg"] = &models.Device{
+		Name: "agg",
+		Interfaces: []models.Interface{{
+			Name:      "eth1",
+			Addresses: []models.Address{{Address: "10.2.2.3/29"}},
+		}},
+	}
+	ds, _ := newTestDeviceSync(fake, factumAPI, nil)
+
+	dc1 := drivers.NewDeviceConfig()
+	dc1.AddInterface(&drivers.Interface{Name: "Ethernet1", IPAddresses: []drivers.InterfaceAddress{
+		{Address: mustPrefix(t, "10.1.1.1/30")},
+		{Address: mustPrefix(t, "10.2.2.1/29")},
+		{Address: mustPrefix(t, "10.3.3.1/31")},
+		{Address: mustPrefix(t, "10.4.4.1/28")},
+		{Address: mustPrefix(t, "2001:db8::1/30")},
+	}})
+	dcEdge := drivers.NewDeviceConfig()
+	dcEdge.AddInterface(&drivers.Interface{Name: "Ethernet1", IPAddresses: []drivers.InterfaceAddress{
+		{Address: mustPrefix(t, "10.3.3.0/31")},
+	}})
+	ds.pairs = []devicePair{
+		{nbDevice: &models.Device{Name: "core1"}, config: dc1},
+		{nbDevice: &models.Device{Name: "edge1"}, config: dcEdge},
+	}
+
+	ds.syncPrefixes(&ds.pairs[0])
+
+	want := map[string]string{
+		"10.1.1.0/30":   "core1, core2",
+		"10.2.2.0/29":   "agg, core1",
+		"10.3.3.0/31":   "core1, edge1",
+		"10.4.4.0/28":   "",
+		"2001:db8::/30": "",
+	}
+	for prefix, desc := range want {
+		got, ok := fake.createdPrefixDesc[prefix]
+		if !ok {
+			t.Errorf("prefix %s was not created", prefix)
+			continue
+		}
+		if got != desc {
+			t.Errorf("description %s = %q, want %q", prefix, got, desc)
+		}
+	}
+	if _, ok := fake.createdPrefixDesc["192.0.2.0/30"]; ok {
+		t.Errorf("created stale factum prefix 192.0.2.0/30")
+	}
+
+	// The other end of the /31 runs later. The prefix already exists, so
+	// its description is not rewritten.
+	ds.syncPrefixes(&ds.pairs[1])
+	if len(fake.createdPrefixes) != len(want) {
+		t.Fatalf("createdPrefixes = %v, want %d creates", fake.createdPrefixes, len(want))
 	}
 }
 
