@@ -18,7 +18,7 @@ NetBox. The role is a choice from **DCIM → Device roles** (the same list
 when editing a Factum device).
 The device type's platform is filled in on the new device; change it
 before creating if this device uses another platform. On each interface,
-**Assign IP** opens the prefix tree (IP address management must be on).
+**Assign IP** opens the same prefix tree as **IPAM → Prefixes** (IP address management must be on): namespaces, VRFs, and prefixes, with a kind column.
 Search matches the prefix, its description, and the VRF or namespace
 around it — `172.25.250` and `loopback` both narrow the tree. Pick a
 prefix, then a free address. Mark one address as the primary. Creating
@@ -93,9 +93,10 @@ device is linked to a NetBox device, and **Not in NetBox** when it exists
 only in Factum. The badge stays in the dialog title on every tab. Open a
 row to:
 
-- Inspect interfaces and addresses. Add a Factum IP on any interface
-  (NetBox-synced addresses stay read-only). The same inventory is under
-  **IPAM → IP addresses** when IPAM is enabled.
+- Inspect interfaces and addresses. Add a Factum IP on any interface.
+  **Pick** opens the same prefix tree as **IPAM → Prefixes**: namespaces,
+  VRFs, and prefixes. NetBox-synced addresses stay read-only. The same
+  inventory is under **IPAM → IP addresses** when IPAM is enabled.
 - Refresh interfaces from the device (needs write permission): descriptions
   are reloaded, and interfaces that no longer exist on the device are
   removed from Factum and NetBox (ports defined by the device type's

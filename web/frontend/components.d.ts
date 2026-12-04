@@ -36,7 +36,7 @@ declare module 'vue' {
     InfoPopover: typeof import('./src/components/InfoPopover.vue')['default']
     InterfaceEditorDialog: typeof import('./src/components/InterfaceEditorDialog.vue')['default']
     IpamAddressPicker: typeof import('./src/components/IpamAddressPicker.vue')['default']
-    IpamPickerTree: typeof import('./src/components/IpamPickerTree.vue')['default']
+    IpamForestTree: typeof import('./src/components/IpamForestTree.vue')['default']
     IpamPrefixForm: typeof import('./src/components/IpamPrefixForm.vue')['default']
     IpamPrefixTree: typeof import('./src/components/IpamPrefixTree.vue')['default']
     LdapTreeBrowser: typeof import('./src/components/LdapTreeBrowser.vue')['default']

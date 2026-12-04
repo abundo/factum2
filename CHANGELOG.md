@@ -7,6 +7,9 @@ here (`dev/release-notes.sh`); the full list is `git log <previous tag>..<tag>`.
 
 ### Fixed
 
+- Creating a prefix from Pick IP address keeps the rest of the prefix
+  tree. The new prefix is expanded in place. The tree is no longer
+  replaced by a search for that prefix.
 - Directory shows Delete for an account that holds the admin role when
   another admin account remains. The last admin still cannot be deleted
   or lose that role.
@@ -22,6 +25,10 @@ here (`dev/release-notes.sh`); the full list is `git log <previous tag>..<tag>`.
 
 ### Changed
 
+- Assign IP uses the same prefix tree as IPAM → Prefixes: namespaces, VRFs,
+  and prefixes, with Name, Kind, and Description. The DHCP column is no
+  longer on that tree. Adding an IP on a device interface uses that same
+  tree, not only prefixes in the interface VRF.
 - NetBox prefix sync copies status, role, is a pool, tenant, and comment.
   The tenant is stored as the Factum customer: the tenant `source`
   `factum:<id>` wins, and otherwise a tenant name that matches exactly
