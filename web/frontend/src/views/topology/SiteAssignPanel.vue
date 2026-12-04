@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import SearchInput from '@/components/SearchInput.vue'
 import { matchesWords, searchWords, valuesText } from '@/utils/search'
+import { compareText } from '@/utils/sort'
 
 const props = defineProps({
   devices: { type: Array, default: () => [] },
@@ -77,11 +78,11 @@ const filteredSites = computed(() => {
       if (!words.value.length) return true
       return matchesWords(valuesText(s.name), words.value)
     })
-    .sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' }))
+    .sort((a, b) => compareText(a.name, b.name))
 })
 
 function byName(a, b) {
-  return (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' })
+  return compareText(a.name, b.name)
 }
 
 // Named sites A–Z, devices A–Z inside each; unassigned devices last.
@@ -97,7 +98,7 @@ const groupedDevices = computed(() => {
     }
   }
   const groups = [...bySite.keys()]
-    .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
+    .sort((a, b) => compareText(a, b))
     .map((name) => ({
       name,
       unassigned: false,
@@ -145,7 +146,7 @@ const siteItems = computed(() => {
   const factumOnly = selected.value && isFactumDevice(selected.value)
   return [...props.sites]
     .filter((s) => (factumOnly ? isFactumSite(s) : true))
-    .sort((a, b) => (a.name || '').localeCompare(b.name || ''))
+    .sort((a, b) => compareText(a.name, b.name))
     .map((s) => ({
       label: `${s.name} (${formatCoord(s.latitude, s.longitude) || 'no coordinates'})`,
       value: s.name,

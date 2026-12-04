@@ -15,6 +15,7 @@ import SortableColumnHeader from '@/components/SortableColumnHeader.vue'
 import { useConfirm } from '@/composables/useConfirm'
 import { useAuthStore } from '@/stores/auth'
 import { useSearch, valuesText } from '@/utils/search'
+import { compareText } from '@/utils/sort'
 
 defineOptions({ name: 'CustomerList' })
 
@@ -133,7 +134,7 @@ function showDetail(row) {
         netbox: !!data.netbox,
       }
       relatedContacts.value = [...(contacts ?? [])].sort((a, b) =>
-        (a.name ?? '').localeCompare(b.name ?? ''),
+        compareText(a.name, b.name),
       )
     })
     .catch(() => {

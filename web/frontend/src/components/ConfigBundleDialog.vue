@@ -3,6 +3,7 @@ import { useToast } from '@nuxt/ui/composables'
 import { computed, ref, watch } from 'vue'
 import { exportConfigBundle, importConfigBundle } from '@/api/config'
 import { useFormGuard } from '@/composables/useFormGuard'
+import { compareText } from '@/utils/sort'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -58,7 +59,7 @@ const cliOptions = computed(() =>
       return { path, detail }
     })
     .filter((row) => row.path)
-    .sort((a, b) => a.path.localeCompare(b.path)),
+    .sort((a, b) => compareText(a.path, b.path)),
 )
 
 const parameterOptions = computed(() =>
@@ -66,21 +67,21 @@ const parameterOptions = computed(() =>
     .filter((s) => s.kind === 'parameter')
     .map((s) => ({ path: scopePath(s) }))
     .filter((row) => row.path)
-    .sort((a, b) => a.path.localeCompare(b.path)),
+    .sort((a, b) => compareText(a.path, b.path)),
 )
 
 const macroOptions = computed(() =>
   [...props.macros]
     .map((m) => m.name)
     .filter(Boolean)
-    .sort((a, b) => a.localeCompare(b)),
+    .sort(compareText),
 )
 
 const typeOptions = computed(() =>
   [...props.serviceTypes]
     .map((t) => t.name)
     .filter(Boolean)
-    .sort((a, b) => a.localeCompare(b)),
+    .sort(compareText),
 )
 
 const pickedCount = computed(

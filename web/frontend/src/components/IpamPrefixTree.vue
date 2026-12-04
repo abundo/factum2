@@ -8,7 +8,8 @@ import IpamPrefixForm from '@/components/IpamPrefixForm.vue'
 import PageFormBar from '@/components/PageFormBar.vue'
 import { confirmDiscard, usePageForm } from '@/composables/useFormGuard'
 import { useAuthStore } from '@/stores/auth'
-import { kindLabel } from '@/utils/ipamTree'
+import { kindLabel, parseCidr } from '@/utils/ipamTree'
+import { compareText } from '@/utils/sort'
 
 const authStore = useAuthStore()
 const toast = useToast()
@@ -114,7 +115,7 @@ function compareAddresses(a, b) {
     if (ap.value < bp.value) return -1
     if (ap.value > bp.value) return 1
   }
-  return (a.address || '').localeCompare(b.address || '')
+  return compareText(a.address, b.address)
 }
 
 function loadAddresses(prefixId) {

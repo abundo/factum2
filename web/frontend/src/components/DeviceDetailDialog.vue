@@ -43,6 +43,7 @@ import { useConfirm } from '@/composables/useConfirm'
 import { useInterfaceTypes } from '@/composables/useInterfaceTypes'
 import { expandInterfaceNames } from '@/utils/interfaceNames'
 import { useSearch, valuesText } from '@/utils/search'
+import { compareText } from '@/utils/sort'
 
 defineOptions({ name: 'DeviceDetailDialog' })
 
@@ -159,7 +160,7 @@ function roleName(value) {
 const roleItems = computed(() => {
   const items = [{ label: 'None', value: 0 }]
   const seen = new Set()
-  const sorted = deviceRoles.value.slice().sort((a, b) => a.name.localeCompare(b.name))
+  const sorted = deviceRoles.value.slice().sort((a, b) => compareText(a.name, b.name))
   for (const role of sorted) {
     const name = (role.name || '').trim()
     if (!name || seen.has(name.toLowerCase())) continue

@@ -241,6 +241,7 @@ func mePayload(db *gorm.DB, u models.User) map[string]any {
 		"certs_enabled":        certs.Enabled(db),
 		"storage_enabled":      storage.Enabled(db),
 		"netbox_enabled":       netboxIntegrationEnabled(db),
+		"sort_locale":          u.SortLocale,
 	}
 }
 
@@ -284,6 +285,10 @@ type MeUpdateRequest struct {
 	Mobile          string `json:"mobile"`
 	CurrentPassword string `json:"current_password,omitempty"`
 	NewPassword     string `json:"new_password,omitempty"`
+	// SortLocale is a pointer so a caller that omits it (the password
+	// form, before it learned the field) does not clear a saved tag.
+	// A present empty string selects the browser language.
+	SortLocale *string `json:"sort_locale"`
 }
 
 func (ctrl *Controller) ApiMeUpdate(c *echo.Context) error {
@@ -311,6 +316,13 @@ func (ctrl *Controller) ApiMeUpdate(c *echo.Context) error {
 	user.Name = req.Name
 	user.Email = req.Email
 	user.Mobile = req.Mobile
+	if req.SortLocale != nil {
+		locale, err := normalizeSortLocale(*req.SortLocale)
+		if err != nil {
+			return c.JSON(http.StatusBadRequest, map[string]any{"error": err.Error()})
+		}
+		user.SortLocale = locale
+	}
 
 	passwordChanged := false
 	if req.NewPassword != "" {
@@ -347,7 +359,7 @@ func (ctrl *Controller) ApiMeUpdate(c *echo.Context) error {
 	// user was re-fetched without preloading Roles; current (from the auth
 	// middleware) already has it and this endpoint never changes roles.
 	user.Roles = current.Roles
-	return c.JSON(http.StatusOK, toUserDTO(user))
+	return c.JSON(http.StatusOK, mePayload(ctrl.DB, user))
 }
 
 func (ctrl *Controller) verifyCurrentPassword(user *models.User, current string) error {

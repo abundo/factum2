@@ -2,6 +2,7 @@
 import { useToast } from '@nuxt/ui/composables'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { updateInterfaceVlans } from '@/api/devices'
+import { compareText } from '@/utils/sort'
 
 const props = defineProps({
   // Full interface list for the open device - matrix rows.
@@ -72,7 +73,7 @@ function canConfigureVlans(iface) {
 const sortedInterfaces = computed(() =>
   [...(props.interfaces ?? [])]
     .filter((i) => canConfigureVlans(i))
-    .sort((a, b) => (a.name ?? '').localeCompare(b.name ?? '', undefined, { numeric: true })),
+    .sort((a, b) => compareText(a.name, b.name)),
 )
 
 // EOS: Vlan100, VRP: Vlanif100. Used as a fallback VLAN-name source when

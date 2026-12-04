@@ -27,6 +27,10 @@ type User struct {
 	// LdapOUID is the internal-directory folder this person is published
 	// under. Nil publishes them in ou=People under the base DN.
 	LdapOUID *uint `gorm:"column:ldap_ou_id;index" json:"-"`
+	// SortLocale is a BCP 47 tag (sv, en, nb, nn, da, fi, is) for name
+	// ordering in the browser. Empty follows the browser language.
+	// PostgreSQL collation is not affected.
+	SortLocale string `gorm:"not null;default:''" json:"-"`
 }
 
 func (u *User) BeforeCreate(_ *gorm.DB) error {

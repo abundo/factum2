@@ -25,6 +25,9 @@ here (`dev/release-notes.sh`); the full list is `git log <previous tag>..<tag>`.
 
 ### Changed
 
+- Profile has a sort language for lists ordered in the browser. Empty
+  follows the browser language. Swedish, English, and the other Nordic
+  languages override it. Database order is unchanged.
 - Assign IP uses the same prefix tree as IPAM → Prefixes: namespaces, VRFs,
   and prefixes, with Name, Kind, and Description. The DHCP column is no
   longer on that tree. Adding an IP on a device interface uses that same

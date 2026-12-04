@@ -11,7 +11,7 @@ const loading = ref(true)
 const savingPassword = ref(false)
 const passwordSubmitted = ref(false)
 
-const profile = reactive({ name: '', email: '', mobile: '' })
+const profile = reactive({ name: '', email: '', mobile: '', sort_locale: '' })
 const passwordForm = reactive({ current_password: '', new_password: '', confirm_password: '' })
 const showCurrentPassword = ref(false)
 const showNewPassword = ref(false)
@@ -31,6 +31,7 @@ function loadProfile() {
       profile.name = data.name ?? ''
       profile.email = data.email ?? ''
       profile.mobile = data.mobile ?? ''
+      profile.sort_locale = data.sort_locale ?? ''
     })
     .catch(() => {
       toast.add({
@@ -65,10 +66,12 @@ function changePassword() {
   savingPassword.value = true
   // The API replaces name/email/mobile on every update, so the current profile
   // values are sent along to avoid clobbering them with empty strings.
+  // sort_locale is included for the same reason.
   updateMe({
     name: profile.name,
     email: profile.email,
     mobile: profile.mobile,
+    sort_locale: profile.sort_locale,
     current_password: passwordForm.current_password,
     new_password: passwordForm.new_password,
   })

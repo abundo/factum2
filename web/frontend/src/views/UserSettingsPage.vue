@@ -4,13 +4,22 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import PageFormBar from '@/components/PageFormBar.vue'
 import { getMe, updateMe } from '@/api/me'
 import { usePageForm } from '@/composables/useFormGuard'
+import { useAuthStore } from '@/stores/auth'
+import { profileSortChoice, sortLocaleChoices, storedSortLocale } from '@/utils/sort'
 
 const toast = useToast()
+const authStore = useAuthStore()
 
 const loading = ref(true)
 const savingProfile = ref(false)
 
-const profile = reactive({ username: '', name: '', email: '', mobile: '' })
+const profile = reactive({
+  username: '',
+  name: '',
+  email: '',
+  mobile: '',
+  sort_locale: profileSortChoice(''),
+})
 const profilePassword = ref('')
 
 const pageForm = computed(() => ({
@@ -18,6 +27,7 @@ const pageForm = computed(() => ({
   name: profile.name,
   email: profile.email,
   mobile: profile.mobile,
+  sort_locale: profile.sort_locale,
   profilePassword: profilePassword.value,
 }))
 const { mark } = usePageForm(pageForm)
@@ -27,6 +37,7 @@ function loadProfile() {
   getMe()
     .then((data) => {
       Object.assign(profile, data)
+      profile.sort_locale = profileSortChoice(data.sort_locale)
     })
     .catch(() => {
       toast.add({
@@ -48,11 +59,14 @@ function saveProfile() {
     name: profile.name,
     email: profile.email,
     mobile: profile.mobile,
+    sort_locale: storedSortLocale(profile.sort_locale),
     current_password: profilePassword.value,
   })
     .then((data) => {
       profilePassword.value = ''
       Object.assign(profile, data)
+      profile.sort_locale = profileSortChoice(data.sort_locale)
+      if (authStore.user) authStore.user.sort_locale = storedSortLocale(profile.sort_locale)
       mark()
       toast.add({
         color: 'success',
@@ -107,7 +121,18 @@ onMounted(loadProfile)
             <UFormField label="Mobile">
               <UInput id="mobile" v-model="profile.mobile" class="w-full" />
             </UFormField>
-            <UFormField label="Current password" hint="Required when you change the email address.">
+            <UFormField
+              label="Sort language"
+              help="Lists sorted in the browser use this language."
+            >
+              <USelect
+                id="sort_locale"
+                v-model="profile.sort_locale"
+                :items="sortLocaleChoices"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Current password" help="Required when you change the email address.">
               <UInput
                 id="profile_current_password"
                 v-model="profilePassword"

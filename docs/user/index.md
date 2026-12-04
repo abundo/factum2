@@ -40,6 +40,12 @@ A user with no role only sees the dashboard, their profile, and this
 documentation. **Viewer** can read; **operator** can write; **admin** can
 change settings, users, and workers.
 
+**Profile** has a sort language for lists ordered in the browser. Leave
+it on **Browser language** and the browser's language is used, so a
+Swedish browser orders å, ä, ö after z. Pick Swedish, English, or
+another Nordic language to override that. This does not change the
+database.
+
 ## Related pages
 
 - [Devices](devices.md)

@@ -5,6 +5,7 @@ import SearchInput from '@/components/SearchInput.vue'
 import { formatDateTime, formatTime } from '@/utils/datetime'
 import { jobDuration, jobStatus } from '@/utils/job'
 import { matchesWords, searchWords, useSearch, valuesText } from '@/utils/search'
+import { compareText } from '@/utils/sort'
 
 const props = defineProps({
   job: { type: Object, default: null },
@@ -37,7 +38,7 @@ const tabItems = computed(() =>
       slot: String(task.id),
       task,
     }))
-    .sort((a, b) => a.label.localeCompare(b.label)),
+    .sort((a, b) => compareText(a.label, b.label)),
 )
 
 const eventColumns = [

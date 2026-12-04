@@ -15,6 +15,7 @@ import {
   uploadSoftware,
 } from '@/api/software'
 import FormModal from '@/components/FormModal.vue'
+import { compareText } from '@/utils/sort'
 import { isMarkdownName } from '@/utils/softwareText'
 import { useConfirm } from '@/composables/useConfirm'
 import 'wunderbaum/dist/wunderbaum.css'
@@ -237,7 +238,7 @@ function toWbNode(entry) {
 function sortEntries(rows) {
   return (rows ?? []).slice().sort((a, b) => {
     if (!!a.is_dir !== !!b.is_dir) return a.is_dir ? -1 : 1
-    return (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' })
+    return compareText(a.name, b.name)
   })
 }
 

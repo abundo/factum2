@@ -46,6 +46,7 @@ import {
   toLdapNode,
 } from '@/utils/ldapTree'
 import { searchWords } from '@/utils/search'
+import { compareText } from '@/utils/sort'
 import 'wunderbaum/dist/wunderbaum.css'
 import '@/assets/wunderbaum-theme.css'
 
@@ -285,7 +286,7 @@ function folderItems(excludeId) {
     const rows = (internal.value.ous || [])
       .filter((ou) => (ou.parent_id || 0) === parent && !hidden.has(ou.id))
       .slice()
-      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
+      .sort((a, b) => compareText(a.name, b.name))
     for (const ou of rows) {
       items.push({ label: `${depth ? '· '.repeat(depth) : ''}${ou.name}`, value: ou.id })
       walk(ou.id, depth + 1)
@@ -344,7 +345,7 @@ function ouNodes(parentId) {
   return (internal.value.ous || [])
     .filter((ou) => (ou.parent_id || 0) === parentId)
     .slice()
-    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
+    .sort((a, b) => compareText(a.name, b.name))
     .map((ou) => ({
       key: `ou-${ou.id}`,
       title: ou.name,

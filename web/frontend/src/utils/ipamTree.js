@@ -1,3 +1,5 @@
+import { compareText } from './sort.js'
+
 // Shared prefix-forest ordering and row labels for the IPAM page and the
 // address picker. Sibling order is namespaces, then VRFs, then prefixes.
 
@@ -92,9 +94,9 @@ function compareTreeNodes(a, b) {
     if (ap && bp) return compareLpm(ap, bp)
     if (ap) return -1
     if (bp) return 1
-    return (a.title || '').localeCompare(b.title || '')
+    return compareText(a.title, b.title)
   }
-  return (a.title || '').localeCompare(b.title || '', undefined, { sensitivity: 'base' })
+  return compareText(a.title, b.title)
 }
 
 export function sortPrefixNodes(nodes) {

@@ -1,3 +1,5 @@
+import { compareText } from './sort.js'
+
 // Shared LDAP tree nodes for the group picker and the directory page.
 // Extra fields (kind, dn, is_group) land on Wunderbaum's node.data.
 
@@ -29,7 +31,7 @@ export function compareDirectoryNodes(a, b) {
   if (aFolder !== bFolder) return aFolder ? -1 : 1
   const aTitle = a?.title || a?.name || ''
   const bTitle = b?.title || b?.name || ''
-  return aTitle.localeCompare(bTitle, undefined, { sensitivity: 'base' })
+  return compareText(aTitle, bTitle)
 }
 
 export function sortDirectoryNodes(nodes) {

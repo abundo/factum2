@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"net/http"
 	"strconv"
 	"testing"
@@ -74,5 +75,81 @@ func TestApiUserUpdateKeepsLastAdminRole(t *testing.T) {
 	}
 	if rec.Code != http.StatusOK {
 		t.Fatalf("strip extra admin status = %d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestNormalizeSortLocale(t *testing.T) {
+	got, err := normalizeSortLocale("  SV ")
+	if err != nil || got != "sv" {
+		t.Fatalf("sv: got %q err %v", got, err)
+	}
+	got, err = normalizeSortLocale("")
+	if err != nil || got != "" {
+		t.Fatalf("empty: got %q err %v", got, err)
+	}
+	if _, err := normalizeSortLocale("de"); err == nil {
+		t.Fatal("expected de to be rejected")
+	}
+}
+
+func TestApiMeUpdateSortLocale(t *testing.T) {
+	db := newTestDB(t)
+	user := createTestUser(t, db, "ada", "correct-horse", false)
+	ctrl := &Controller{DB: db}
+
+	sv := "sv"
+	c, rec := jsonRequest(t, http.MethodPut, "/api/me", MeUpdateRequest{
+		Name: user.Name, Email: user.Email, SortLocale: &sv,
+	}, nil, nil)
+	c.Set("user", user)
+	if err := ctrl.ApiMeUpdate(c); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
+	}
+	var body map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body["sort_locale"] != "sv" {
+		t.Fatalf("response sort_locale = %#v", body["sort_locale"])
+	}
+
+	// Omitting the field keeps the saved tag. The password form used to
+	// send only name, email, and mobile.
+	c, rec = jsonRequest(t, http.MethodPut, "/api/me", map[string]any{
+		"name": user.Name, "email": user.Email, "mobile": "",
+	}, nil, nil)
+	c.Set("user", user)
+	if err := ctrl.ApiMeUpdate(c); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusOK {
+		t.Fatalf("keep status %d body %s", rec.Code, rec.Body.String())
+	}
+	var stored models.User
+	if err := db.First(&stored, user.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if stored.SortLocale != "sv" {
+		t.Fatalf("stored sort_locale = %q, want sv", stored.SortLocale)
+	}
+
+	c, rec = jsonRequest(t, http.MethodPut, "/api/me", map[string]any{
+		"name": user.Name, "email": user.Email, "sort_locale": "de",
+	}, nil, nil)
+	c.Set("user", user)
+	if err := ctrl.ApiMeUpdate(c); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("reject status %d body %s", rec.Code, rec.Body.String())
+	}
+	if err := db.First(&stored, user.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if stored.SortLocale != "sv" {
+		t.Fatalf("rejected update changed sort_locale to %q", stored.SortLocale)
 	}
 }

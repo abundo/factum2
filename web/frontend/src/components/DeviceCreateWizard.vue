@@ -16,6 +16,7 @@ import SiteSelector from '@/components/SiteSelector.vue'
 import { useAuthStore } from '@/stores/auth'
 import { inlineField } from '@/utils/form'
 import { compareInterfaceName } from '@/utils/interfaceNames'
+import { compareText } from '@/utils/sort'
 
 defineOptions({ name: 'DeviceCreateWizard' })
 
@@ -90,7 +91,7 @@ const manufacturerItems = computed(() =>
   manufacturers.value
     .map((m) => ({ label: m.name, value: m.id }))
     .sort((a, b) =>
-      (a.label || '').localeCompare(b.label || '', undefined, { sensitivity: 'base' }),
+      compareText(a.label, b.label),
     ),
 )
 const deviceTypeItems = computed(() =>
@@ -140,7 +141,7 @@ function roleName(value) {
 const roleItems = computed(() => {
   const items = [{ label: 'None', value: 0 }]
   const seen = new Set()
-  const sorted = roles.value.slice().sort((a, b) => a.name.localeCompare(b.name))
+  const sorted = roles.value.slice().sort((a, b) => compareText(a.name, b.name))
   for (const role of sorted) {
     const name = (role.name || '').trim()
     if (!name || seen.has(name.toLowerCase())) continue
