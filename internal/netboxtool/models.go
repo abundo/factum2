@@ -73,10 +73,17 @@ type NBDevice struct {
 	VirtualChassisMasterID uint `json:"virtual_chassis_master_id"`
 	// VCPosition and VCPriority are the member position and priority.
 	// 0 means unset.
-	VCPosition int           `json:"vc_position"`
-	VCPriority int           `json:"vc_priority"`
-	Interfaces []NBInterface `json:"interfaces"` // gorm:"constraint:OnUpdate:CASCADE,OnDelete:SET NULL;"`
-	Tags       []NBTag       `json:"tags"`
+	VCPosition int `json:"vc_position"`
+	VCPriority int `json:"vc_priority"`
+	// StartOnBoot, VCPUs, Memory, and Disk are copied from a NetBox
+	// virtual machine. Memory and disk are megabytes. 0 means unset.
+	// Empty on a physical device.
+	StartOnBoot string        `json:"start_on_boot"`
+	VCPUs       float64       `json:"vcpus"`
+	Memory      int           `json:"memory"`
+	Disk        int           `json:"disk"`
+	Interfaces  []NBInterface `json:"interfaces"` // gorm:"constraint:OnUpdate:CASCADE,OnDelete:SET NULL;"`
+	Tags        []NBTag       `json:"tags"`
 }
 
 type NBInterface struct {

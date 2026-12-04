@@ -60,6 +60,18 @@ type Device struct {
 	// VirtualChassis is filled for the device API. Not stored.
 	VirtualChassis *VirtualChassisRef `json:"virtual_chassis,omitempty" gorm:"-"`
 
+	// StartOnBoot is NetBox virtualization.VirtualMachine.start_on_boot:
+	// on, off, or laststate. Empty on a physical device.
+	StartOnBoot string `json:"start_on_boot" gorm:"type:varchar(32)"`
+	// VCPUs is the virtual CPU count. 0 means unset. NetBox stores two
+	// decimal places. The column tag is required: GORM would name this
+	// field v_cpus, and migration 00056 creates vcpus.
+	VCPUs float64 `json:"vcpus" gorm:"column:vcpus"`
+	// Memory is RAM in megabytes. 0 means unset.
+	Memory int `json:"memory"`
+	// Disk is disk size in megabytes. 0 means unset.
+	Disk int `json:"disk"`
+
 	// OpticalKind is computed on every NetBox sync (CF then role map).
 	// Always assigned on the upsert struct so UpdateAll cannot zero it.
 	OpticalKind string `json:"optical_kind" gorm:"type:varchar(32);index"`
@@ -621,16 +633,25 @@ type DeviceCreateDTO struct {
 	PrimaryIPv6 string `json:"primary_ipv6"`
 	Comments    string `json:"comments"`
 	Enabled     *bool  `json:"enabled"`
-	// VM is set when this Factum-local device is a virtual machine.
-	// Nil leaves the stored value (and, on create, copies the device type).
-	VM                *bool  `json:"vm"`
-	CfLocation        string `json:"cf_location"`
-	CfMonitorIcinga   *bool  `json:"cf_monitor_icinga"`
-	CfMonitorLibrenms *bool  `json:"cf_monitor_librenms"`
-	CfMonitorGrafana  *bool  `json:"cf_monitor_grafana"`
-	CfBackupOxidized  *bool  `json:"cf_backup_oxidized"`
-	CfAlarmInterfaces *bool  `json:"cf_alarm_interfaces"`
-	OpticalKind       string `json:"optical_kind"`
+	// VM is set when this device is a virtual machine. Nil on create means
+	// a physical device. A virtual machine has no device type. An update
+	// cannot change the flag.
+	VM *bool `json:"vm"`
+	// StartOnBoot, VCPUs, Memory, and Disk are virtual-machine resources.
+	// Nil on update leaves the stored value. 0 clears vcpus, memory, or
+	// disk. Memory and disk are megabytes. StartOnBoot is on, off, or
+	// laststate; nil on create means off. A physical device clears them.
+	StartOnBoot       *string  `json:"start_on_boot"`
+	VCPUs             *float64 `json:"vcpus"`
+	Memory            *int     `json:"memory"`
+	Disk              *int     `json:"disk"`
+	CfLocation        string   `json:"cf_location"`
+	CfMonitorIcinga   *bool    `json:"cf_monitor_icinga"`
+	CfMonitorLibrenms *bool    `json:"cf_monitor_librenms"`
+	CfMonitorGrafana  *bool    `json:"cf_monitor_grafana"`
+	CfBackupOxidized  *bool    `json:"cf_backup_oxidized"`
+	CfAlarmInterfaces *bool    `json:"cf_alarm_interfaces"`
+	OpticalKind       string   `json:"optical_kind"`
 	// CreateInNetbox also creates the device, its interfaces, and the
 	// addresses below in NetBox. On update it publishes a still-local device.
 	CreateInNetbox bool `json:"create_in_netbox"`

@@ -197,6 +197,10 @@ var virtualMachineListGraphQLbody = `
        	name
         comments
         status
+        start_on_boot
+        vcpus
+        memory
+        disk
         site {
         	id
         	name
@@ -376,6 +380,10 @@ var flatVirtualMachineListGraphQLbody = `
        	name
         comments
         status
+        start_on_boot
+        vcpus
+        memory
+        disk
         site {
         	id
         	name

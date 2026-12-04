@@ -78,11 +78,13 @@ func applyCreatedInterfaceAddresses(tx *gorm.DB, deviceID uint, inputs []models.
 // database does not deadlock on the settings read.
 func pushCreatedDeviceToNetbox(tx *gorm.DB, nb *netboxtool.NetboxClient, device *models.Device) error {
 	var dt models.DeviceType
-	if err := tx.First(&dt, device.DeviceTypeID).Error; err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "device type not found")
-	}
-	if dt.NetboxID == 0 {
-		return echo.NewHTTPError(http.StatusBadRequest, "device type is not in NetBox")
+	if !device.VM {
+		if err := tx.First(&dt, device.DeviceTypeID).Error; err != nil {
+			return echo.NewHTTPError(http.StatusBadRequest, "device type not found")
+		}
+		if dt.NetboxID == 0 {
+			return echo.NewHTTPError(http.StatusBadRequest, "device type is not in NetBox")
+		}
 	}
 	if device.SiteID == 0 {
 		return echo.NewHTTPError(http.StatusBadRequest, "NetBox requires a site")
@@ -111,9 +113,8 @@ func pushCreatedDeviceToNetbox(tx *gorm.DB, nb *netboxtool.NetboxClient, device 
 	}
 
 	payload := map[string]any{
-		"device_type": dt.NetboxID,
-		"site":        site.NetboxID,
-		"status":      device.Status,
+		"site":   site.NetboxID,
+		"status": device.Status,
 	}
 	if roleID != 0 {
 		payload["role"] = roleID
@@ -124,45 +125,78 @@ func pushCreatedDeviceToNetbox(tx *gorm.DB, nb *netboxtool.NetboxClient, device 
 	if strings.TrimSpace(device.Comments) != "" {
 		payload["comments"] = device.Comments
 	}
-	created, err := nb.CreateDevice(device.Name, payload)
-	if err != nil {
-		return echo.NewHTTPError(http.StatusBadGateway, "NetBox: "+err.Error())
+	var createdID uint
+	if device.VM {
+		for k, v := range vmNetboxFields(device) {
+			payload[k] = v
+		}
+		created, err := nb.CreateVM(device.Name, payload)
+		if err != nil {
+			return echo.NewHTTPError(http.StatusBadGateway, "NetBox: "+err.Error())
+		}
+		createdID = created.ID
+	} else {
+		payload["device_type"] = dt.NetboxID
+		created, err := nb.CreateDevice(device.Name, payload)
+		if err != nil {
+			return echo.NewHTTPError(http.StatusBadGateway, "NetBox: "+err.Error())
+		}
+		createdID = created.ID
 	}
 	cleanup := true
 	defer func() {
-		if cleanup {
-			_ = nb.DeleteDevice(int(created.ID))
+		if !cleanup {
+			return
 		}
+		if device.VM {
+			_ = nb.DeleteVM(int(createdID))
+			return
+		}
+		_ = nb.DeleteDevice(int(createdID))
 	}()
 
 	var ifaces []models.Interface
 	if err := tx.Where("device_id = ?", device.ID).Find(&ifaces).Error; err != nil {
 		return err
 	}
-	listed, err := nb.DeviceInterfaces(created.ID)
-	if err != nil {
-		return echo.NewHTTPError(http.StatusBadGateway, "NetBox: "+err.Error())
-	}
 	existing := map[string]uint{}
-	for _, row := range listed {
-		existing[row.Name] = row.ID
+	if !device.VM {
+		listed, err := nb.DeviceInterfaces(createdID)
+		if err != nil {
+			return echo.NewHTTPError(http.StatusBadGateway, "NetBox: "+err.Error())
+		}
+		for _, row := range listed {
+			existing[row.Name] = row.ID
+		}
 	}
 	ifaceNetbox := map[uint]uint{}
 	for _, iface := range ifaces {
 		nbID, ok := existing[iface.Name]
 		if !ok {
-			extra := map[string]any{}
-			if typ := strings.TrimSpace(iface.Type); typ != "" && typ != "other" {
-				extra["type"] = typ
+			if device.VM {
+				extra := map[string]any{}
+				if iface.Description != "" {
+					extra["description"] = iface.Description
+				}
+				id, err := nb.CreateVMInterface(createdID, iface.Name, extra)
+				if err != nil {
+					return echo.NewHTTPError(http.StatusBadGateway, "NetBox: "+err.Error())
+				}
+				nbID = id
+			} else {
+				extra := map[string]any{}
+				if typ := strings.TrimSpace(iface.Type); typ != "" && typ != "other" {
+					extra["type"] = typ
+				}
+				if iface.Description != "" {
+					extra["description"] = iface.Description
+				}
+				nbIface, err := nb.CreateInterfaceWithOptions(createdID, iface.Name, extra)
+				if err != nil {
+					return echo.NewHTTPError(http.StatusBadGateway, "NetBox: "+err.Error())
+				}
+				nbID = nbIface.ID
 			}
-			if iface.Description != "" {
-				extra["description"] = iface.Description
-			}
-			nbIface, err := nb.CreateInterfaceWithOptions(created.ID, iface.Name, extra)
-			if err != nil {
-				return echo.NewHTTPError(http.StatusBadGateway, "NetBox: "+err.Error())
-			}
-			nbID = nbIface.ID
 		}
 		if err := tx.Model(&models.Interface{}).Where("id = ?", iface.ID).Update("netbox_id", nbID).Error; err != nil {
 			return err
@@ -194,7 +228,11 @@ func pushCreatedDeviceToNetbox(tx *gorm.DB, nb *netboxtool.NetboxClient, device 
 		if addr.Role != "" {
 			extra["role"] = addr.Role
 		}
-		nbAddr, err := nb.CreateInterfaceAddress(ifaceNetbox[addr.InterfaceID], addr.Address, extra)
+		objectType := "dcim.interface"
+		if device.VM {
+			objectType = "virtualization.vminterface"
+		}
+		nbAddr, err := nb.CreateAssignedAddress(objectType, ifaceNetbox[addr.InterfaceID], addr.Address, extra)
 		if err != nil {
 			return echo.NewHTTPError(http.StatusBadGateway, "NetBox: "+err.Error())
 		}
@@ -209,10 +247,12 @@ func pushCreatedDeviceToNetbox(tx *gorm.DB, nb *netboxtool.NetboxClient, device 
 		}
 	}
 
-	customFields := deviceNetboxCustomFields(device)
-	customFields[netboxtool.SourceField] = netboxtool.FormatSourceRef("factum", strconv.FormatUint(uint64(device.ID), 10))
-	changes := map[string]any{
-		"custom_fields": customFields,
+	changes := map[string]any{}
+	// Device custom fields are on dcim.device. A VM does not have that set.
+	if !device.VM {
+		customFields := deviceNetboxCustomFields(device)
+		customFields[netboxtool.SourceField] = netboxtool.FormatSourceRef("factum", strconv.FormatUint(uint64(device.ID), 10))
+		changes["custom_fields"] = customFields
 	}
 	if primary4 != 0 {
 		changes["primary_ip4"] = primary4
@@ -220,17 +260,28 @@ func pushCreatedDeviceToNetbox(tx *gorm.DB, nb *netboxtool.NetboxClient, device 
 	if primary6 != 0 {
 		changes["primary_ip6"] = primary6
 	}
-	if err := nb.UpdateDevice(created.ID, changes); err != nil {
-		return echo.NewHTTPError(http.StatusBadGateway, "NetBox: "+err.Error())
+	if len(changes) > 0 {
+		var updateErr error
+		if device.VM {
+			updateErr = nb.UpdateVM(createdID, changes)
+		} else {
+			updateErr = nb.UpdateDevice(createdID, changes)
+		}
+		if updateErr != nil {
+			return echo.NewHTTPError(http.StatusBadGateway, "NetBox: "+updateErr.Error())
+		}
 	}
 
-	if err := tx.Model(&models.Device{}).Where("id = ?", device.ID).Updates(map[string]any{
-		"netbox_id":    created.ID,
-		"model_id":     dt.NetboxID,
+	stamped := map[string]any{
+		"netbox_id":    createdID,
 		"role_id":      roleID,
 		"cf_source":    "netbox",
-		"cf_source_id": created.ID,
-	}).Error; err != nil {
+		"cf_source_id": createdID,
+	}
+	if !device.VM {
+		stamped["model_id"] = dt.NetboxID
+	}
+	if err := tx.Model(&models.Device{}).Where("id = ?", device.ID).Updates(stamped).Error; err != nil {
 		return err
 	}
 	cleanup = false
@@ -271,6 +322,9 @@ func pushDeviceUpdate(db *gorm.DB, nb *netboxtool.NetboxClient, device *models.D
 		changes["platform"] = plat.NetboxID
 	}
 	if device.VM {
+		for k, v := range vmNetboxFields(device) {
+			changes[k] = v
+		}
 		if err := nb.UpdateVM(device.NetboxID, changes); err != nil {
 			return echo.NewHTTPError(http.StatusBadGateway, "NetBox: "+err.Error())
 		}
@@ -292,6 +346,32 @@ func pushDeviceUpdate(db *gorm.DB, nb *netboxtool.NetboxClient, device *models.D
 
 // deviceNetboxCustomFields is the device-form subset NetBox stores as
 // custom fields. Names match extras.CustomField, not the Factum cf_ columns.
+// vmNetboxFields is the virtualization.VirtualMachine resource subset.
+// Zero vcpus, memory, and disk are sent as null so NetBox clears them.
+func vmNetboxFields(device *models.Device) map[string]any {
+	boot := device.StartOnBoot
+	if boot == "" {
+		boot = "off"
+	}
+	fields := map[string]any{"start_on_boot": boot}
+	if device.VCPUs > 0 {
+		fields["vcpus"] = device.VCPUs
+	} else {
+		fields["vcpus"] = nil
+	}
+	if device.Memory > 0 {
+		fields["memory"] = device.Memory
+	} else {
+		fields["memory"] = nil
+	}
+	if device.Disk > 0 {
+		fields["disk"] = device.Disk
+	} else {
+		fields["disk"] = nil
+	}
+	return fields
+}
+
 func deviceNetboxCustomFields(device *models.Device) map[string]any {
 	return map[string]any{
 		"location":         device.CfLocation,

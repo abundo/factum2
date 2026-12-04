@@ -517,10 +517,17 @@ func TestApiDeviceCreateVM(t *testing.T) {
 	}
 
 	vm := true
+	vcpus := 2.5
+	memory := 4096
+	disk := 20480
+	boot := "on"
 	c, rec := jsonRequest(t, http.MethodPost, "/api/device", models.DeviceCreateDTO{
-		Name:         "vm-explicit",
-		DeviceTypeID: dt.ID,
-		VM:           &vm,
+		Name:        "vm-explicit",
+		VM:          &vm,
+		VCPUs:       &vcpus,
+		Memory:      &memory,
+		Disk:        &disk,
+		StartOnBoot: &boot,
 	}, nil, nil)
 	if err := ctrl.ApiDeviceCreate(c); err != nil {
 		t.Fatal(err)
@@ -532,12 +539,15 @@ func TestApiDeviceCreateVM(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
 		t.Fatal(err)
 	}
-	if !created.VM {
-		t.Fatal("explicit vm flag was not stored")
+	if !created.VM || created.DeviceTypeID != 0 || created.Manufacturer != "" || created.ModelName != "" {
+		t.Fatalf("vm stored a device type: %+v", created)
+	}
+	if created.VCPUs != 2.5 || created.Memory != 4096 || created.Disk != 20480 || created.StartOnBoot != "on" {
+		t.Fatalf("vm resources = vcpus %v memory %d disk %d boot %q", created.VCPUs, created.Memory, created.Disk, created.StartOnBoot)
 	}
 
 	c, rec = jsonRequest(t, http.MethodPost, "/api/device", models.DeviceCreateDTO{
-		Name:         "vm-from-type",
+		Name:         "physical-from-vm-type",
 		DeviceTypeID: dt.ID,
 	}, nil, nil)
 	if err := ctrl.ApiDeviceCreate(c); err != nil {
@@ -547,8 +557,20 @@ func TestApiDeviceCreateVM(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &fromType); err != nil {
 		t.Fatal(err)
 	}
-	if !fromType.VM {
-		t.Fatal("create without vm should copy the device type flag")
+	if fromType.VM || fromType.DeviceTypeID != dt.ID {
+		t.Fatalf("device type vm flag must not make the device a VM: %+v", fromType)
+	}
+
+	c, rec = jsonRequest(t, http.MethodPost, "/api/device", models.DeviceCreateDTO{
+		Name:         "vm-with-type",
+		DeviceTypeID: dt.ID,
+		VM:           &vm,
+	}, nil, nil)
+	if err := ctrl.ApiDeviceCreate(c); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("vm with type status = %d body=%s", rec.Code, rec.Body.String())
 	}
 
 	off := false
@@ -560,15 +582,36 @@ func TestApiDeviceCreateVM(t *testing.T) {
 	if err := ctrl.ApiDeviceUpdate(c); err != nil {
 		t.Fatal(err)
 	}
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("update status = %d body=%s, want 400", rec.Code, rec.Body.String())
+	}
+	var stored models.Device
+	if err := db.First(&stored, created.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if !stored.VM {
+		t.Fatal("rejected update cleared vm")
+	}
+
+	same := true
+	memory = 8192
+	c, rec = jsonRequest(t, http.MethodPut, "/api/device/x", models.DeviceCreateDTO{
+		Name:   "vm-renamed",
+		VM:     &same,
+		Memory: &memory,
+	}, []string{"id"}, []string{strconv.FormatUint(uint64(created.ID), 10)})
+	if err := ctrl.ApiDeviceUpdate(c); err != nil {
+		t.Fatal(err)
+	}
 	if rec.Code != http.StatusOK {
-		t.Fatalf("update status = %d body=%s", rec.Code, rec.Body.String())
+		t.Fatalf("same-flag update status = %d body=%s", rec.Code, rec.Body.String())
 	}
 	var updated models.Device
 	if err := json.Unmarshal(rec.Body.Bytes(), &updated); err != nil {
 		t.Fatal(err)
 	}
-	if updated.VM {
-		t.Fatal("update did not clear vm")
+	if !updated.VM || updated.Name != "vm-renamed" || updated.Memory != 8192 || updated.VCPUs != 2.5 || updated.DeviceTypeID != 0 {
+		t.Fatalf("update = name %q vm %v memory %d vcpus %v type %d", updated.Name, updated.VM, updated.Memory, updated.VCPUs, updated.DeviceTypeID)
 	}
 }
 

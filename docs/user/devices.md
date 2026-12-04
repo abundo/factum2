@@ -30,9 +30,10 @@ When NetBox is configured, **Also create in NetBox** on the first step
 creates the device, its interfaces, and those addresses in NetBox and
 links the Factum row to that device. NetBox already creates the device
 type's interfaces, and Factum uses those instead of adding them again.
-Leave it off to keep the device in Factum only. A virtual machine, a
-device type that exists only in Factum, or a site that is not a NetBox
-site cannot be created in NetBox. The role must already exist in NetBox,
+Leave it off to keep the device in Factum only. A device type that
+exists only in Factum, or a site that is not a NetBox site, cannot be
+created in NetBox. A virtual machine can. The role must already exist in
+NetBox,
 and a platform, when filled in, must too. If NetBox rejects the create,
 the Factum device is not saved. A device created this way is a NetBox
 device afterwards, so the detail dialog treats it as synced.
@@ -41,10 +42,15 @@ Manufacturers, device types, platforms, and interface types are a shared
 catalog: NetBox sync fills the same tables (source `netbox`) that you can
 also create locally (source `factum`). Pick an existing type from either
 source. Platform is optional; its slug should match a driver such as
-`eos` or `sros` if you want interface refresh. Check **VM** when the new
-device is a virtual machine. Picking a device type marked VM checks that
-for you; you can still change it before creating. NetBox sync sets the
-same flag: virtual machines are VMs, physical devices are not.
+`eos` or `sros` if you want interface refresh. On the first step, turn
+**VM** on when the new device is a virtual machine. A virtual machine
+has no manufacturer or device type. The second step has a **Virtual
+machine** section with **Start on boot** (on, off, or last state),
+**vCPUs**, **Memory (MB)**, and **Disk (MB)**. A physical device shows
+a **Device** section there with its device type. After the device
+exists, it stays a virtual machine or a physical device.
+NetBox sync sets the same flag: virtual machines are VMs, physical
+devices are not.
 
 **DCIM → Device roles** lists roles from NetBox and roles that exist only
 in Factum. Leave **NetBox** off to keep a role local. Turn it on to create

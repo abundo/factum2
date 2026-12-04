@@ -226,6 +226,11 @@ type JSONDevice struct {
 	CF            NetboxCustomFields `json:"custom_fields"`
 	ConfigContext json.RawMessage    `json:"config_context"`
 	Interfaces    []JSONInterface    `json:"interfaces"`
+	// StartOnBoot, VCPUs, Memory, and Disk are set on virtual machines.
+	StartOnBoot string     `json:"start_on_boot"`
+	VCPUs       *NBDecimal `json:"vcpus"`
+	Memory      *int       `json:"memory"`
+	Disk        *int       `json:"disk"`
 	// VirtualChassis is set when the device is a member of a NetBox
 	// virtual chassis. The master device is the shelf controller.
 	VirtualChassis *JSONVirtualChassis `json:"virtual_chassis"`
@@ -468,6 +473,18 @@ func (nb *NetboxClient) parseDevices(devices []JSONDevice, vm bool) ([]*NBDevice
 		dbdevice.LibrenmsID = LibrenmsDeviceID(device.CF.All)
 		dbdevice.SNMPCommunity = SNMPCommunityFromContext(device.ConfigContext)
 		dbdevice.Tags = netboxTagsToNBTags(device.Tags)
+		if vm {
+			dbdevice.StartOnBoot = device.StartOnBoot
+			if device.VCPUs != nil {
+				dbdevice.VCPUs = float64(*device.VCPUs)
+			}
+			if device.Memory != nil {
+				dbdevice.Memory = *device.Memory
+			}
+			if device.Disk != nil {
+				dbdevice.Disk = *device.Disk
+			}
+		}
 		if !vm && device.VirtualChassis != nil && device.VirtualChassis.ID != 0 {
 			dbdevice.VirtualChassisID = device.VirtualChassis.ID
 			dbdevice.VirtualChassisName = device.VirtualChassis.Name
@@ -554,6 +571,20 @@ func (nb *NetboxClient) parseDevices(devices []JSONDevice, vm bool) ([]*NBDevice
 type NetboxDeviceREST struct {
 	ID   uint   `json:"id"`
 	Name string `json:"name"`
+}
+
+// CreateVM creates a virtualization.VirtualMachine. extra may set site,
+// role, platform, status, start_on_boot, vcpus, memory, disk, and comments.
+func (nb *NetboxClient) CreateVM(name string, extra map[string]any) (*NetboxDeviceREST, error) {
+	payload := map[string]any{"name": name}
+	for k, v := range extra {
+		payload[k] = v
+	}
+	var result NetboxDeviceREST
+	if err := nb.restPost("/api/virtualization/virtual-machines/", payload, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
 }
 
 // CreateDevice creates a physical device. extra may set site, device_type,
@@ -1791,9 +1822,15 @@ func (nb *NetboxClient) InterfaceAddressCreate(intf NetboxInterface, address Net
 // address/status, this is for callers that also set VRF and role (Netbox
 // models those on the address, not the interface).
 func (nb *NetboxClient) CreateInterfaceAddress(interfaceID uint, address string, extra map[string]any) (*NBAddress, error) {
+	return nb.CreateAssignedAddress("dcim.interface", interfaceID, address, extra)
+}
+
+// CreateAssignedAddress creates an ip address assigned to objectID of
+// objectType (dcim.interface or virtualization.vminterface).
+func (nb *NetboxClient) CreateAssignedAddress(objectType string, objectID uint, address string, extra map[string]any) (*NBAddress, error) {
 	payload := map[string]any{
-		"assigned_object_type": "dcim.interface",
-		"assigned_object_id":   interfaceID,
+		"assigned_object_type": objectType,
+		"assigned_object_id":   objectID,
 		"address":              address,
 	}
 	for k, v := range extra {
@@ -1803,7 +1840,7 @@ func (nb *NetboxClient) CreateInterfaceAddress(interfaceID uint, address string,
 	if err := nb.restPost("/api/ipam/ip-addresses/", payload, &result); err != nil {
 		return nil, err
 	}
-	return &NBAddress{NetboxID: result.ID, NBInterfaceID: interfaceID, Address: result.Address}, nil
+	return &NBAddress{NetboxID: result.ID, NBInterfaceID: objectID, Address: result.Address}, nil
 }
 
 // Update an address (e.g. its role or vrf).

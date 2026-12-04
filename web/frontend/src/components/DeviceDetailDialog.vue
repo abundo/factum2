@@ -107,6 +107,10 @@ function emptyDeviceForm() {
     comments: '',
     enabled: true,
     vm: false,
+    start_on_boot: 'off',
+    vcpus: null,
+    memory: null,
+    disk: null,
     cf_location: '',
     cf_monitor_icinga: false,
     cf_monitor_librenms: false,
@@ -184,6 +188,39 @@ const opticalKindItems = [
   { label: 'ILA / amplifier', value: 'ila' },
   { label: 'Passive / ODF', value: 'passive' },
 ]
+const startOnBootItems = [
+  { label: 'Off', value: 'off' },
+  { label: 'On', value: 'on' },
+  { label: 'Last state', value: 'laststate' },
+]
+const startOnBootLabel = {
+  on: 'On',
+  off: 'Off',
+  laststate: 'Last state',
+}
+
+function optionalCount(value) {
+  if (value == null || value === '') return 0
+  const n = Number(value)
+  return Number.isFinite(n) ? n : 0
+}
+
+function vmResourcesOk() {
+  const checks = [
+    ['vCPUs', createForm.value.vcpus],
+    ['Memory', createForm.value.memory],
+    ['Disk', createForm.value.disk],
+  ]
+  for (const [label, raw] of checks) {
+    if (raw == null || raw === '') continue
+    const n = Number(raw)
+    if (!Number.isFinite(n) || n <= 0) {
+      toast.add({ color: 'error', title: `${label} must be greater than 0` })
+      return false
+    }
+  }
+  return true
+}
 
 const detailTab = ref('overview')
 const vlanEditor = ref(null)
@@ -244,6 +281,10 @@ function deviceWritePayload(form) {
     comments: form.comments.trim(),
     enabled: !!form.enabled,
     vm: !!form.vm,
+    start_on_boot: form.vm ? form.start_on_boot || 'off' : '',
+    vcpus: form.vm ? optionalCount(form.vcpus) : 0,
+    memory: form.vm ? Math.round(optionalCount(form.memory)) : 0,
+    disk: form.vm ? Math.round(optionalCount(form.disk)) : 0,
     cf_location: form.cf_location.trim(),
     cf_monitor_icinga: !!form.cf_monitor_icinga,
     cf_monitor_librenms: !!form.cf_monitor_librenms,
@@ -251,7 +292,7 @@ function deviceWritePayload(form) {
     cf_backup_oxidized: !!form.cf_backup_oxidized,
     cf_alarm_interfaces: !!form.cf_alarm_interfaces,
     optical_kind: !form.optical_kind || form.optical_kind === 'none' ? '' : form.optical_kind,
-    create_in_netbox: !!form.create_in_netbox && !form.vm,
+    create_in_netbox: !!form.create_in_netbox,
   }
 }
 
@@ -272,6 +313,10 @@ function fillFormFromDevice(d) {
     comments: d.comments ?? '',
     enabled: d.enabled !== false,
     vm: !!d.vm,
+    start_on_boot: d.start_on_boot || 'off',
+    vcpus: d.vcpus || null,
+    memory: d.memory || null,
+    disk: d.disk || null,
     cf_location: d.cf_location ?? '',
     cf_monitor_icinga: !!d.cf_monitor_icinga,
     cf_monitor_librenms: !!d.cf_monitor_librenms,
@@ -279,7 +324,7 @@ function fillFormFromDevice(d) {
     cf_backup_oxidized: !!d.cf_backup_oxidized,
     cf_alarm_interfaces: !!d.cf_alarm_interfaces,
     optical_kind: d.optical_kind || 'none',
-    create_in_netbox: authStore.netboxEnabled && !d.netbox_id && d.cf_source !== 'netbox' && !d.vm,
+    create_in_netbox: authStore.netboxEnabled && !d.netbox_id && d.cf_source !== 'netbox',
   }
 }
 
@@ -289,10 +334,11 @@ function saveLocalDevice() {
     toast.add({ color: 'error', title: 'Name is required' })
     return
   }
-  if (!createForm.value.device_type_id) {
+  if (!device.value.vm && !createForm.value.device_type_id) {
     toast.add({ color: 'error', title: 'Device type is required' })
     return
   }
+  if (device.value.vm && !vmResourcesOk()) return
   createSaving.value = true
   updateDevice(device.value.id, deviceWritePayload(createForm.value))
     .then((data) => {
@@ -1121,18 +1167,16 @@ onMounted(() => {
           <UCheckbox
             v-if="isLocalDevice && authStore.canWrite && authStore.netboxEnabled"
             v-model="createForm.create_in_netbox"
-            :disabled="createForm.vm"
             label="Also create in NetBox"
           />
         </div>
         <span class="font-bold whitespace-nowrap">Kind</span>
         <div class="flex items-center gap-3">
           <UBadge
-            :label="(deviceForm ? createForm.vm : device.vm) ? 'VM' : 'Device'"
-            :color="(deviceForm ? createForm.vm : device.vm) ? 'warning' : 'neutral'"
+            :label="device.vm ? 'VM' : 'Device'"
+            :color="device.vm ? 'warning' : 'neutral'"
             variant="subtle"
           />
-          <USwitch v-if="deviceForm" id="device-vm" v-model="createForm.vm" />
         </div>
 
         <span class="font-bold whitespace-nowrap">Status</span>
@@ -1247,21 +1291,93 @@ onMounted(() => {
           </div>
         </template>
 
-        <label for="device-type" class="font-bold whitespace-nowrap">Device type</label>
-        <USelect
-          v-if="deviceForm"
-          id="device-type"
-          v-model="createForm.device_type_id"
-          :items="deviceTypeItems"
-          class="w-full"
-        />
-        <UInput
-          v-else
-          id="device-type"
-          :model-value="[device.manufacturer, device.model_name].filter(Boolean).join(' ') || ''"
-          disabled
-          class="w-full"
-        />
+        <template v-if="!device.vm">
+          <label for="device-type" class="font-bold whitespace-nowrap">Device type</label>
+          <USelect
+            v-if="deviceForm"
+            id="device-type"
+            v-model="createForm.device_type_id"
+            :items="deviceTypeItems"
+            class="w-full"
+          />
+          <UInput
+            v-else
+            id="device-type"
+            :model-value="[device.manufacturer, device.model_name].filter(Boolean).join(' ') || ''"
+            disabled
+            class="w-full"
+          />
+        </template>
+        <template v-else>
+          <label for="device-start-on-boot" class="font-bold whitespace-nowrap"
+            >Start on boot</label
+          >
+          <USelect
+            v-if="deviceForm"
+            id="device-start-on-boot"
+            v-model="createForm.start_on_boot"
+            :items="startOnBootItems"
+            class="w-full"
+          />
+          <UInput
+            v-else
+            id="device-start-on-boot"
+            :model-value="startOnBootLabel[device.start_on_boot] || device.start_on_boot || 'Off'"
+            disabled
+            class="w-full"
+          />
+          <label for="device-vcpus" class="font-bold whitespace-nowrap">vCPUs</label>
+          <UInput
+            v-if="deviceForm"
+            id="device-vcpus"
+            v-model="createForm.vcpus"
+            type="number"
+            min="0"
+            step="0.01"
+            class="w-full"
+          />
+          <UInput
+            v-else
+            id="device-vcpus"
+            :model-value="device.vcpus || ''"
+            disabled
+            class="w-full"
+          />
+          <label for="device-memory" class="font-bold whitespace-nowrap">Memory (MB)</label>
+          <UInput
+            v-if="deviceForm"
+            id="device-memory"
+            v-model="createForm.memory"
+            type="number"
+            min="0"
+            step="1"
+            class="w-full"
+          />
+          <UInput
+            v-else
+            id="device-memory"
+            :model-value="device.memory || ''"
+            disabled
+            class="w-full"
+          />
+          <label for="device-disk" class="font-bold whitespace-nowrap">Disk (MB)</label>
+          <UInput
+            v-if="deviceForm"
+            id="device-disk"
+            v-model="createForm.disk"
+            type="number"
+            min="0"
+            step="1"
+            class="w-full"
+          />
+          <UInput
+            v-else
+            id="device-disk"
+            :model-value="device.disk || ''"
+            disabled
+            class="w-full"
+          />
+        </template>
 
         <label for="device-platform" class="font-bold whitespace-nowrap">Platform</label>
         <USelect

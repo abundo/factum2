@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/netip"
 	"sort"
@@ -485,17 +486,6 @@ func applyDeviceWrite(db *gorm.DB, device *models.Device, dto models.DeviceCreat
 	if name == "" {
 		return echo.NewHTTPError(http.StatusBadRequest, "name is required")
 	}
-	if dto.DeviceTypeID == 0 {
-		return echo.NewHTTPError(http.StatusBadRequest, "device_type_id is required")
-	}
-	var dt models.DeviceType
-	if err := db.First(&dt, dto.DeviceTypeID).Error; err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "device type not found")
-	}
-	var mfr models.Manufacturer
-	if err := db.First(&mfr, dt.ManufacturerID).Error; err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "manufacturer not found")
-	}
 	status := strings.TrimSpace(dto.Status)
 	if status == "" {
 		status = "active"
@@ -516,14 +506,43 @@ func applyDeviceWrite(db *gorm.DB, device *models.Device, dto models.DeviceCreat
 	} else if device.ID == 0 {
 		device.Enabled = true
 	}
-	if dto.VM != nil {
+	if device.ID != 0 {
+		if dto.VM != nil && *dto.VM != device.VM {
+			return echo.NewHTTPError(http.StatusBadRequest, "a device cannot change between a virtual machine and a physical device")
+		}
+	} else if dto.VM != nil {
 		device.VM = *dto.VM
-	} else if device.ID == 0 {
-		device.VM = dt.VM
 	}
-	device.Manufacturer = mfr.Name
-	device.ModelName = dt.Model
-	device.DeviceTypeID = dt.ID
+	var typePlatform uint
+	if device.VM {
+		if dto.DeviceTypeID != 0 {
+			return echo.NewHTTPError(http.StatusBadRequest, "a virtual machine has no device type")
+		}
+		device.Manufacturer = ""
+		device.ManufacturerID = 0
+		device.ModelName = ""
+		device.ModelID = 0
+		device.DeviceTypeID = 0
+	} else {
+		if dto.DeviceTypeID == 0 {
+			return echo.NewHTTPError(http.StatusBadRequest, "device_type_id is required")
+		}
+		var dt models.DeviceType
+		if err := db.First(&dt, dto.DeviceTypeID).Error; err != nil {
+			return echo.NewHTTPError(http.StatusBadRequest, "device type not found")
+		}
+		var mfr models.Manufacturer
+		if err := db.First(&mfr, dt.ManufacturerID).Error; err != nil {
+			return echo.NewHTTPError(http.StatusBadRequest, "manufacturer not found")
+		}
+		device.Manufacturer = mfr.Name
+		device.ModelName = dt.Model
+		device.DeviceTypeID = dt.ID
+		typePlatform = dt.PlatformID
+	}
+	if err := applyVMResources(device, dto); err != nil {
+		return err
+	}
 	if err := applyDeviceSite(db, device, dto); err != nil {
 		return err
 	}
@@ -538,7 +557,7 @@ func applyDeviceWrite(db *gorm.DB, device *models.Device, dto models.DeviceCreat
 	device.OpticalKind = kind
 	platformID := dto.PlatformID
 	if platformID == 0 {
-		platformID = dt.PlatformID
+		platformID = typePlatform
 	}
 	device.PlatformID = 0
 	device.Platform = ""
@@ -549,6 +568,51 @@ func applyDeviceWrite(db *gorm.DB, device *models.Device, dto models.DeviceCreat
 		}
 		device.PlatformID = plat.ID
 		device.Platform = plat.Slug
+	}
+	return nil
+}
+
+func applyVMResources(device *models.Device, dto models.DeviceCreateDTO) error {
+	if !device.VM {
+		device.StartOnBoot = ""
+		device.VCPUs = 0
+		device.Memory = 0
+		device.Disk = 0
+		return nil
+	}
+	boot := device.StartOnBoot
+	if boot == "" {
+		boot = "off"
+	}
+	if dto.StartOnBoot != nil {
+		boot = strings.ToLower(strings.TrimSpace(*dto.StartOnBoot))
+		if boot == "" {
+			boot = "off"
+		}
+	}
+	switch boot {
+	case "on", "off", "laststate":
+	default:
+		return echo.NewHTTPError(http.StatusBadRequest, "start_on_boot must be on, off, or laststate")
+	}
+	device.StartOnBoot = boot
+	if dto.VCPUs != nil {
+		if *dto.VCPUs < 0 || *dto.VCPUs >= 10000 {
+			return echo.NewHTTPError(http.StatusBadRequest, "vcpus must be greater than 0 and less than 10000")
+		}
+		device.VCPUs = math.Round(*dto.VCPUs*100) / 100
+	}
+	if dto.Memory != nil {
+		if *dto.Memory < 0 {
+			return echo.NewHTTPError(http.StatusBadRequest, "memory must be zero or a number of megabytes")
+		}
+		device.Memory = *dto.Memory
+	}
+	if dto.Disk != nil {
+		if *dto.Disk < 0 {
+			return echo.NewHTTPError(http.StatusBadRequest, "disk must be zero or a number of megabytes")
+		}
+		device.Disk = *dto.Disk
 	}
 	return nil
 }
@@ -607,9 +671,6 @@ func (ctrl *Controller) ApiDeviceCreate(c *echo.Context) error {
 	}
 	var nb *netboxtool.NetboxClient
 	if dto.CreateInNetbox {
-		if device.VM {
-			return c.JSON(http.StatusBadRequest, map[string]any{"error": "virtual machines are created in Factum only"})
-		}
 		// Open the client before the transaction. The test database allows
 		// one connection, and reading settings inside the transaction deadlocks.
 		var err error
@@ -667,9 +728,6 @@ func (ctrl *Controller) ApiDeviceUpdate(c *echo.Context) error {
 		return c.JSON(http.StatusBadRequest, map[string]any{"error": err.Error()})
 	}
 	publish := dto.CreateInNetbox && isLocalDevice(existing)
-	if publish && existing.VM {
-		return c.JSON(http.StatusBadRequest, map[string]any{"error": "virtual machines are created in Factum only"})
-	}
 	var nb *netboxtool.NetboxClient
 	if !isLocalDevice(existing) || publish {
 		nb, err = ctrl.requireConfiguredNetbox("NetBox is not configured; NetBox devices cannot be changed here")

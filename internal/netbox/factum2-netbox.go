@@ -843,6 +843,10 @@ func syncDevice(db *gorm.DB, nb_device *netboxtool.NBDevice, dnsNames map[uint]s
 	device.Site = nb_device.Site
 	device.SiteID = nb_device.SiteID
 	device.Status = nb_device.Status
+	device.StartOnBoot = nb_device.StartOnBoot
+	device.VCPUs = nb_device.VCPUs
+	device.Memory = nb_device.Memory
+	device.Disk = nb_device.Disk
 	device.Latitude = nb_device.Latitude
 	device.Longitude = nb_device.Longitude
 	device.CfAlarmTimeperiod = nb_device.CfAlarmTimeperiod

@@ -207,6 +207,79 @@ func TestApiDeviceCreateInNetbox(t *testing.T) {
 	}
 }
 
+func TestApiDeviceCreateVMInNetbox(t *testing.T) {
+	db := newTestDB(t)
+	ctrl := &Controller{DB: db}
+	fake := &deviceCreateNetboxFake{}
+	srv := httptest.NewServer(http.HandlerFunc(fake.serve))
+	t.Cleanup(srv.Close)
+	settings, err := util.GetOrCreateSettings(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings.NetboxApiURL = srv.URL
+	settings.NetboxApiToken = "t"
+	if err := db.Save(settings).Error; err != nil {
+		t.Fatal(err)
+	}
+	site := models.Site{Name: "STO", Source: models.SiteSourceNetbox, NetboxKind: models.SiteNetboxKindSite, NetboxID: 4}
+	if err := db.Create(&site).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&models.DeviceRole{Name: "Server", Slug: "server", Source: "netbox", NetboxID: 6}).Error; err != nil {
+		t.Fatal(err)
+	}
+	ns, err := ipam.CreateNamespace(db, "lab", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pfx, err := ipam.Allocate(db, ns.ID, ns.VRFs[0].ID, "172.25.250.0/24", "loopback", ipam.PrefixDHCP{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	vm := true
+	vcpus := 4.0
+	memory := 8192
+	disk := 10240
+	boot := "laststate"
+	c, rec := jsonRequest(t, http.MethodPost, "/api/device", models.DeviceCreateDTO{
+		Name: "vm-1", VM: &vm, SiteID: site.ID, Role: "Server", Status: "active", CreateInNetbox: true,
+		VCPUs: &vcpus, Memory: &memory, Disk: &disk, StartOnBoot: &boot,
+		Interfaces: []models.DeviceInterfaceInput{{
+			Name: "eth0",
+			Addresses: []models.DeviceAddressInput{{
+				Address: "172.25.250.1/32", PrefixID: pfx.ID, Primary: true,
+			}},
+		}},
+	}, nil, nil)
+	if err := ctrl.ApiDeviceCreate(c); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var created models.Device
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	if !created.VM || created.NetboxID == 0 || created.DeviceTypeID != 0 || created.PrimaryIPv4 != "172.25.250.1/32" {
+		t.Fatalf("created = %+v", created)
+	}
+	fake.mu.Lock()
+	body := fake.vmBody
+	addrType := fake.addressType
+	fake.mu.Unlock()
+	if body["device_type"] != nil {
+		t.Fatalf("vm payload included a device type: %#v", body)
+	}
+	if body["site"] != float64(4) || body["start_on_boot"] != "laststate" || body["vcpus"] != 4.0 || body["memory"] != float64(8192) || body["disk"] != float64(10240) {
+		t.Fatalf("vm payload = %#v", body)
+	}
+	if addrType != "virtualization.vminterface" {
+		t.Fatalf("address object type = %q", addrType)
+	}
+}
+
 func TestApiDeviceCreateInNetboxReusesTemplateInterfaces(t *testing.T) {
 	db := newTestDB(t)
 	ctrl := &Controller{DB: db}
@@ -447,6 +520,9 @@ type deviceCreateNetboxFake struct {
 	seedOnCreate   []string
 	ifaces         []seededIface
 	interfacePosts int
+	vmBody         map[string]any
+	addressType    string
+	vmDeleted      uint
 }
 
 func (f *deviceCreateNetboxFake) serve(w http.ResponseWriter, r *http.Request) {
@@ -454,6 +530,26 @@ func (f *deviceCreateNetboxFake) serve(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	switch {
+	case r.Method == http.MethodPost && r.URL.Path == "/api/virtualization/virtual-machines/":
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.vmBody = body
+		f.next++
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": f.next, "name": body["name"]})
+	case r.Method == http.MethodPost && r.URL.Path == "/api/virtualization/interfaces/":
+		f.interfacePosts++
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		name, _ := body["name"].(string)
+		f.next++
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": f.next, "name": name})
+	case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/api/virtualization/virtual-machines/"):
+		id := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/virtualization/virtual-machines/"), "/")
+		n, _ := strconv.ParseUint(id, 10, 64)
+		f.vmDeleted = uint(n)
+		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodPost && r.URL.Path == "/api/dcim/devices/":
 		f.next++
 		devID := f.next
@@ -498,6 +594,9 @@ func (f *deviceCreateNetboxFake) serve(w http.ResponseWriter, r *http.Request) {
 		f.next++
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
+		if typ, ok := body["assigned_object_type"].(string); ok {
+			f.addressType = typ
+		}
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(map[string]any{"id": f.next, "address": body["address"]})
 	case r.Method == http.MethodPatch && len(r.URL.Path) > len("/api/dcim/devices/"):

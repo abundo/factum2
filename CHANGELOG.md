@@ -43,6 +43,12 @@ here (`dev/release-notes.sh`); the full list is `git log <previous tag>..<tag>`.
 - The new-device wizard asks whether to create the device in NetBox on
   the manufacturer and device type step. Name is marked required. Site
   and role are marked required when the device is also created in NetBox.
+- The new-device wizard sets **VM** on the first step. A virtual machine
+  has no manufacturer or device type. Start on boot, vCPUs, memory (MB),
+  and disk (MB) are in a **Virtual machine** section on the second step.
+  A physical device shows its device type in a **Device** section there.
+  A virtual machine can be created in NetBox. An existing device stays a
+  virtual machine or a physical device.
 - NetBox sync copies a device type's default platform onto the Factum
   device type. Clearing that default in NetBox clears it here. Creating
   a device fills that platform in.

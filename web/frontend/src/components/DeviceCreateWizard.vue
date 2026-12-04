@@ -57,6 +57,10 @@ function emptyForm() {
     comments: '',
     enabled: true,
     vm: false,
+    start_on_boot: 'off',
+    vcpus: null,
+    memory: null,
+    disk: null,
     cf_location: '',
     cf_monitor_icinga: false,
     cf_monitor_librenms: false,
@@ -155,15 +159,19 @@ const selectedTypeLabel = computed(() => {
   const mfr = manufacturers.value.find((m) => m.id === dt.manufacturer_id)
   return `${mfr?.name || ''} ${dt.model}`.trim()
 })
-const netboxTypeOk = computed(() => !!selectedType.value?.netbox_id && !form.value.vm)
+const netboxTypeOk = computed(() => form.value.vm || !!selectedType.value?.netbox_id)
 const netboxHelp = computed(() => {
   if (!authStore.netboxEnabled) return ''
-  if (form.value.vm) return 'Virtual machines are stored in Factum only.'
-  if (selectedType.value && !selectedType.value.netbox_id) {
+  if (!form.value.vm && selectedType.value && !selectedType.value.netbox_id) {
     return 'This device type exists only in Factum.'
   }
   return 'Site and role are required on the next step. A platform, when filled in, must exist in NetBox too.'
 })
+const startOnBootItems = [
+  { label: 'Off', value: 'off' },
+  { label: 'On', value: 'on' },
+  { label: 'Last state', value: 'laststate' },
+]
 
 function formatCoord(v) {
   if (v == null || v === '' || Number(v) === 0) return ''
@@ -230,14 +238,14 @@ watch(manufacturerId, () => {
 })
 
 function applyTypeDefaults() {
+  if (form.value.vm) return
   const dt = findType(form.value.device_type_id)
   if (!dt) {
     form.value.create_in_netbox = !!authStore.netboxEnabled
     return
   }
   form.value.platform_id = dt.platform_id || 0
-  form.value.vm = !!dt.vm
-  form.value.create_in_netbox = !!authStore.netboxEnabled && !dt.vm && !!dt.netbox_id
+  form.value.create_in_netbox = !!authStore.netboxEnabled && !!dt.netbox_id
 }
 
 watch(() => form.value.device_type_id, applyTypeDefaults)
@@ -245,12 +253,41 @@ watch(() => form.value.device_type_id, applyTypeDefaults)
 watch(
   () => form.value.vm,
   (vm) => {
-    if (vm) form.value.create_in_netbox = false
-    else if (authStore.netboxEnabled && selectedType.value?.netbox_id) {
+    if (vm) {
+      manufacturerId.value = undefined
+      form.value.device_type_id = undefined
+      if (authStore.netboxEnabled) form.value.create_in_netbox = true
+      return
+    }
+    if (authStore.netboxEnabled && selectedType.value?.netbox_id) {
       form.value.create_in_netbox = true
     }
   },
 )
+
+function optionalCount(value) {
+  if (value == null || value === '') return 0
+  const n = Number(value)
+  return Number.isFinite(n) ? n : 0
+}
+
+function vmResourcesOk() {
+  if (!form.value.vm) return true
+  const checks = [
+    ['vCPUs', form.value.vcpus],
+    ['Memory', form.value.memory],
+    ['Disk', form.value.disk],
+  ]
+  for (const [label, raw] of checks) {
+    if (raw == null || raw === '') continue
+    const n = Number(raw)
+    if (!Number.isFinite(n) || n <= 0) {
+      toast.add({ color: 'error', title: `${label} must be greater than 0` })
+      return false
+    }
+  }
+  return true
+}
 
 watch(open, (isOpen) => {
   if (!isOpen) return
@@ -259,6 +296,10 @@ watch(open, (isOpen) => {
 })
 
 function nextFromType() {
+  if (form.value.vm) {
+    step.value = 1
+    return
+  }
   if (!manufacturerId.value || !form.value.device_type_id) {
     toast.add({ color: 'error', title: 'Choose a manufacturer and a device type' })
     return
@@ -276,6 +317,7 @@ function nextFromDetails() {
     toast.add({ color: 'error', title: 'Name is required' })
     return
   }
+  if (!vmResourcesOk()) return
   if (form.value.create_in_netbox) {
     if (!netboxSiteOk()) {
       toast.add({ color: 'error', title: 'Pick a site that exists in NetBox' })
@@ -392,6 +434,10 @@ function requestCreate() {
     step.value = 1
     return
   }
+  if (!vmResourcesOk()) {
+    step.value = 1
+    return
+  }
   if (!netboxReady()) return
   if (!hasPrimary()) {
     primaryWarn.value = true
@@ -409,7 +455,7 @@ function devicePayload() {
   const f = form.value
   return {
     name: f.name.trim(),
-    device_type_id: f.device_type_id,
+    device_type_id: f.vm ? 0 : f.device_type_id,
     platform_id: f.platform_id || 0,
     site_id: f.site_id || 0,
     site: f.site.trim(),
@@ -418,6 +464,10 @@ function devicePayload() {
     comments: f.comments.trim(),
     enabled: !!f.enabled,
     vm: !!f.vm,
+    start_on_boot: f.vm ? f.start_on_boot || 'off' : '',
+    vcpus: f.vm ? optionalCount(f.vcpus) : 0,
+    memory: f.vm ? Math.round(optionalCount(f.memory)) : 0,
+    disk: f.vm ? Math.round(optionalCount(f.disk)) : 0,
     cf_location: f.cf_location.trim(),
     cf_monitor_icinga: !!f.cf_monitor_icinga,
     cf_monitor_librenms: !!f.cf_monitor_librenms,
@@ -485,23 +535,42 @@ function submit() {
             :disabled="!netboxTypeOk"
           />
         </UFormField>
-        <UFormField label="Manufacturer" :ui="inlineField">
-          <USelect v-model="manufacturerId" :items="manufacturerItems" class="w-full" />
+        <UFormField label="VM" :ui="inlineField">
+          <USwitch v-model="form.vm" />
         </UFormField>
-        <UFormField label="Device type" :ui="inlineField">
-          <USelect v-model="form.device_type_id" :items="deviceTypeItems" class="w-full" />
-        </UFormField>
+        <template v-if="!form.vm">
+          <UFormField label="Manufacturer" :ui="inlineField">
+            <USelect v-model="manufacturerId" :items="manufacturerItems" class="w-full" />
+          </UFormField>
+          <UFormField label="Device type" :ui="inlineField">
+            <USelect v-model="form.device_type_id" :items="deviceTypeItems" class="w-full" />
+          </UFormField>
+        </template>
       </div>
 
       <div v-else-if="step === 1" class="flex flex-col gap-4">
-        <UFormField label="Device type" :ui="inlineField">
-          <div class="pt-1.5 text-sm">{{ selectedTypeLabel }}</div>
-        </UFormField>
+        <section class="flex flex-col gap-4">
+          <h6 class="m-0">{{ form.vm ? 'Virtual machine' : 'Device' }}</h6>
+          <UFormField v-if="!form.vm" label="Device type" :ui="inlineField">
+            <div class="pt-1.5 text-sm">{{ selectedTypeLabel }}</div>
+          </UFormField>
+          <template v-else>
+            <UFormField label="Start on boot" :ui="inlineField">
+              <USelect v-model="form.start_on_boot" :items="startOnBootItems" class="w-full" />
+            </UFormField>
+            <UFormField label="vCPUs" :ui="inlineField">
+              <UInput v-model="form.vcpus" type="number" min="0" step="0.01" class="w-full" />
+            </UFormField>
+            <UFormField label="Memory (MB)" :ui="inlineField">
+              <UInput v-model="form.memory" type="number" min="0" step="1" class="w-full" />
+            </UFormField>
+            <UFormField label="Disk (MB)" :ui="inlineField">
+              <UInput v-model="form.disk" type="number" min="0" step="1" class="w-full" />
+            </UFormField>
+          </template>
+        </section>
         <UFormField label="Name" :ui="inlineField" required>
           <UInput v-model="form.name" class="w-full" autofocus />
-        </UFormField>
-        <UFormField label="VM" :ui="inlineField">
-          <USwitch v-model="form.vm" />
         </UFormField>
         <UFormField label="Platform" :ui="inlineField">
           <USelect v-model="form.platform_id" :items="platformItems" class="w-full" />
@@ -580,7 +649,11 @@ function submit() {
           Turn on IP address management to assign addresses from the prefix tree.
         </div>
         <div v-else-if="!interfaces.length" class="text-sm text-muted-color">
-          This device type has no interface templates.
+          {{
+            form.vm
+              ? 'A virtual machine has no interface templates. Add interfaces after it is created.'
+              : 'This device type has no interface templates.'
+          }}
         </div>
         <div v-else class="overflow-auto">
           <table class="w-full text-sm">
