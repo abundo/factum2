@@ -85,6 +85,12 @@ const router = createRouter({
           component: () => import('@/views/config/ConfigPage.vue'),
         },
         {
+          path: '/peering',
+          name: 'peering',
+          meta: { title: 'Peering', requiresAdmin: true },
+          component: () => import('@/views/peering/PeeringPage.vue'),
+        },
+        {
           path: '/device',
           name: 'devices',
           meta: { requiresRead: true },

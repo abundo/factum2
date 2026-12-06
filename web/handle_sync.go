@@ -29,7 +29,7 @@ func (ctrl *Controller) ApiSyncTargets(c *echo.Context) error {
 	if slices.Contains(targets, "netbox") {
 		targets = insertAfter(targets, "netbox", worker.NetboxDeltaTarget)
 	}
-	targets = append(targets, worker.HousekeepingTarget)
+	targets = append(targets, worker.PeeringIRRTarget, worker.HousekeepingTarget)
 	return c.JSON(http.StatusOK, targets)
 }
 

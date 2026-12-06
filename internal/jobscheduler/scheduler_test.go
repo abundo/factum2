@@ -76,6 +76,13 @@ func TestValidate(t *testing.T) {
 	if target != "dns,housekeeping" {
 		t.Fatalf("canonical target = %q, want dns,housekeeping", target)
 	}
+	_, target, _, err = Validate("IRR with sources", "housekeeping,dns,peering-irr,device-sync", "0 4 * * *")
+	if err != nil {
+		t.Fatalf("peering-irr combo: %v", err)
+	}
+	if target != "device-sync,peering-irr,dns,housekeeping" {
+		t.Fatalf("canonical target = %q, want device-sync,peering-irr,dns,housekeeping", target)
+	}
 	if _, _, _, err := Validate("x", "dns", "not cron"); err == nil {
 		t.Fatal("expected error for invalid cron")
 	}
@@ -322,7 +329,7 @@ func TestResolveTargetsHousekeeping(t *testing.T) {
 		t.Fatalf("ResolveTargets(all): %v", err)
 	}
 	for _, tname := range all {
-		if tname == worker.HousekeepingTarget || tname == worker.NetboxDeltaTarget {
+		if tname == worker.HousekeepingTarget || tname == worker.NetboxDeltaTarget || tname == worker.PeeringIRRTarget {
 			t.Fatalf("%s must not be included in schedule target \"all\"", tname)
 		}
 	}

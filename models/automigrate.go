@@ -92,6 +92,28 @@ func AutoMigrateAll(db *gorm.DB) error {
 		&ServiceConnectionType{},
 		&ConfigMacro{},
 		&ServiceEndpoint{},
+
+		&PeeringLocalAS{},
+		&PeeringRouter{},
+		&PeeringTable{},
+		&PeeringPrefixList{},
+		&PeeringPrefixEntry{},
+		&PeeringRouteMap{},
+		&PeeringRouteMapClause{},
+		&PeeringIX{},
+		&PeeringIXLAN{},
+		&PeeringIXAttachment{},
+		&PeeringPNI{},
+		&PeeringGroup{},
+		&PeeringSession{},
+		&PeeringRelationshipPolicy{},
+		&PeeringSpoofACL{},
+		&PeeringFetchSource{},
+		&PeeringFetchRun{},
+		&PeeringListChange{},
+		&PeeringDevicePush{},
+		&PeeringFetchRequest{},
+		&PeeringCandidate{},
 	); err != nil {
 		return err
 	}
@@ -125,6 +147,8 @@ func AutoMigrateAll(db *gorm.DB) error {
 		`DROP INDEX IF EXISTS idx_ipam_vrf_ns_name`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_ipam_vrfs_name ON ipam_vrfs (name) WHERE NOT is_default`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_racks_netbox_id ON racks (netbox_id) WHERE netbox_id != 0`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_peering_prefix_entry_canon ON peering_prefix_entry (list_id, prefix, COALESCE(ge, -1), COALESCE(le, -1))`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_peering_device_push_canon ON peering_device_push (device_id, object_kind, object_id, COALESCE(change_id, 0))`,
 	} {
 		if err := db.Exec(s).Error; err != nil {
 			return err

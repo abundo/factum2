@@ -14,6 +14,7 @@ const targetInfo = {
   netbox: { label: 'Netbox', icon: 'i-lucide-network', section: 'source' },
   'netbox-delta': { label: 'Netbox changes', icon: 'i-lucide-git-compare', section: 'source' },
   'device-sync': { label: 'Device sync', icon: 'i-lucide-server', section: 'source' },
+  'peering-irr': { label: 'Peering IRR', icon: 'i-lucide-waypoints', section: 'source' },
 
   dns: { label: 'DNS', icon: 'i-lucide-globe', section: 'destination' },
   certs: { label: 'Certificates', icon: 'i-lucide-file-key', section: 'destination' },
@@ -74,7 +75,9 @@ const destinationTiles = computed(() =>
 const maintenanceTiles = computed(() =>
   tiles.value.filter((tile) => tile.section === 'maintenance'),
 )
-const syncableTargets = computed(() => targets.value.filter((t) => t !== 'housekeeping'))
+const syncableTargets = computed(() =>
+  targets.value.filter((t) => t !== 'housekeeping' && t !== 'peering-irr'),
+)
 
 function lastTaskStatus(task) {
   if (!task) {
@@ -103,12 +106,15 @@ function actionLabel(tile) {
   if (isRunning(tile)) {
     return 'Running…'
   }
-  return tile.target === 'housekeeping' ? 'Run' : 'Sync'
+  return tile.target === 'housekeeping' || tile.target === 'peering-irr' ? 'Run' : 'Sync'
 }
 
 function queuedDescription(target) {
   const label = targetInfo[target]?.label ?? target
-  return target === 'housekeeping' ? `${label} has been queued.` : `${label} sync has been queued.`
+  if (target === 'housekeeping' || target === 'peering-irr') {
+    return `${label} has been queued.`
+  }
+  return `${label} sync has been queued.`
 }
 
 function loadTargets() {
@@ -143,7 +149,7 @@ function sync(target) {
     .then(() => {
       toast.add({
         color: 'success',
-        title: target === 'housekeeping' ? 'Housekeeping queued' : 'Sync queued',
+        title: target === 'housekeeping' || target === 'peering-irr' ? `${targetInfo[target]?.label ?? target} queued` : 'Sync queued',
         description: queuedDescription(target),
         duration: 3000,
       })

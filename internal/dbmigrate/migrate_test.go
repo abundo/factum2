@@ -4,6 +4,8 @@ import (
 	"io/fs"
 	"strings"
 	"testing"
+
+	"github.com/abundo/factum2/internal/peering"
 )
 
 func TestMigrationsIncludeDNSZoneEditor(t *testing.T) {
@@ -102,6 +104,62 @@ func TestMigrationsIncludeCerts(t *testing.T) {
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("%s: missing %q", found, want)
+		}
+	}
+}
+
+func TestMigrationsIncludePeering(t *testing.T) {
+	body, err := fs.ReadFile(migrationFS, "sql/00058_peering.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(body)
+	for _, want := range []string{
+		"-- +goose Up",
+		"-- +goose Down",
+		"IF NOT EXISTS",
+		"peeringdb_api_key",
+		"peering_notify_to",
+		"idx_peering_prefix_entry_canon",
+		"idx_peering_device_push_canon",
+		"COALESCE(ge, -1)",
+		"COALESCE(change_id, 0)",
+		"('ripe', true, 1)",
+		"('radb', true, 2)",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("00058_peering.sql: missing %q", want)
+		}
+	}
+}
+
+func TestMigrationsIncludePeeringBogons(t *testing.T) {
+	body, err := fs.ReadFile(migrationFS, "sql/00059_peering_bogons.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(body)
+	for _, want := range []string{
+		"-- +goose Up",
+		"-- +goose Down",
+		"bogon-v4",
+		"bogon-v6",
+		"DELETE FROM public.peering_prefix_list WHERE name IN ('bogon-v4', 'bogon-v6')",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("00059_peering_bogons.sql: missing %q", want)
+		}
+	}
+	hashFix, err := fs.ReadFile(migrationFS, "sql/00060_peering_hash_varchar.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(hashFix), "character varying(64)") {
+		t.Fatal("00060 must store accepted_hash as varchar")
+	}
+	for _, prefix := range peering.BogonPrefixes() {
+		if !strings.Contains(s, "'"+prefix+"'") {
+			t.Errorf("00059_peering_bogons.sql: missing prefix %s", prefix)
 		}
 	}
 }

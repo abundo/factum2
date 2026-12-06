@@ -840,6 +840,14 @@ type Settings struct {
 	// The same worker must also run the ldap command. MS-CHAPv2 still
 	// needs Active Directory.
 	RadiusUseInternalLDAP *bool `gorm:"column:radius_use_internal_ldap" form:"radius_use_internal_ldap" json:"radius_use_internal_ldap"`
+
+	// PeeringDBAPIKey is write-only through /api/admin/peering-settings.
+	// json:"-" keeps it off GET /api/admin/settings and off Bind.
+	PeeringDBAPIKey string `gorm:"column:peeringdb_api_key;type:text" json:"-"`
+	// PeeringNotifyTo is the mail recipient list for an IRR prefix-list
+	// change. The Factum settings form does not edit it. ApiSettingsUpdate
+	// restores the stored value after Bind.
+	PeeringNotifyTo string `gorm:"column:peering_notify_to;type:text" json:"peering_notify_to"`
 }
 
 // DefaultDeviceSyncWorkers is the parallel-device limit used when

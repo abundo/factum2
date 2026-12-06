@@ -30,6 +30,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/abundo/factum2/internal/peering"
 	"github.com/abundo/factum2/internal/util"
 	"github.com/abundo/factum2/models"
 	"github.com/gorilla/websocket"
@@ -324,6 +325,9 @@ var ErrSyncAlreadyRunning = errors.New("sync already running for this target")
 // runHubListener (hub_agent.go) is the agent-side half.
 type RemoteManager struct {
 	db *gorm.DB
+	// irrQuery overrides the live IRR lookup. Tests set it so a peering-irr
+	// run does not dial the network. Nil uses the compiled IRR hosts.
+	irrQuery peering.QueryFunc
 
 	mu sync.Mutex
 	// status is keyed by WorkerNode.Name, not by connection, so a node's
@@ -615,6 +619,10 @@ func (m *RemoteManager) createAndDispatchTask(jobPK uint, taskID, target string)
 
 	if target == HousekeepingTarget {
 		go m.runHousekeeping(taskID, task.ID)
+		return 1, nil
+	}
+	if target == PeeringIRRTarget {
+		go m.runPeeringIRR(taskID, task.ID)
 		return 1, nil
 	}
 

@@ -122,7 +122,10 @@ const groups = computed(() => {
       section('Provisioning', [
         { label: 'Services', icon: 'i-lucide-zap', to: '/service' },
         ...(authStore.isAdmin
-          ? [{ label: 'Config', icon: 'i-lucide-settings-2', to: '/config' }]
+          ? [
+              { label: 'Config', icon: 'i-lucide-settings-2', to: '/config' },
+              { label: 'Peering', icon: 'i-lucide-waypoints', to: '/peering' },
+            ]
           : []),
         ...(authStore.isAdmin && authStore.opticalEnabled
           ? [{ label: 'Maintenance', icon: 'i-lucide-wrench', to: '/maintenance' }]

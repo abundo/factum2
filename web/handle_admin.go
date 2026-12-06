@@ -46,10 +46,16 @@ func (ctrl *Controller) ApiSettingsUpdate(c *echo.Context) error {
 	}
 
 	id := settings.ID
+	peeringKey := settings.PeeringDBAPIKey
+	peeringNotify := settings.PeeringNotifyTo
 	if err := c.Bind(settings); err != nil {
 		return c.JSON(http.StatusBadRequest, map[string]any{"error": err.Error()})
 	}
 	settings.ID = id
+	// The Factum settings form does not own these. Bind would clear the
+	// notify list whenever the page saves, and a json:"-" key stays empty.
+	settings.PeeringDBAPIKey = peeringKey
+	settings.PeeringNotifyTo = peeringNotify
 	if settings.CertsEnabled != nil && *settings.CertsEnabled {
 		certs.ApplySettingsDefaults(settings)
 	}

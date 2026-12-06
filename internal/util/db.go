@@ -7,6 +7,7 @@ import (
 
 	"github.com/abundo/factum2/internal/cfgmgmt"
 	"github.com/abundo/factum2/internal/dbmigrate"
+	"github.com/abundo/factum2/internal/peering"
 	"github.com/abundo/factum2/models"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -82,5 +83,8 @@ func MigrateDatabase(db *gorm.DB) error {
 	if err := cfgmgmt.AssertTemplatesHaveCLITwins(db); err != nil {
 		return err
 	}
-	return cfgmgmt.DropPackAndTemplateTables(db)
+	if err := cfgmgmt.DropPackAndTemplateTables(db); err != nil {
+		return err
+	}
+	return peering.SeedCLI(db)
 }

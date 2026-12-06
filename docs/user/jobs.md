@@ -21,16 +21,19 @@ in that command's `allow_args`). A `worker.commands` entry named
 
 Tiles are grouped:
 
-- **Sources** — BECS, Lime, NetBox, Device sync (update Factum, or write
-  devices into NetBox so NetBox sync can)
+- **Sources** — BECS, Lime, NetBox, Device sync, Peering IRR (update
+  Factum, or write devices into NetBox so NetBox sync can). Peering IRR
+  expands IRR prefix-lists on the primary. It is not a worker command
+  and it does not push a router.
 - **Destinations** — DNS, Certificates, Icinga, LibreNMS, Oxidized, Prometheus
   (generated from Factum)
 - **Maintenance** — housekeeping (trim old job history)
 
 **Sync** on a tile queues that target. **Sync all** runs every enabled
 *sync* target in source-then-destination order, one at a time, so a
-destination never writes from stale Factum data. Housekeeping is **not**
-included in Sync all; run it from its tile or a schedule.
+destination never writes from stale Factum data. Housekeeping and
+Peering IRR are **not** included in Sync all; run them from their tiles
+or a schedule. Peering IRR runs in-process, like housekeeping.
 
 If no connected worker handles a target, the job is created and marked
 failed immediately — it still shows up in history.
@@ -50,7 +53,8 @@ connected, the roles each one handles, and the last error.
 
 **Scheduler** stores cron entries. Each row has a name, one or more jobs
 (`all`, or any combination of job names such as `dns`, `icinga`,
-`housekeeping`, and `device-sync`), an enabled flag, and last/next run.
+`housekeeping`, `peering-irr`, and `device-sync`), an enabled flag, and
+last/next run.
 Several jobs run one at a time, sources before destinations. **All jobs**
 stands alone — it is every enabled sync, and it does not include
 housekeeping. Presets cover common intervals; **Custom** is a five-field

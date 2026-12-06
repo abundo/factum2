@@ -1,0 +1,12 @@
+{{ mapName := .Name }}
+{{ range .Clauses }}
+route-map {{ mapName }} {{ .Action }} {{ .Seq }}
+{{ if .MatchPrefixList }}
+{{ if eq(.Family, "ipv6") }}
+match ipv6 address prefix-list {{ .MatchPrefixList }}
+{{ else }}
+match ip address prefix-list {{ .MatchPrefixList }}
+{{ end }}
+{{ end }}
+exit
+{{ end }}

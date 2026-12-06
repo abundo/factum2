@@ -1,0 +1,47 @@
+{{ range .Groups }}
+neighbor {{ .Name }} peer group
+neighbor {{ .Name }} remote-as {{ .RemoteAS }}
+{{ if .MD5 }}
+neighbor {{ .Name }} password 0 {{ .MD5 }}
+{{ end }}
+{{ if .MaxPrefix }}
+neighbor {{ .Name }} maximum-routes {{ .MaxPrefix }}
+{{ end }}
+{{ if .LocalAS }}
+neighbor {{ .Name }} local-as {{ .LocalAS }}
+{{ end }}
+{{ if .GTSM }}
+{* operator: RFC 5082. Do not use ttl maximum-hops. The 4.37 manual describes it as a hop limit. *}
+{{ end }}
+{{ if .BFD }}
+{* operator: BGP BFD enablement. .BFDTimers is set. The shipped default emits no BFD line. *}
+{{ end }}
+{{ if .GracefulRestart }}
+{* operator: graceful restart. The shipped default does not emit neighbor graceful-restart. *}
+{{ end }}
+{{ end }}
+{{ range .Neighbors }}
+neighbor {{ .ID }} peer group {{ .Group }}
+neighbor {{ .ID }} remote-as {{ .RemoteAS }}
+{{ if .MD5 }}
+neighbor {{ .ID }} password 0 {{ .MD5 }}
+{{ end }}
+{{ if .MaxPrefix }}
+neighbor {{ .ID }} maximum-routes {{ .MaxPrefix }}
+{{ end }}
+{{ if .LocalAS }}
+neighbor {{ .ID }} local-as {{ .LocalAS }}
+{{ end }}
+{{ if .GTSM }}
+{* operator: RFC 5082. Do not use ttl maximum-hops. *}
+{{ end }}
+{{ if .BFD }}
+{* operator: BGP BFD enablement. The shipped default emits no BFD line. *}
+{{ end }}
+{{ if .GracefulRestart }}
+{* operator: graceful restart. The shipped default emits no line. *}
+{{ end }}
+{{ end }}
+{{ if .VRF }}
+{* operator: named VRF. The shipped default stays in the global process. Add the VRF stanza here before applying a named table. *}
+{{ end }}

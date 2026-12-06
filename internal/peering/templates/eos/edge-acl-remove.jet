@@ -1,0 +1,5 @@
+{{ if eq(.Family, "ipv6") }}
+no ipv6 access-list {{ .Name }}
+{{ else }}
+no ip access-list {{ .Name }}
+{{ end }}

@@ -146,12 +146,29 @@ const {
 const macroEmpty = computed(() =>
   macroWords.value.length && macros.value.length ? 'Nothing matches the search.' : 'No macros.',
 )
+function catalogCLITypeName(scope) {
+  if (scope.service_type_id) {
+    return serviceTypes.value.find((t) => t.id === scope.service_type_id)?.name ?? ''
+  }
+  const parent = scopesById.value[scope.parent_id]
+  const grand = parent ? scopesById.value[parent.parent_id] : null
+  const catalog = grand ? scopesById.value[grand.parent_id] : null
+  if (
+    parent?.kind === 'folder' &&
+    grand?.kind === 'folder' &&
+    grand.name === 'peering' &&
+    catalog?.name === '_catalog'
+  ) {
+    return parent.name
+  }
+  return ''
+}
 const catalogCLIs = computed(() =>
   Object.values(scopesById.value)
-    .filter((s) => s.kind === 'cli' && s.service_type_id)
+    .filter((s) => s.kind === 'cli' && (s.service_type_id || catalogCLITypeName(s)))
     .map((s) => ({
       ...s,
-      type_name: serviceTypes.value.find((t) => t.id === s.service_type_id)?.name ?? '',
+      type_name: catalogCLITypeName(s),
     }))
     .sort((a, b) =>
       `${a.type_name}\0${a.platform}\0${a.name}`.localeCompare(
@@ -2171,8 +2188,8 @@ onBeforeUnmount(() => {
   >
     <template #body>
       <p class="text-muted-color text-sm m-0 mb-3 shrink-0">
-        Definitions and service-translation CLI. Baseline CLI stays on the tree, where its parent
-        decides which devices it applies to.
+        Definitions, service-translation CLI, and peering templates. Baseline CLI stays on the
+        tree, where its parent decides which devices it applies to.
       </p>
       <UTabs
         v-model="catalogTab"
@@ -2265,7 +2282,9 @@ onBeforeUnmount(() => {
             <div class="flex min-h-0 w-full shrink-0 flex-col gap-3 overflow-auto lg:w-96">
               <p class="text-muted-color text-sm m-0">
                 One object per service type and platform. A push looks up the definition and the
-                device platform. These are not children of a device or an interface.
+                device platform. These are not children of a device or an interface. Peering
+                templates for prefix lists, route-maps, edge ACLs, and BGP are listed here too.
+                They are not service definitions. Saving one does not attach a service type.
               </p>
               <div class="flex justify-end gap-2">
                 <SearchInput v-model="cliSearch" class="w-56" />
@@ -2280,7 +2299,7 @@ onBeforeUnmount(() => {
                 :data="filteredCLIs"
                 :columns="[
                   { id: 'actions', header: '' },
-                  { accessorKey: 'type_name', header: 'Service type' },
+                  { accessorKey: 'type_name', header: 'Type' },
                   { accessorKey: 'platform', header: 'Platform' },
                   { accessorKey: 'name', header: 'Name' },
                 ]"
@@ -2306,7 +2325,7 @@ onBeforeUnmount(() => {
                 :service-types="serviceTypes"
                 :macros="macros"
                 :can-write="authStore.canWrite"
-                cli-role="translation"
+                :cli-role="catalogCLI.service_type_id ? 'translation' : 'baseline'"
                 @saved="onCatalogInspectorSaved"
               />
               <p v-else class="text-muted-color text-sm m-0">Select a CLI object, or add one.</p>

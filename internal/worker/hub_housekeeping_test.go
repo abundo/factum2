@@ -68,6 +68,15 @@ func TestIsValidJobTarget(t *testing.T) {
 	if IsValidSyncTarget(NetboxDeltaTarget) {
 		t.Fatal("netbox-delta must not be a sync target (Sync all / EnabledSyncTargets)")
 	}
+	if !IsValidJobTarget(PeeringIRRTarget) {
+		t.Fatal("peering-irr should be a valid job target")
+	}
+	if IsValidSyncTarget(PeeringIRRTarget) {
+		t.Fatal("peering-irr must not be a sync target (Sync all / EnabledSyncTargets)")
+	}
+	if !sourceSyncTargets[PeeringIRRTarget] {
+		t.Fatal("peering-irr must be ordered with sources")
+	}
 }
 
 func TestCommandForJobTarget(t *testing.T) {
@@ -89,6 +98,9 @@ func TestCommandForJobTarget(t *testing.T) {
 	}
 	if _, _, ok = commandForJobTarget(NetboxDeltaTarget, []string{"dns"}); ok {
 		t.Fatal("delta must not match a worker with no netbox command")
+	}
+	if _, _, ok = commandForJobTarget(PeeringIRRTarget, []string{PeeringIRRTarget, "dns"}); ok {
+		t.Fatal("peering-irr must not dispatch a worker role")
 	}
 	if reportedCommand(CommandMsg{Command: "netbox"}) != "netbox" {
 		t.Fatal("empty report should echo the command name")

@@ -22,6 +22,11 @@ const HousekeepingTarget = "housekeeping"
 // worker.commands entry named netbox-delta is not used.
 const NetboxDeltaTarget = "netbox-delta"
 
+// PeeringIRRTarget expands IRR prefix-lists on the primary. It is a job
+// target, not a sync target: Sync all does not run it, and it is not
+// dispatched to a worker.
+const PeeringIRRTarget = "peering-irr"
+
 // commandForJobTarget maps a job target onto one worker command and the
 // extra argv the hub may append. roles are the names from the node's hello.
 // A normal target matches a command of the same name and sends no args.
@@ -30,6 +35,9 @@ func commandForJobTarget(target string, roles []string) (command string, args []
 		if slices.Contains(roles, "netbox") {
 			return "netbox", []string{"--delta"}, true
 		}
+		return "", nil, false
+	}
+	if target == PeeringIRRTarget {
 		return "", nil, false
 	}
 	if slices.Contains(roles, target) {
@@ -50,10 +58,11 @@ var SyncTargets = []string{"becs", "netbox", "lime", "librenms", "icinga", "oxid
 // entries. device-sync reads live devices and writes NetBox, which then
 // triggers factum2-netbox; it is a source, not a destination.
 var sourceSyncTargets = map[string]bool{
-	"becs":        true,
-	"netbox":      true,
-	"lime":        true,
-	"device-sync": true,
+	"becs":           true,
+	"netbox":         true,
+	"lime":           true,
+	"device-sync":    true,
+	PeeringIRRTarget: true,
 }
 
 func IsValidSyncTarget(target string) bool {
@@ -63,7 +72,7 @@ func IsValidSyncTarget(target string) bool {
 // IsValidJobTarget is the set StartJob / ApiSyncTrigger / the scheduler
 // will accept: every sync target, plus housekeeping.
 func IsValidJobTarget(target string) bool {
-	return target == HousekeepingTarget || target == NetboxDeltaTarget || IsValidSyncTarget(target)
+	return target == HousekeepingTarget || target == NetboxDeltaTarget || target == PeeringIRRTarget || IsValidSyncTarget(target)
 }
 
 // SequencedSyncAllTargets orders targets (expected to already be filtered

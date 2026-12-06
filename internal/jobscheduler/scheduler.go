@@ -235,6 +235,9 @@ func orderTargets(targets []string) []string {
 	if selected[worker.NetboxDeltaTarget] && !slices.Contains(seq, worker.NetboxDeltaTarget) {
 		seq = append(seq, worker.NetboxDeltaTarget)
 	}
+	if selected[worker.PeeringIRRTarget] {
+		seq = append(seq, worker.PeeringIRRTarget)
+	}
 	ordered := worker.SequencedSyncAllTargets(seq)
 	if selected[worker.HousekeepingTarget] {
 		ordered = append(ordered, worker.HousekeepingTarget)

@@ -20,6 +20,7 @@ const SOURCE_LABELS = {
   prometheus: 'Prometheus',
   housekeeping: 'Housekeeping',
   'device-sync': 'Device sync',
+  'peering-irr': 'Peering IRR',
   hub: 'Hub',
   job: 'Job',
   web: 'Web',

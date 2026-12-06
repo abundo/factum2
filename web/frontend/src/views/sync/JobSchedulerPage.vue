@@ -29,6 +29,7 @@ const targetInfo = {
   oxidized: { label: 'Oxidized' },
   prometheus: { label: 'Prometheus' },
   'device-sync': { label: 'Device sync' },
+  'peering-irr': { label: 'Peering IRR' },
 }
 
 const cronPresets = [
@@ -396,7 +397,7 @@ onUnmounted(() => {
         </UFormField>
         <UFormField
           label="Jobs"
-          hint="Pick one or more. They run one at a time, sources before destinations. All jobs is every enabled sync and is not combined with other jobs. Housekeeping is not included in All jobs."
+          hint="Pick one or more. They run one at a time, sources before destinations. All jobs is every enabled sync and is not combined with other jobs. Housekeeping and Peering IRR are not included in All jobs."
         >
           <USelectMenu
             :model-value="form.targets"

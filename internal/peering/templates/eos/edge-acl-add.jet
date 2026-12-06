@@ -1,0 +1,16 @@
+{* operator: bind this list inbound on the interface in .Interface. The shipped default does not emit access-group. *}
+{{ if eq(.Family, "ipv6") }}
+ipv6 access-list {{ .Name }}
+{{ range .Sources }}
+permit ipv6 {{ .Source }} any
+{{ end }}
+permit ipv6 host {{ .Endpoint }} any
+deny ipv6 any any
+{{ else }}
+ip access-list {{ .Name }}
+{{ range .Sources }}
+permit ip {{ .Source }} any
+{{ end }}
+permit ip host {{ .Endpoint }} any
+deny ip any any
+{{ end }}

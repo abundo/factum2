@@ -1,0 +1,9 @@
+{{ family := .Family }}
+{{ listName := .Name }}
+{{ range .Entries }}
+{{ if eq(family, "ipv6") }}
+ipv6 prefix-list {{ listName }} seq {{ .Seq }} {{ .Action }} {{ .Prefix }}{{ if .GE }} ge {{ .GE }}{{ end }}{{ if .LE }} le {{ .LE }}{{ end }}
+{{ else }}
+ip prefix-list {{ listName }} seq {{ .Seq }} {{ .Action }} {{ .Prefix }}{{ if .GE }} ge {{ .GE }}{{ end }}{{ if .LE }} le {{ .LE }}{{ end }}
+{{ end }}
+{{ end }}

@@ -1,0 +1,72 @@
+<script setup>
+import { computed } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import PeeringChangesTab from './PeeringChangesTab.vue'
+import PeeringIXTab from './PeeringIXTab.vue'
+import PeeringPNITab from './PeeringPNITab.vue'
+import PeeringPolicyTab from './PeeringPolicyTab.vue'
+import PeeringPrefixListTab from './PeeringPrefixListTab.vue'
+import PeeringRouteMapTab from './PeeringRouteMapTab.vue'
+import PeeringSessionsTab from './PeeringSessionsTab.vue'
+
+defineOptions({ name: 'PeeringPage' })
+
+const route = useRoute()
+const router = useRouter()
+
+const tabs = [
+  { label: 'Sessions', value: 'sessions', slot: 'sessions', icon: 'i-lucide-share-2' },
+  { label: 'Internet exchanges', value: 'ix', slot: 'ix', icon: 'i-lucide-landmark' },
+  { label: 'PNIs', value: 'pnis', slot: 'pnis', icon: 'i-lucide-cable' },
+  { label: 'Prefix lists', value: 'lists', slot: 'lists', icon: 'i-lucide-list' },
+  { label: 'Route maps', value: 'maps', slot: 'maps', icon: 'i-lucide-signpost' },
+  { label: 'Policies', value: 'policies', slot: 'policies', icon: 'i-lucide-waypoints' },
+  { label: 'Changes', value: 'changes', slot: 'changes', icon: 'i-lucide-git-compare' },
+]
+
+const tab = computed({
+  get: () => (tabs.some((item) => item.value === route.query.tab) ? route.query.tab : 'sessions'),
+  set: (value) =>
+    router.replace({ query: { ...route.query, tab: value === 'sessions' ? undefined : value } }),
+})
+</script>
+
+<template>
+  <UTabs v-model="tab" :items="tabs" :unmount-on-hide="false">
+    <template #sessions>
+      <div class="pt-2">
+        <PeeringSessionsTab />
+      </div>
+    </template>
+    <template #ix>
+      <div class="pt-2">
+        <PeeringIXTab />
+      </div>
+    </template>
+    <template #pnis>
+      <div class="pt-2">
+        <PeeringPNITab />
+      </div>
+    </template>
+    <template #lists>
+      <div class="pt-2">
+        <PeeringPrefixListTab />
+      </div>
+    </template>
+    <template #maps>
+      <div class="pt-2">
+        <PeeringRouteMapTab />
+      </div>
+    </template>
+    <template #policies>
+      <div class="pt-2">
+        <PeeringPolicyTab />
+      </div>
+    </template>
+    <template #changes>
+      <div class="pt-2">
+        <PeeringChangesTab />
+      </div>
+    </template>
+  </UTabs>
+</template>

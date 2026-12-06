@@ -1,0 +1,3 @@
+{{ range .DeletedNeighbors }}
+no neighbor {{ .ID }}
+{{ end }}
