@@ -42,6 +42,9 @@ var hubAPIPatterns = []struct {
 	{http.MethodGet, `/api/librenms/pending-deletes`, []string{"librenms"}},
 	{http.MethodPut, `/api/librenms/pending-deletes/[0-9]+`, []string{"librenms"}},
 	{http.MethodDelete, `/api/librenms/pending-deletes/[0-9]+`, []string{"librenms"}},
+	// Site names and coordinates shorten LibreNMS Open Location Codes.
+	// List only: /api/sites/:id, /tree, and writes stay off the hub.
+	{http.MethodGet, `/api/sites`, []string{"librenms"}},
 	{http.MethodGet, `/api/sync/targets`, nil},
 	{http.MethodPost, `/api/sync/all`, nil},
 	{http.MethodPost, `/api/sync/[^/]+`, nil},

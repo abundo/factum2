@@ -30,6 +30,10 @@ func TestAllowHubAPI(t *testing.T) {
 		{http.MethodGet, "/api/librenms/pending-deletes", true},
 		{http.MethodPut, "/api/librenms/pending-deletes/7", true},
 		{http.MethodDelete, "/api/librenms/pending-deletes/7", true},
+		{http.MethodGet, "/api/sites", true},
+		{http.MethodGet, "/api/sites/tree", false},
+		{http.MethodGet, "/api/sites/1", false},
+		{http.MethodPost, "/api/sites", false},
 		{http.MethodGet, "/api/sync/targets", true},
 		{http.MethodPost, "/api/sync/all", true},
 		{http.MethodPost, "/api/sync/dns", true},
@@ -111,6 +115,12 @@ func TestAllowHubAPIForRoles(t *testing.T) {
 	}
 	if !AllowHubAPIForRoles(http.MethodGet, "/api/netbox-config", []string{"librenms"}) {
 		t.Fatal("librenms sync reads the netbox token")
+	}
+	if !AllowHubAPIForRoles(http.MethodGet, "/api/sites", []string{"librenms"}) {
+		t.Fatal("librenms sync reads sites to shorten location codes")
+	}
+	if AllowHubAPIForRoles(http.MethodGet, "/api/sites", []string{"dns"}) {
+		t.Fatal("dns must not read the site list")
 	}
 	if AllowHubAPIForRoles(http.MethodGet, "/api/icinga-config", nil) {
 		t.Fatal("icinga-config requires the icinga role")

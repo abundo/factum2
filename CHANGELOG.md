@@ -114,6 +114,10 @@ here (`dev/release-notes.sh`); the full list is `git log <previous tag>..<tag>`.
 
 ### Fixed
 
+- LibreNMS sync can read site names over the worker hub. A device near
+  a site is named with the short code and the site, for example
+  `83H9+PCG Hemmingsmark`. Without that read, the name stays the full
+  Open Location Code.
 - Creating a prefix from Pick IP address leaves the rest of the tree
   in place and expands the new prefix. The page stays on the tree you
   were browsing.
