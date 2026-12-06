@@ -121,8 +121,8 @@ func GUI(p *GuiParams) error {
 	slog.SetDefault(slog.New(newHubHandler(slog.Default().Handler(), logHub)))
 
 	// remoteManager dials out to every enabled models.WorkerNode over the
-	// hub transport (internal/worker/hub.go) - see AGENTS.md's "Worker /
-	// hub transport" section for why the dial direction is reversed from a
+	// hub transport (internal/worker/hub.go) - see docs/architecture.md
+	// "Worker / hub transport" for why the dial direction is reversed from a
 	// traditional agent-connects-to-broker model. It's also where agent
 	// command output lands (RunAndWait's LogToSlog call feeds the same
 	// hubHandler-backed log window as the process's own logs). Run starts
@@ -490,6 +490,8 @@ func GUI(p *GuiParams) error {
 	pg.POST("/prefix-lists/:id/fetch", ctrl.ApiPeeringPrefixListFetch, ctrl.RequireWrite)
 	pg.POST("/prefix-lists/:id/withdraw", ctrl.ApiPeeringPrefixListWithdraw, ctrl.RequireWrite)
 	pg.POST("/prefix-lists/:id/drift", ctrl.ApiPeeringPrefixListDrift, ctrl.RequireWrite)
+	pg.GET("/fetch-sources", ctrl.ApiPeeringFetchSourceList, ctrl.RequireRead)
+	pg.PUT("/fetch-sources", ctrl.ApiPeeringFetchSourcePut, ctrl.RequireWrite)
 	pg.GET("/prefix-lists/:id/changes", ctrl.ApiPeeringPrefixListChanges, ctrl.RequireRead)
 	pg.GET("/changes", ctrl.ApiPeeringChangeList, ctrl.RequireRead)
 	pg.POST("/changes/:id/accept", ctrl.ApiPeeringChangeAccept, ctrl.RequireWrite)

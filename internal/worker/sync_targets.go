@@ -53,7 +53,7 @@ func commandForJobTarget(target string, roles []string) (command string, args []
 var SyncTargets = []string{"becs", "netbox", "lime", "librenms", "icinga", "oxidized", "prometheus", "dns", "certs", "device-sync"}
 
 // sourceSyncTargets are the systems that feed Factum, as opposed to the
-// downstream destinations synced from Factum. See AGENTS.md's "Sync model"
+// downstream destinations synced from Factum. See docs/architecture.md "Sync model"
 // section. Mirrors SyncOverviewPage.vue's targetInfo section:'source'
 // entries. device-sync reads live devices and writes NetBox, which then
 // triggers factum2-netbox; it is a source, not a destination.

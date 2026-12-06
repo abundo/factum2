@@ -6,8 +6,8 @@ that's either served from disk (dev) or embedded into the `factum2-web`
 binary (release build).
 
 Operator Markdown lives in `docs/user/` (GUI `/doc`, via `docs.List` /
-`docs.Get`) and `docs/install/` (GitHub Pages only). `DEV.md` and
-`AGENTS.md` stay developer-only. Preview the public site with
+`docs.Get`) and `docs/install/` (GitHub Pages only). `DEV.md`,
+`AGENTS.md`, and `docs/architecture.md` stay developer-only. Preview the public site with
 `pip install -r requirements-docs.txt && mkdocs serve` (`mkdocs.yml`).
 
 ## Prerequisites
@@ -408,7 +408,7 @@ GUI against real apps, not a substitute for these tiers):
   (`netboxcommunity/netbox`, `librenms/librenms`) are each a multi-container
   app in their own right (NetBox: Postgres+Redis; LibreNMS: MySQL+Redis, and
   `factum2-librenms` also reads LibreNMS's own MySQL directly for
-  `PortsGet`/`PortsUpdateIgnore` - see AGENTS.md's sync section) - too heavy
+  `PortsGet`/`PortsUpdateIgnore` - see docs/architecture.md, Sync model) - too heavy
   to fold into `testdata/itest` above without slowing down every LDAP/mail
   test run. For interactive use, `make dev-up` (`dev/`) is the shared lab
   (one Postgres, one MariaDB). Package-level integration tests can still
@@ -535,7 +535,7 @@ not by treating the two sequences as interchangeable.
 
 - The primary (`factum2-web`) dials **out** to remote `factum2-worker` hosts
   over WSS (`internal/worker/hub.go`/`hub_agent.go`/`hub_tls.go`), not the
-  other way round — see `AGENTS.md`'s "Worker / hub transport" section for
+  other way round — see `docs/architecture.md`'s "Worker / hub transport" section for
   the wire protocol and why the dial direction is reversed. The admin UI's
   "Worker nodes" page (`models.WorkerNode`) is where you register a
   `factum2-worker start` instance's address/token/TLS CA so the primary can
@@ -593,7 +593,7 @@ large"}` without putting that body on the websocket (gorilla would close
         cmd: /path/to/factum2-librenms
         args: ["sync", "--job"]
   ```
-  See `AGENTS.md`'s "Sync jobs" bullet for how the agent decides a stdout
+  See `docs/architecture.md`'s "Jobs and job tasks" bullet for how the agent decides a stdout
   line is a structured event rather than plain text.
 
 See [Worker nodes](docs/install/workers.md) for how to set up a

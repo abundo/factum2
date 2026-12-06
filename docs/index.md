@@ -26,7 +26,8 @@ release always shows the docs that shipped with that binary.
 - [Worker nodes](install/workers.md)
 
 Developer setup and architecture notes stay in the repository:
-[DEV.md](https://github.com/abundo/factum2/blob/main/DEV.md) and
-[AGENTS.md](https://github.com/abundo/factum2/blob/main/AGENTS.md).
+[DEV.md](https://github.com/abundo/factum2/blob/main/DEV.md),
+[AGENTS.md](https://github.com/abundo/factum2/blob/main/AGENTS.md), and
+[docs/architecture.md](https://github.com/abundo/factum2/blob/main/docs/architecture.md).
 
 Source: [github.com/abundo/factum2](https://github.com/abundo/factum2).

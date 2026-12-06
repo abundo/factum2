@@ -66,6 +66,7 @@ nav:
 
 exclude_docs: |
   *.go
+  architecture.md
   cfgmgmt-service-design.md
   cfgmgmt-tree-objects.md
   cfgmgmt-service-definitions.md

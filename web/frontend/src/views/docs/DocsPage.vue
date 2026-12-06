@@ -11,8 +11,8 @@ const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 
-// Same beta pages as AppMenu: Config, Services (DNS and certificates), and Jobs.
-const BETA_DOC_SLUGS = new Set(['config', 'dns', 'certs', 'jobs'])
+// Same beta pages as AppMenu: Config, Peering, Services (DNS and certificates), and Jobs.
+const BETA_DOC_SLUGS = new Set(['config', 'dns', 'certs', 'jobs', 'peering'])
 
 const pages = ref([])
 const listError = ref(null)
@@ -30,7 +30,7 @@ const html = computed(() => renderDocMarkdown(markdown.value))
 // is not listed here goes under Other, in the order the API returned.
 const TOPICS = [
   { label: 'General', children: ['index'] },
-  { label: 'Provisioning', children: ['services', 'config'] },
+  { label: 'Provisioning', children: ['services', 'config', 'peering'] },
   { label: 'Infrastructure', children: ['datacenter'] },
   { label: 'DCIM', children: ['devices'] },
   { label: 'Services', children: ['dns', 'certs'] },

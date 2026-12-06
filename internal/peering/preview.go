@@ -44,6 +44,8 @@ type Preview struct {
 	ImplicitDenyNote    string       `json:"implicit_deny_note,omitempty"`
 	NeighborsNote       string       `json:"neighbors_note"`
 	DeviceID            uint         `json:"-"`
+	DeviceName          string       `json:"-"`
+	VRF                 string       `json:"-"`
 	ProcessASN          int64        `json:"-"`
 	Targets             []PushTarget `json:"-"`
 	Secrets             []string     `json:"-"`
@@ -175,6 +177,8 @@ func previewTable(db *gorm.DB, table *models.PeeringTable, selected []models.Pee
 		IXLanDenies:         []string{},
 		NeighborsNote:       neighborsNote,
 		DeviceID:            device.ID,
+		DeviceName:          device.Name,
+		VRF:                 table.VRFName,
 		ProcessASN:          processASN,
 	}
 	filterLists, lansByList := inboundFilters(world)

@@ -169,8 +169,15 @@ export function createSession(payload) {
 export function updateSession(id, payload) {
   return http.put(`/peering/sessions/${id}`, payload).then((res) => res.data)
 }
-export function deleteSession(id) {
-  return http.delete(`/peering/sessions/${id}`)
+export function deleteSession(id, params) {
+  return http.delete(`/peering/sessions/${id}`, { params })
+}
+
+export function listFetchSources() {
+  return http.get('/peering/fetch-sources').then((res) => res.data)
+}
+export function saveFetchSources(sources) {
+  return http.put('/peering/fetch-sources', { sources }).then((res) => res.data)
 }
 
 export function listSpoofACLs() {

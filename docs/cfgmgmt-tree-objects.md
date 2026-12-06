@@ -6,7 +6,7 @@
 | Author | Factum |
 | Date | 2026-09-13 |
 | Audience | Factum maintainers (cfgmgmt, web, GUI) |
-| Related | `docs/cfgmgmt-service-design.md` (operator how-to), `docs/cfgmgmt-service-definitions.md` (definition product), `docs/user/config.md`, `docs/user/services.md`, `AGENTS.md` (capacity service types) |
+| Related | `docs/cfgmgmt-service-design.md` (operator how-to), `docs/cfgmgmt-service-definitions.md` (definition product), `docs/user/config.md`, `docs/user/services.md`, `docs/architecture.md` (capacity service types) |
 | Supersedes in this file | Seeded builtin ELINE/ELAN/L3VPN/POLARIX and ELINE CLI; named `EndpointRole`s; JSON schema/roles textareas; ELINE-only `.Remote` / `.PeerLocal*` / `.SDPID` / `.LocalVLAN` render |
 
 ## Overview
@@ -973,7 +973,7 @@ These are remaining product forks, not design TBDs for the model above.
 - `internal/drivers/templates/*.tmpl` — seeded ELINE packs
 - `docs/cfgmgmt-service-design.md` — current how-to (rewrite after GUI PR, keep as how-to)
 - `docs/user/config.md`, `docs/user/services.md`
-- `AGENTS.md` — capacity service types; do not use live `:8090`
+- `docs/architecture.md` — capacity service types. `AGENTS.md` — do not use live `:8090`
 
 ## PR Plan
 

@@ -13,7 +13,7 @@
 //
 // The primary (web.RemoteManager, hub.go) dials out to this instance's hub
 // listener (ConfigWorker.Listen) rather than the other way round - see
-// AGENTS.md's "Worker / hub transport" section for why. "Which instances
+// docs/architecture.md's "Worker / hub transport" section for why. "Which instances
 // are up and what they handle" is answered by the primary's own live
 // connection state (web.ApiWorkerStatus), not a broadcast the instance has
 // to participate in.

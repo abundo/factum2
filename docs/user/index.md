@@ -20,7 +20,7 @@ currently on GitHub.
 | ---------------------------------------------------------------- | -------------- | --------------------------------------------------------------------------------------------------------- |
 | Dashboard                                                        | Home           | Welcome plus admin-configured shortcut links                                                              |
 | Customers / Contacts / Sites                                     | Organization   | Only if **Organization** is enabled under Admin → Settings → Factum                                       |
-| Services                                                         | Provisioning   | Capacity services. Config and Maintenance are administrators only                                         |
+| Services                                                         | Provisioning   | Capacity services. Config, Peering, and Maintenance are administrators only                                |
 | Network map / Racks / Floor plans / Connections                  | Infrastructure | Topology, room drawings, rack elevations, direct cables                                                   |
 | Devices / Interfaces / Interface types / Device roles / Oxidized | DCIM           | Inventory and config backups                                                                              |
 | Device config / Packet capture / Software                        | Tools          | Live device configuration, port mirror, and NOS images                                                    |
@@ -52,6 +52,7 @@ database.
 - [Datacenter](datacenter.md)
 - [Services](services.md)
 - [Config](config.md)
+- [Peering](peering.md)
 - [Jobs](jobs.md)
 - [DNS](dns.md)
 - [Certificates](certs.md)

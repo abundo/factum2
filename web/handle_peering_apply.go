@@ -158,10 +158,28 @@ func (ctrl *Controller) commitPeering(c *echo.Context, view *peering.Preview, na
 	}
 	if err := applier.ApplyCLISession(name, view.Commands, peeringCommitComment(sessionUserLabel(c))); err != nil {
 		redacted := peering.RedactSecrets(err.Error(), view.Secrets)
-		slog.Error("peering apply failed", "error", redacted)
+		logPeeringApply(view, name, redacted)
 		return redacted, err
 	}
+	logPeeringApply(view, name, "")
 	return "", nil
+}
+
+// logPeeringApply is the apply info line: device, configure-session name,
+// table VRF, and how many commands were sent. The command list stays out
+// of the log. error is the redacted configure-session failure, when there
+// is one.
+func logPeeringApply(view *peering.Preview, name, redacted string) {
+	args := []any{
+		"device", view.DeviceName,
+		"session", name,
+		"vrf", view.VRF,
+		"commands", len(view.Commands),
+	}
+	if redacted != "" {
+		args = append(args, "error", redacted)
+	}
+	slog.Info("peering apply", args...)
 }
 
 func (ctrl *Controller) openPeeringApply(c *echo.Context, view *peering.Preview) (drivers.CLISessionApplier, error) {

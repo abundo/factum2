@@ -7,7 +7,7 @@
 | Date | 2026-09-13 |
 | Audience | Factum maintainers (cfgmgmt, web, GUI) |
 | Supersedes | Seeded builtin types and ELINE CLI in `docs/cfgmgmt-tree-objects.md` and `docs/cfgmgmt-service-design.md`; JSON schema/roles textareas; named `EndpointRole`s; ELINE-only `.Remote` / `.PeerLocal*` render; ELINE-only delete cleanup |
-| Related | `docs/cfgmgmt-tree-objects.md` (tree kinds, canonical + virtual refs — **kept**), `docs/cfgmgmt-service-design.md` (rewrite as operator how-to after this lands), `docs/user/config.md`, `docs/user/services.md`, `AGENTS.md` (capacity service types) |
+| Related | `docs/cfgmgmt-tree-objects.md` (tree kinds, canonical + virtual refs — **kept**), `docs/cfgmgmt-service-design.md` (rewrite as operator how-to after this lands), `docs/user/config.md`, `docs/user/services.md`, `docs/architecture.md` (capacity service types) |
 
 The **Current state** / PR plan sections below are the pre-change baseline and rollout notes. Operator how-to after landing: [cfgmgmt-service-design.md](cfgmgmt-service-design.md). Tree architecture: [cfgmgmt-tree-objects.md](cfgmgmt-tree-objects.md).
 
@@ -1057,7 +1057,7 @@ Each PR is independently reviewable and mergeable. Tests must pass without depen
 ### PR 8 — Docs and AGENTS
 
 - **Title:** docs: service definitions how-to; no built-in products
-- **Files/components:** `docs/cfgmgmt-service-design.md` (rewrite), `docs/cfgmgmt-tree-objects.md` (supersede seed/roles/ELINE GenericData; keep tree/refs), `docs/user/config.md`, `docs/user/services.md`, `AGENTS.md` capacity paragraph
+- **Files/components:** `docs/cfgmgmt-service-design.md` (rewrite), `docs/cfgmgmt-tree-objects.md` (supersede seed/roles/ELINE GenericData; keep tree/refs), `docs/user/config.md`, `docs/user/services.md`, `docs/architecture.md` capacity paragraph
 - **Dependencies:** PRs 1–7 conceptually; can draft after PR 1 and land last
 - **Changes:** Operator how-to with FieldSchema table, same-name defaults, `.Interfaces`/`.Others`/`.Others[0]`, goose wipe warning, resource walk, connection types, unrealize. State import/export and L3VPN as follow-ups.
 

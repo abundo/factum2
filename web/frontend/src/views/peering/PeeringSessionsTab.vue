@@ -39,7 +39,7 @@ defineOptions({ name: 'PeeringSessionsTab' })
 
 const toast = useToast()
 const authStore = useAuthStore()
-const { confirmDelete } = useConfirm()
+const { ask, confirmDelete } = useConfirm()
 const canWrite = computed(() => authStore.canWrite)
 
 const devices = ref([])
@@ -67,6 +67,7 @@ const groupId = ref(null)
 const sessionDialog = ref(false)
 const sessionForm = ref(emptySession())
 const sessionId = ref(null)
+const sessionPush = ref('')
 const saving = ref(false)
 const deleting = ref(false)
 
@@ -471,6 +472,7 @@ function sessionBody(form) {
 }
 function openSession(row) {
   sessionId.value = row?.id ?? null
+  sessionPush.value = row?.push_state || ''
   sessionForm.value = row
     ? {
         table_id: String(row.table_id),
@@ -513,9 +515,20 @@ function saveSession() {
     })
 }
 async function removeSession() {
-  if (!sessionId.value || !(await confirmDelete(sessionForm.value.peer_ip))) return
+  if (!sessionId.value) return
+  const pushed = sessionPush.value === 'pushed'
+  if (pushed) {
+    const yes = await ask({
+      title: 'Remove from the router',
+      message: `Delete session ${sessionForm.value.peer_ip} and remove the neighbor from the router?`,
+      detail: 'A prefix list other sessions still use stays on the router.',
+    })
+    if (!yes) return
+  } else if (!(await confirmDelete(sessionForm.value.peer_ip))) {
+    return
+  }
   deleting.value = true
-  deleteSession(sessionId.value)
+  deleteSession(sessionId.value, pushed ? { push: 'true' } : undefined)
     .then(() => {
       sessionDialog.value = false
       load()

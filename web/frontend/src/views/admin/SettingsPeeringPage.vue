@@ -1,6 +1,7 @@
 <script setup>
 import { useToast } from '@nuxt/ui/composables'
 import { onMounted, ref } from 'vue'
+import { listFetchSources, saveFetchSources } from '@/api/peering'
 import { getPeeringSettings, savePeeringSettings } from '@/api/settings'
 import PageFormBar from '@/components/PageFormBar.vue'
 import PasswordInput from '@/components/PasswordInput.vue'
@@ -9,7 +10,15 @@ import { usePageForm } from '@/composables/useFormGuard'
 defineOptions({ name: 'SettingsPeeringPage' })
 
 const toast = useToast()
-const form = ref({ apiKey: '', notify: '', clearKey: false })
+const form = ref({ apiKey: '', notify: '', clearKey: false, sources: [] })
+const sourceLabel = {
+  ripe: 'RIPE',
+  radb: 'RADB',
+  apnic: 'APNIC',
+  arin: 'ARIN',
+  afrinic: 'AFRINIC',
+  lacnic: 'LACNIC',
+}
 const { mark } = usePageForm(form)
 const keySet = ref(false)
 const loading = ref(true)
@@ -17,12 +26,17 @@ const saving = ref(false)
 const forbidden = ref(false)
 const loadError = ref(false)
 
-function apply(data) {
+function apply(data, sources) {
   keySet.value = !!data?.peeringdb_api_key_set
   form.value = {
     apiKey: '',
     notify: data?.peering_notify_to || '',
     clearKey: false,
+    sources: (sources || []).map((row) => ({
+      kind: row.kind,
+      enabled: !!row.enabled,
+      position: row.position,
+    })),
   }
   mark()
 }
@@ -31,8 +45,8 @@ function load() {
   loading.value = true
   forbidden.value = false
   loadError.value = false
-  getPeeringSettings()
-    .then(apply)
+  Promise.all([getPeeringSettings(), listFetchSources()])
+    .then(([data, sources]) => apply(data, sources))
     .catch((err) => {
       const status = err.response?.status
       if (status === 401 || status === 403) forbidden.value = true
@@ -47,10 +61,11 @@ function save() {
   const payload = { peering_notify_to: form.value.notify }
   if (form.value.clearKey) payload.peeringdb_api_key_clear = true
   else if (form.value.apiKey.trim()) payload.peeringdb_api_key = form.value.apiKey.trim()
+  const sources = form.value.sources.map((row) => ({ kind: row.kind, enabled: !!row.enabled }))
   saving.value = true
   savePeeringSettings(payload)
-    .then((data) => {
-      apply(data)
+    .then((data) => saveFetchSources(sources).then((rows) => apply(data, rows)))
+    .then(() => {
       toast.add({ color: 'success', title: 'Saved' })
     })
     .catch((err) => {
@@ -100,6 +115,18 @@ onMounted(load)
       >
         <UTextarea id="peering_notify_to" v-model="form.notify" class="w-full" :rows="4" />
       </UFormField>
+      <div class="flex flex-col gap-2">
+        <p class="m-0 text-sm font-medium">IRR registries</p>
+        <p class="m-0 text-sm text-muted">
+          A prefix-list fetch queries the enabled registries, in this order. The address of each registry is fixed.
+        </p>
+        <UCheckbox
+          v-for="row in form.sources"
+          :key="row.kind"
+          v-model="row.enabled"
+          :label="sourceLabel[row.kind] || row.kind"
+        />
+      </div>
     </div>
   </div>
 </template>

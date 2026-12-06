@@ -48,6 +48,16 @@ housekeeping keeps. Unfinished jobs are never deleted.
 The **Email** tab is SMTP for password reset and similar. Send a test
 message from that tab after filling the host.
 
+## Settings → Peering
+
+The PeeringDB API key, the addresses that receive IRR change mail, and
+which IRR registries a prefix-list fetch queries. RIPE and RADB start
+enabled. APNIC, ARIN, AFRINIC, and LACNIC stay off until you enable
+them. The key is write-only: the page shows whether a key is stored, and
+a blank field keeps it. Clearing the key is a separate checkbox. Saving
+Factum settings does not change the key, the mail list, or the
+registries. See [Peering](peering.md).
+
 **Dashboard** (under Settings) is the shortcut links on the home page:
 name, URL, group, optional icon.
 

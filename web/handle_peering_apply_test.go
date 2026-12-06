@@ -177,6 +177,9 @@ func TestPeeringApplyPushesAndRedacts(t *testing.T) {
 	if !strings.Contains(logs.String(), "password 0 ***") {
 		t.Fatalf("log was not redacted: %s", logs.String())
 	}
+	if !strings.Contains(logs.String(), "device=edge-apply") || !strings.Contains(logs.String(), "session=peering-"+idStr(lab.session.ID)) || !strings.Contains(logs.String(), "vrf=") || !strings.Contains(logs.String(), "commands=") {
+		t.Fatalf("apply log missing fields: %s", logs.String())
+	}
 	if strings.Contains(logs.String(), "203.0.113.0/24") || strings.Contains(rec.Body.String(), "203.0.113.0/24") {
 		t.Fatalf("handler logged the slice: %s", logs.String())
 	}
@@ -249,6 +252,9 @@ func TestPeeringApplyPushesAndRedacts(t *testing.T) {
 	if strings.Contains(logs.String(), "s3cret") || strings.Contains(logs.String(), "203.0.113.0/24") {
 		t.Fatalf("success log leaked the slice: %s", logs.String())
 	}
+	if !strings.Contains(logs.String(), "level=INFO") {
+		t.Fatalf("apply was not logged at info: %s", logs.String())
+	}
 	if state := pushRowState(t, db, lab.device.ID, lab.list.ID); state != "pushed" {
 		t.Fatalf("pushed row = %s", state)
 	}
@@ -276,6 +282,9 @@ func TestPeeringApplyPushesAndRedacts(t *testing.T) {
 	call = stub.calls[0]
 	if call.name != "peering-table-"+idStr(lab.table.ID) {
 		t.Fatalf("table name = %s", call.name)
+	}
+	if !strings.Contains(logs.String(), "session=peering-table-"+idStr(lab.table.ID)) {
+		t.Fatalf("table apply log: %s", logs.String())
 	}
 	if eosConfigureSessionPrefix+call.name != "factum-eline-peering-table-"+idStr(lab.table.ID) {
 		t.Fatalf("device table session = %s", eosConfigureSessionPrefix+call.name)
