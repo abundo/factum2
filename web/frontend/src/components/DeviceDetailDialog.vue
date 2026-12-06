@@ -1142,6 +1142,15 @@ onMounted(() => {
           :color="inNetbox ? 'info' : 'neutral'"
           variant="subtle"
         />
+        <span v-if="device" class="inline-flex items-center gap-2 self-center">
+          <span class="text-sm font-bold whitespace-nowrap">Type</span>
+          <UBadge
+            class="font-normal"
+            :label="device.vm ? 'VM' : 'Device'"
+            :color="device.vm ? 'warning' : 'neutral'"
+            variant="subtle"
+          />
+        </span>
         <span
           v-if="deviceTypeLabel"
           class="text-sm font-normal text-muted-color truncate"
@@ -1158,27 +1167,10 @@ onMounted(() => {
     </template>
     <template #overview>
       <div class="grid grid-cols-[9rem_minmax(0,1fr)] items-center gap-y-3 gap-x-3">
-        <span class="font-bold whitespace-nowrap">NetBox</span>
-        <div class="flex flex-wrap items-center gap-3">
-          <UBadge
-            :label="inNetbox ? 'In NetBox' : 'Not in NetBox'"
-            :color="inNetbox ? 'info' : 'neutral'"
-            variant="subtle"
-          />
-          <UCheckbox
-            v-if="isLocalDevice && authStore.canWrite && authStore.netboxEnabled"
-            v-model="createForm.create_in_netbox"
-            label="Also create in NetBox"
-          />
-        </div>
-        <span class="font-bold whitespace-nowrap">Kind</span>
-        <div class="flex items-center gap-3">
-          <UBadge
-            :label="device.vm ? 'VM' : 'Device'"
-            :color="device.vm ? 'warning' : 'neutral'"
-            variant="subtle"
-          />
-        </div>
+        <template v-if="isLocalDevice && authStore.canWrite && authStore.netboxEnabled">
+          <span class="font-bold whitespace-nowrap">NetBox</span>
+          <UCheckbox v-model="createForm.create_in_netbox" label="Also create in NetBox" />
+        </template>
 
         <span class="font-bold whitespace-nowrap">Status</span>
         <div class="flex flex-wrap items-center gap-2">
