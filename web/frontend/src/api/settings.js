@@ -11,3 +11,11 @@ export function updateSettings(payload) {
 export function sendTestEmail(payload) {
   return http.post('/admin/settings/test-email', payload).then((res) => res.data)
 }
+
+export function getPeeringSettings() {
+  return http.get('/admin/peering-settings').then((res) => res.data)
+}
+
+export function savePeeringSettings(payload) {
+  return http.put('/admin/peering-settings', payload).then((res) => res.data)
+}

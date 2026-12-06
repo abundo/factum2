@@ -1,6 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import PeeringCandidatesTab from './PeeringCandidatesTab.vue'
 import PeeringChangesTab from './PeeringChangesTab.vue'
 import PeeringIXTab from './PeeringIXTab.vue'
 import PeeringPNITab from './PeeringPNITab.vue'
@@ -22,6 +23,7 @@ const tabs = [
   { label: 'Route maps', value: 'maps', slot: 'maps', icon: 'i-lucide-signpost' },
   { label: 'Policies', value: 'policies', slot: 'policies', icon: 'i-lucide-waypoints' },
   { label: 'Changes', value: 'changes', slot: 'changes', icon: 'i-lucide-git-compare' },
+  { label: 'Candidates', value: 'candidates', slot: 'candidates', icon: 'i-lucide-radar' },
 ]
 
 const tab = computed({
@@ -66,6 +68,11 @@ const tab = computed({
     <template #changes>
       <div class="pt-2">
         <PeeringChangesTab />
+      </div>
+    </template>
+    <template #candidates>
+      <div class="pt-2">
+        <PeeringCandidatesTab />
       </div>
     </template>
   </UTabs>

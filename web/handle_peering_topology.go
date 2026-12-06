@@ -759,6 +759,9 @@ func (ctrl *Controller) ApiPeeringSessionUpdate(c *echo.Context) error {
 	if err := bindPeering(c, &body); err != nil {
 		return peeringWriteError(c, err)
 	}
+	if done, err := ctrl.guardPushedDisable(c, id, body); done || err != nil {
+		return err
+	}
 	row, err := peering.UpdateSession(ctrl.DB, id, body.input())
 	if err != nil {
 		return peeringWriteError(c, err)
@@ -771,10 +774,7 @@ func (ctrl *Controller) ApiPeeringSessionDelete(c *echo.Context) error {
 	if err != nil {
 		return peeringWriteError(c, err)
 	}
-	if err := peering.DeleteSession(ctrl.DB, id); err != nil {
-		return peeringWriteError(c, err)
-	}
-	return c.NoContent(http.StatusNoContent)
+	return ctrl.deletePeeringSession(c, id)
 }
 
 func (ctrl *Controller) ApiPeeringSpoofList(c *echo.Context) error {

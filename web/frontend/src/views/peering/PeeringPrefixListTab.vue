@@ -4,7 +4,9 @@ import { useToast } from '@nuxt/ui/composables'
 import {
   createPrefixList,
   deletePrefixList,
+  driftPrefixList,
   fetchPrefixList,
+  withdrawPrefixList,
   getPrefixList,
   listPrefixLists,
   replacePrefixEntries,
@@ -21,7 +23,7 @@ defineOptions({ name: 'PeeringPrefixListTab' })
 
 const toast = useToast()
 const authStore = useAuthStore()
-const { confirmDelete } = useConfirm()
+const { ask, confirmDelete } = useConfirm()
 
 const items = ref([])
 const loading = ref(true)
@@ -33,6 +35,12 @@ const editingId = ref(null)
 const saving = ref(false)
 const deleting = ref(false)
 const fetching = ref(false)
+const withdrawing = ref(false)
+const checking = ref(false)
+const driftAsn = ref('')
+const driftReport = ref(null)
+const pendingDiff = ref(null)
+const pushProgress = ref(null)
 
 const canWrite = computed(() => authStore.canWrite)
 const dialogTitle = computed(() => (editingId.value ? 'Edit prefix list' : 'New prefix list'))
@@ -120,6 +128,10 @@ function load() {
 function openNew() {
   editingId.value = null
   form.value = emptyForm()
+  driftAsn.value = ''
+  driftReport.value = null
+  pendingDiff.value = null
+  pushProgress.value = null
   dialog.value = true
 }
 
@@ -127,6 +139,10 @@ function openEdit(row) {
   getPrefixList(row.id)
     .then((detail) => {
       editingId.value = detail.id
+      driftAsn.value = ''
+      driftReport.value = null
+      pendingDiff.value = detail.pending ?? null
+      pushProgress.value = detail.push ?? null
       form.value = {
         name: detail.name ?? '',
         family: detail.family ?? 'ipv4',
@@ -207,6 +223,80 @@ function fetchNow() {
     })
     .finally(() => {
       fetching.value = false
+    })
+}
+
+function driftPayload() {
+  const raw = driftAsn.value.trim()
+  if (raw === '') return {}
+  if (!/^[0-9]+$/.test(raw) || raw.length > 10 || Number(raw) > 4294967295) {
+    throw new Error('asn is invalid')
+  }
+  return { asn: Number(raw) }
+}
+
+function checkDrift() {
+  if (!editingId.value) return
+  let payload
+  try {
+    payload = driftPayload()
+  } catch (err) {
+    toast.add({ color: 'error', title: 'Check drift failed', description: err.message })
+    return
+  }
+  checking.value = true
+  driftPrefixList(editingId.value, payload)
+    .then((data) => {
+      driftReport.value = {
+        asn: data?.asn,
+        announced_not_in_irr: data?.announced_not_in_irr ?? [],
+        irr_not_announced: data?.irr_not_announced ?? [],
+      }
+      toast.add({
+        color: 'success',
+        title: 'RIPEstat drift',
+        description: `AS${data?.asn ?? ''}. Observation only.`,
+      })
+    })
+    .catch((err) => {
+      driftReport.value = null
+      toast.add({
+        color: 'error',
+        title: 'Check drift failed',
+        description: err?.response?.data?.error,
+      })
+    })
+    .finally(() => {
+      checking.value = false
+    })
+}
+
+async function withdraw() {
+  if (!editingId.value) return
+  const yes = await ask({
+    title: 'Withdraw prefix list',
+    message: `Remove ${form.value.name} from every router that has it?`,
+    detail: 'The list must not be attached to a session, route map, policy, or exchange. Nothing is removed while it is still referenced.',
+  })
+  if (!yes) return
+  withdrawing.value = true
+  withdrawPrefixList(editingId.value)
+    .then((data) => {
+      toast.add({
+        color: 'success',
+        title: 'Prefix list withdrawn',
+        description: `${data?.devices ?? 0} router(s). The list is still stored here.`,
+      })
+    })
+    .catch((err) => {
+      toast.add({
+        color: 'error',
+        title: 'Withdraw failed',
+        description: err?.response?.data?.error,
+      })
+    })
+    .finally(() => {
+      withdrawing.value = false
     })
 }
 
@@ -302,6 +392,53 @@ onMounted(load)
             :placeholder="irr ? 'Entries come from an IRR fetch.' : '192.0.2.0/24 ge 24 le 24'"
           />
         </UFormField>
+        <p v-if="pushProgress && pushProgress.devices" class="m-0 text-sm">
+          {{ pushProgress.pushed }} of {{ pushProgress.devices }} devices pushed.
+        </p>
+        <div v-if="pendingDiff" class="grid gap-4 sm:grid-cols-2">
+          <div>
+            <p class="m-0 text-sm font-medium">Added</p>
+            <p class="m-0 text-xs text-muted">Pending IRR change. Accept it on the Changes tab. This does not push a router.</p>
+            <p v-if="!pendingDiff.added.length" class="m-0 mt-2 font-mono text-sm text-muted">None</p>
+            <ul v-else class="m-0 mt-2 list-none p-0 font-mono text-sm">
+              <li v-for="line in pendingDiff.added" :key="line">{{ line }}</li>
+            </ul>
+          </div>
+          <div>
+            <p class="m-0 text-sm font-medium">Removed</p>
+            <p class="m-0 text-xs text-muted">Prefixes in this list that the pending change drops.</p>
+            <p v-if="!pendingDiff.removed.length" class="m-0 mt-2 font-mono text-sm text-muted">None</p>
+            <ul v-else class="m-0 mt-2 list-none p-0 font-mono text-sm">
+              <li v-for="line in pendingDiff.removed" :key="line">{{ line }}</li>
+            </ul>
+          </div>
+        </div>
+        <UFormField
+          v-if="editingId"
+          label="RIPEstat ASN"
+          :ui="inlineField"
+          help="Leave empty when the AS-SET is an ASN such as AS65001. Drift does not change the list."
+        >
+          <UInput v-model="driftAsn" class="w-full font-mono" />
+        </UFormField>
+        <div v-if="driftReport" class="grid gap-4 sm:grid-cols-2">
+          <div>
+            <p class="m-0 text-sm font-medium">Announced, not in this list</p>
+            <p class="m-0 text-xs text-muted">Exact prefixes only. This observation does not change the list.</p>
+            <p v-if="!driftReport.announced_not_in_irr.length" class="m-0 mt-2 font-mono text-sm text-muted">None</p>
+            <ul v-else class="m-0 mt-2 list-none p-0 font-mono text-sm">
+              <li v-for="prefix in driftReport.announced_not_in_irr" :key="prefix">{{ prefix }}</li>
+            </ul>
+          </div>
+          <div>
+            <p class="m-0 text-sm font-medium">In this list, not announced</p>
+            <p class="m-0 text-xs text-muted">Exact prefixes only. This observation does not change the list.</p>
+            <p v-if="!driftReport.irr_not_announced.length" class="m-0 mt-2 font-mono text-sm text-muted">None</p>
+            <ul v-else class="m-0 mt-2 list-none p-0 font-mono text-sm">
+              <li v-for="prefix in driftReport.irr_not_announced" :key="prefix">{{ prefix }}</li>
+            </ul>
+          </div>
+        </div>
       </div>
     </template>
     <template #footer="{ close }">
@@ -314,6 +451,22 @@ onMounted(load)
           variant="ghost"
           :loading="deleting"
           @click="remove"
+        />
+        <UButton
+          v-if="editingId && canWrite"
+          label="Withdraw"
+          icon="i-lucide-undo-2"
+          variant="outline"
+          :loading="withdrawing"
+          @click="withdraw"
+        />
+        <UButton
+          v-if="editingId && canWrite"
+          label="Check drift"
+          icon="i-lucide-git-compare"
+          variant="outline"
+          :loading="checking"
+          @click="checkDrift"
         />
         <UButton
           v-if="editingId && irr && canWrite"

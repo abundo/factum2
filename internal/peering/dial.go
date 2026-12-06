@@ -88,6 +88,10 @@ func dialPublic(ctx context.Context, network, addr string, lookup func(context.C
 
 func compiledHost(host string) bool {
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	switch host {
+	case "www.peeringdb.com", "stat.ripe.net":
+		return true
+	}
 	for _, compiled := range sourceHost {
 		if host == compiled {
 			return true

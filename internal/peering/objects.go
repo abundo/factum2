@@ -14,6 +14,8 @@ const (
 	featureSession = "session"
 
 	// Policy object kinds stored on relationship, IX, group, and session rows.
+	// Spoof ACLs use the same token on peering_device_push.
 	KindPrefixList = "prefix_list"
 	KindRouteMap   = "route_map"
+	KindSpoofACL   = "spoof_acl"
 )

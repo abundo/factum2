@@ -213,6 +213,7 @@ const groups = computed(() => {
               icon: 'i-lucide-layout-dashboard',
               to: '/admin/settings/dashboard',
             },
+            { label: 'Peering', icon: 'i-lucide-share-2', to: '/admin/settings/peering' },
             { label: 'Worker nodes', icon: 'i-lucide-server-cog', to: '/admin/worker-nodes' },
             { label: 'Device sync', icon: 'i-lucide-key-round', to: '/admin/device-sync' },
           ],

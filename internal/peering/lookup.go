@@ -59,6 +59,16 @@ func RenderCLI(db *gorm.DB, object, platform string, data any, includeRemove boo
 	return cfgmgmt.RenderCLITranslation(db, obj, data, includeRemove)
 }
 
+// RenderCLIRemove renders only the remove blobs of the same CLI object
+// RenderCLI uses. Withdraw uses it so the add blob is not sent again.
+func RenderCLIRemove(db *gorm.DB, object, platform string, data any) ([]string, error) {
+	obj, err := LookupCLI(db, object, platform)
+	if err != nil {
+		return nil, err
+	}
+	return cfgmgmt.RenderCLIObjectRemove(db, obj, data)
+}
+
 func objectFolder(db *gorm.DB, object string) (*models.ConfigScope, error) {
 	root, err := cfgmgmt.RootScope(db)
 	if err != nil {

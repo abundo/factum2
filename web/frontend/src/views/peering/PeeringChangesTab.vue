@@ -18,17 +18,19 @@ const canWrite = computed(() => authStore.canWrite)
 const columns = [
   { id: 'actions', header: '' },
   { accessorKey: 'list_name', header: 'Prefix list' },
+  { accessorKey: 'state', header: 'State' },
   { accessorKey: 'added', header: 'Added' },
   { accessorKey: 'removed', header: 'Removed' },
   { accessorKey: 'notify_status', header: 'Mail' },
+  { id: 'devices', header: 'Devices' },
 ]
 
 function load() {
   loading.value = true
   error.value = null
-  listPeeringChanges('pending')
+  listPeeringChanges()
     .then((data) => {
-      items.value = data ?? []
+      items.value = (data ?? []).filter((row) => row.state === 'pending' || row.state === 'accepted')
     })
     .catch(() => {
       error.value = 'Failed to load changes.'
@@ -65,7 +67,8 @@ onMounted(load)
       <InfoPopover label="About IRR changes">
         A fetch writes a pending change when the candidate set differs. Accept copies that set
         onto the prefix list. An empty candidate cannot be accepted. Nothing is pushed to a router
-        from this tab.
+        from this tab. Mail shows skipped when there is nowhere to send the notice. After accept,
+        Devices is how many routers have that change pushed.
       </InfoPopover>
     </div>
     <UTable
@@ -75,8 +78,12 @@ onMounted(load)
       :empty="error || 'No pending changes.'"
       class="min-h-0 flex-1"
     >
+      <template #devices-cell="{ row }">
+        <span v-if="row.original.state === 'pending'">—</span>
+        <span v-else>{{ row.original.pushed }} of {{ row.original.devices }}</span>
+      </template>
       <template #actions-cell="{ row }">
-        <div v-if="canWrite" class="flex gap-1">
+        <div v-if="canWrite && row.original.state === 'pending'" class="flex gap-1">
           <UButton
             label="Accept"
             size="sm"

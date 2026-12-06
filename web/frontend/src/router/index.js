@@ -428,6 +428,12 @@ const router = createRouter({
           component: () => import('@/views/admin/SettingsDashboardPage.vue'),
         },
         {
+          path: '/admin/settings/peering',
+          name: 'admin-settings-peering',
+          meta: { requiresAdmin: true },
+          component: () => import('@/views/admin/SettingsPeeringPage.vue'),
+        },
+        {
           path: '/admin/authentication',
           redirect: '/admin/directory',
         },

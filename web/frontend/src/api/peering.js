@@ -21,6 +21,12 @@ export function replacePrefixEntries(id, entries) {
 export function fetchPrefixList(id) {
   return http.post(`/peering/prefix-lists/${id}/fetch`).then((res) => res.data)
 }
+export function withdrawPrefixList(id) {
+  return http.post(`/peering/prefix-lists/${id}/withdraw`).then((res) => res.data)
+}
+export function driftPrefixList(id, payload) {
+  return http.post(`/peering/prefix-lists/${id}/drift`, payload ?? {}).then((res) => res.data)
+}
 export function listPeeringChanges(state) {
   const query = state ? `?state=${encodeURIComponent(state)}` : ''
   return http.get(`/peering/changes${query}`).then((res) => res.data)
@@ -178,4 +184,17 @@ export function updateSpoofACL(id, payload) {
 }
 export function deleteSpoofACL(id) {
   return http.delete(`/peering/spoof-acls/${id}`)
+}
+
+export function listCandidates() {
+  return http.get('/peering/candidates').then((res) => res.data)
+}
+export function refreshPeeringDB() {
+  return http.post('/peering/peeringdb/refresh').then((res) => res.data)
+}
+export function acceptCandidate(id, payload) {
+  return http.post(`/peering/candidates/${id}/accept`, payload).then((res) => res.data)
+}
+export function dismissCandidate(id) {
+  return http.post(`/peering/candidates/${id}/dismiss`)
 }

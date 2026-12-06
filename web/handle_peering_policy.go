@@ -57,6 +57,8 @@ func (b prefixListBody) input() peering.PrefixListInput {
 type prefixListDetail struct {
 	models.PeeringPrefixList
 	Entries []models.PeeringPrefixEntry `json:"entries"`
+	Pending *peering.PendingDiff        `json:"pending"`
+	Push    peering.PushProgress        `json:"push"`
 }
 
 type entriesBody struct {
@@ -125,7 +127,17 @@ func (ctrl *Controller) ApiPeeringPrefixListGet(c *echo.Context) error {
 	if entries == nil {
 		entries = []models.PeeringPrefixEntry{}
 	}
-	return c.JSON(http.StatusOK, prefixListDetail{PeeringPrefixList: *row, Entries: entries})
+	pending, err := peering.PendingPrefixDiff(ctrl.DB, id)
+	if err != nil {
+		return peeringWriteError(c, err)
+	}
+	progress, err := peering.PrefixListPushProgress(ctrl.DB, id)
+	if err != nil {
+		return peeringWriteError(c, err)
+	}
+	return c.JSON(http.StatusOK, prefixListDetail{
+		PeeringPrefixList: *row, Entries: entries, Pending: pending, Push: progress,
+	})
 }
 
 func (ctrl *Controller) ApiPeeringPrefixListCreate(c *echo.Context) error {

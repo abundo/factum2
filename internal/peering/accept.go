@@ -3,11 +3,28 @@ package peering
 import (
 	"errors"
 	"sort"
+	"strconv"
 	"time"
 
 	"github.com/abundo/factum2/models"
 	"gorm.io/gorm"
 )
+
+// PendingDiff is the prefix lines a pending IRR change would add and remove.
+// The lines come from the stored payload and the stored entries. Both slices
+// are empty, never null, when that side has nothing.
+type PendingDiff struct {
+	ID      uint     `json:"id"`
+	Added   []string `json:"added"`
+	Removed []string `json:"removed"`
+}
+
+// PushProgress counts devices that have a push row for one prefix list.
+// Pushed is how many of those devices have their newest row in state pushed.
+type PushProgress struct {
+	Pushed  int `json:"pushed"`
+	Devices int `json:"devices"`
+}
 
 // ChangeView is one IRR diff without the candidate payload.
 type ChangeView struct {
@@ -21,6 +38,10 @@ type ChangeView struct {
 	BeforeHash   string    `json:"before_hash"`
 	AfterHash    string    `json:"after_hash"`
 	CreatedAt    time.Time `json:"created_at"`
+	// Pushed and Devices count push rows for this change. A pending change
+	// has none yet. Accept inserts them, and apply moves their state.
+	Pushed  int `json:"pushed"`
+	Devices int `json:"devices"`
 }
 
 // ListChanges returns change rows, optionally for one list and one state.
@@ -40,7 +61,131 @@ func ListChanges(db *gorm.DB, listID *uint, state string) ([]ChangeView, error) 
 	}
 	var rows []ChangeView
 	err := q.Order("peering_list_change.id desc").Find(&rows).Error
-	return rows, err
+	if err != nil {
+		return nil, err
+	}
+	if err := attachChangePush(db, rows); err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
+
+// attachChangePush fills per-change device counts from peering_device_push.
+// One row per device for that change_id. It does not dial.
+func attachChangePush(db *gorm.DB, rows []ChangeView) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	ids := make([]uint, len(rows))
+	for i, row := range rows {
+		ids[i] = row.ID
+	}
+	var pushes []models.PeeringDevicePush
+	if err := db.Where("change_id IN ?", ids).Find(&pushes).Error; err != nil {
+		return err
+	}
+	type tally struct {
+		pushed  int
+		devices int
+	}
+	by := map[uint]tally{}
+	for _, push := range pushes {
+		if push.ChangeID == nil {
+			continue
+		}
+		item := by[*push.ChangeID]
+		item.devices++
+		if push.State == "pushed" {
+			item.pushed++
+		}
+		by[*push.ChangeID] = item
+	}
+	for i := range rows {
+		item := by[rows[i].ID]
+		rows[i].Pushed = item.pushed
+		rows[i].Devices = item.devices
+	}
+	return nil
+}
+
+// PendingPrefixDiff reads the newest pending change for a list. A list with
+// no pending change returns nil. It does not write entries.
+func PendingPrefixDiff(db *gorm.DB, listID uint) (*PendingDiff, error) {
+	var change models.PeeringListChange
+	err := db.Where("list_id = ? AND state = ?", listID, "pending").Order("id desc").First(&change).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	next, err := decodePayload(change.Payload)
+	if err != nil {
+		return nil, statusErr(400, "candidate payload is invalid")
+	}
+	var rows []models.PeeringPrefixEntry
+	if err := db.Where("list_id = ?", listID).Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	prev := map[string]string{}
+	for _, row := range rows {
+		key := row.Prefix + "|" + canonLen(row.GE) + "|" + canonLen(row.LE)
+		prev[key] = formatEntryLine(row.Prefix, row.GE, row.LE)
+	}
+	cur := map[string]string{}
+	for _, entry := range next {
+		key := entry.Prefix + "|" + canonLen(entry.GE) + "|" + canonLen(entry.LE)
+		cur[key] = formatEntryLine(entry.Prefix, entry.GE, entry.LE)
+	}
+	return &PendingDiff{
+		ID:      change.ID,
+		Added:   diffLines(cur, prev),
+		Removed: diffLines(prev, cur),
+	}, nil
+}
+
+func diffLines(left, right map[string]string) []string {
+	out := make([]string, 0)
+	for key, line := range left {
+		if _, ok := right[key]; !ok {
+			out = append(out, line)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func formatEntryLine(prefix string, ge, le *int) string {
+	line := prefix
+	if ge != nil {
+		line += " ge " + strconv.Itoa(*ge)
+	}
+	if le != nil {
+		line += " le " + strconv.Itoa(*le)
+	}
+	return line
+}
+
+// PrefixListPushProgress reports devices that have a push row for the list.
+// A device with several rows counts once, by its newest row.
+func PrefixListPushProgress(db *gorm.DB, listID uint) (PushProgress, error) {
+	var rows []models.PeeringDevicePush
+	err := db.Where("object_kind = ? AND object_id = ?", KindPrefixList, listID).
+		Order("id").Find(&rows).Error
+	if err != nil {
+		return PushProgress{}, err
+	}
+	newest := map[uint]string{}
+	for _, row := range rows {
+		newest[row.DeviceID] = row.State
+	}
+	progress := PushProgress{Devices: len(newest)}
+	for _, state := range newest {
+		if state == "pushed" {
+			progress.Pushed++
+		}
+	}
+	return progress, nil
 }
 
 // AcceptChange copies a non-empty pending payload onto the prefix-list.
