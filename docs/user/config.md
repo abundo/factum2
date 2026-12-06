@@ -23,15 +23,16 @@ CLI objects, and services, or to attach a device. Drag to move a node
 | Device                            | A DCIM device. NetBox sync places each device under its site (or under `global` when it has none). Detach does not delete inventory. Interfaces are managed children. |
 | Parameter object                  | Named assignments (MTU, AS number, …). They apply to the parent and its descendants.                                                                                  |
 | Resource                          | Named CIDR list used by prefix fields on a service definition. Place on a site, device, or interface — not under a service node.                                      |
-| CLI object                        | Per-NOS command templates (features with add/remove). Baseline objects sit on the ancestor chain; service translation lives under `_catalog/cli`.                     |
+| CLI object                        | Per-NOS command templates (features with add/remove). Baseline objects sit on the ancestor chain. Service translation is edited in Catalog, not in the tree.             |
 | Service                           | A capacity `Service` row (create or attach a **definition**). Endpoints are homogeneous interfaces in the inspector. Virtual refs appear under involved ports.        |
 
-Reserved folders (`global`, `_catalog`, `_services`) are system folders
-and cannot be dragged. Interfaces cannot be dragged either (they follow
-the device). Put service-translation CLI under
-`_catalog/cli/<type>/<platform>`. Put global baseline CLI as a **direct
-child of `global`**, not under `_catalog` — `_catalog` is not on a PE’s
-ancestor chain, so baseline objects there would never preview.
+Reserved folders (`global`, `_services`) are system folders and cannot
+be dragged. `_catalog` is hidden: it only parents translation CLI rows.
+Interfaces cannot be dragged either (they follow the device). Add
+service-translation CLI from **Catalog → CLI objects** (one per service
+type and platform). Put global baseline CLI as a **direct child of
+`global`**. A baseline object applies when its parent is on the device’s
+ancestor chain.
 
 **Matrix** is an audit view: one variable across interfaces under the
 selected folder or device (or the nearest such ancestor).
@@ -50,9 +51,11 @@ the update field is hidden.
   then remove, then add, then exit. Tick **remove at root** if teardown
   must stay at configure root (`no` / `delete` of a service object).
 
-Translation objects are looked up globally by service type + platform
-(`sros-md` falls back to `sros`). Huawei `vrp` applies the same way as
-the other CLI platforms (`system-view` session).
+Translation objects are edited in **Catalog → CLI objects** and looked
+up globally by service type + platform (`sros-md` falls back to `sros`).
+Huawei `vrp` applies the same way as the other CLI platforms
+(`system-view` session). The stored parent is still
+`_catalog/cli/<type>/<platform>`; that folder is not shown in the tree.
 
 ## Devices and services
 
@@ -80,16 +83,18 @@ dialog) drops type and endpoints and keeps a Lime/commercial row.
 **Catalog** (button on the Config page) holds definitions that are not
 tree nodes:
 
+Catalog opens as a dialog that fills most of the page.
+
 | Panel         | What it is                                                                                                    |
 | ------------- | ------------------------------------------------------------------------------------------------------------- |
 | Variables     | Typed knobs. Assign values on a parameter object.                                                             |
 | Service types | Definitions you create: fields, interfaces (min/max), connection types, NetBox mapping. No built-in products. |
+| CLI objects   | Service-translation command templates, one per definition and platform. Baseline CLI stays on the tree.       |
 | Macros        | Reusable CLI fragments (`include "name"`)                                                                     |
 
-Operators with write permission add variable defs, types, and macros
-here. CLI objects are added from the tree (translation under
-`_catalog/cli/<type>/<platform>`). Adding a capacity product is a
-catalog definition plus CLI objects, not a new Go package.
+Operators with write permission add variable defs, types, translation
+CLI, and macros here. Adding a capacity product is a catalog definition
+plus CLI objects, not a new Go package.
 
 ## Export and import
 

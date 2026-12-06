@@ -134,10 +134,13 @@ live in `service_endpoints` (`role` is always `"interface"`). Each
 definition can carry `sync_source` / `netbox_type` so device-sync and
 NetBox reverse-import are not hardcoded to a type name. The Config
 **tree** holds folders, attached devices (detach never deletes DCIM),
-parameter objects, resource objects (CIDR lists), CLI objects, and
+parameter objects, resource objects (CIDR lists), baseline CLI objects, and
 service objects (views onto `models.Service`, virtual refs on ports).
-Translation CLI lives under `_catalog/cli/<definition>/<platform>`;
-baseline CLI is a child of `global` or a site/device, never `_catalog`.
+Translation CLI is edited in the Catalog dialog (CLI objects tab), not in
+the tree. Rows are still stored under `_catalog/cli/<definition>/<platform>`
+and looked up by `(service_type_id, platform)`. The tree hides `_catalog`.
+Baseline CLI is a child of `global` or a site/device/interface, never
+`_catalog`.
 How to design one:
 [docs/cfgmgmt-service-design.md](docs/cfgmgmt-service-design.md).
 A JSON bundle (`POST /api/config/bundle/export` and `/import`, Config →

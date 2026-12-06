@@ -39,6 +39,8 @@ const props = defineProps({
   macros: { type: Array, default: () => [] },
   canWrite: { type: Boolean, default: false },
   draftEndpoint: { type: Object, default: null },
+  // baseline: tree CLI, service type stays unset. translation: catalog CLI.
+  cliRole: { type: String, default: '' },
 })
 
 const emit = defineEmits(['assign', 'saved', 'delete-service'])
@@ -65,10 +67,11 @@ const payloadKindOptions = [
 ]
 const enterPlaceholder = 'interface {{.LocalIface}}'
 
-const typeOptions = computed(() => [
-  { label: '(baseline)', value: null },
-  ...props.serviceTypes.map((t) => ({ label: t.name, value: t.id })),
-])
+const typeOptions = computed(() => {
+  const types = props.serviceTypes.map((t) => ({ label: t.name, value: t.id }))
+  if (props.cliRole === 'translation') return types
+  return [{ label: '(baseline)', value: null }, ...types]
+})
 
 const isCLI = computed(() => props.selected?.kind === 'cli')
 const isParameter = computed(() => props.selected?.kind === 'parameter')
@@ -527,13 +530,19 @@ function saveCLI() {
   } else {
     delete merged.context
   }
+  if (props.cliRole === 'translation' && !typeId) {
+    saving.value = false
+    toast.add({ color: 'error', title: 'Error', description: 'Service type is required.' })
+    return
+  }
   const payload = {
     platform: optionValue(cliForm.value.platform) ?? '',
     payload_kind: optionValue(cliForm.value.payload_kind) || 'cli',
     enabled: !!cliForm.value.enabled,
-    service_type_id: typeId || 0,
     payload: merged,
   }
+  if (props.cliRole === 'translation') payload.service_type_id = typeId
+  else if (props.cliRole !== 'baseline') payload.service_type_id = typeId || 0
   updateScope(props.selected.id, payload)
     .then(() =>
       Promise.all(
@@ -712,7 +721,7 @@ function toggleFeature(id) {
               class="w-full"
             />
           </div>
-          <div>
+          <div v-if="cliRole !== 'baseline'">
             <label class="mb-1 block font-bold">Service type</label>
             <USelectMenu
               v-model="cliForm.service_type_id"

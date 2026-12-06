@@ -272,11 +272,26 @@ function expandOneLevel() {
   }
 }
 
+// Translation CLI is edited in the Catalog dialog. The reserved _catalog
+// folder only exists so those rows have a parent; it is not part of the tree.
+function omitCatalog(nodes) {
+  const out = []
+  for (const n of nodes ?? []) {
+    const kind = n.data?.kind || n.type
+    if (kind === 'folder' && n.title === '_catalog') continue
+    if (kind === 'cli' && n.data?.service_type_id) continue
+    const next = { ...n }
+    if (Array.isArray(n.children)) next.children = omitCatalog(n.children)
+    out.push(next)
+  }
+  return out
+}
+
 function load() {
   const prev = collectState()
   return getScopeTree()
     .then((rows) => {
-      const list = rows ?? []
+      const list = omitCatalog(rows ?? [])
       const expandedKeys = new Set(prev.expandedKeys)
       expandParentsOfNewNodes(list, prev.keys, expandedKeys)
       const source = list.map((n) => toWbNode(n, expandedKeys))
@@ -302,10 +317,10 @@ function filter(q) {
     return
   }
   // Keep the folders above a match, and unfold them.
-  tree.filterNodes(
-    (node) => words.every((w) => (node.title ?? '').toLowerCase().includes(w)),
-    { mode: 'hide', autoExpand: true },
-  )
+  tree.filterNodes((node) => words.every((w) => (node.title ?? '').toLowerCase().includes(w)), {
+    mode: 'hide',
+    autoExpand: true,
+  })
 }
 
 function expandAll() {

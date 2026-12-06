@@ -336,10 +336,13 @@ path:
 
 `global / _catalog / cli / <ServiceType.Name> / <platform>`
 
-**GUI:** Config tree → `_catalog` → `cli` → type folder → **Add CLI object**.
-Set **Service type** (empty = baseline, not translation). Add features; each
-**add** / **remove** blob is one Jet template. The update editor is
-hidden in v1 (missing update ⇒ remove then add).
+**GUI:** Config → **Catalog** → **CLI objects** (a dialog that fills most
+of the page, not a tree node). Set service type and platform. Baseline CLI
+(no service type) is still **Add CLI object** on a folder, site, device, or
+interface. Add features; each **add** / **remove** blob is one Jet template.
+The update editor is hidden in v1 (missing update ⇒ remove then add). The
+tree hides `_catalog`; rows are still stored at
+`global / _catalog / cli / <ServiceType.Name> / <platform>`.
 
 **API:** `POST /api/config/scopes` then `POST /api/config/scopes/:id/features`
 

@@ -76,6 +76,8 @@ const catalogOpen = ref(false)
 const bundleOpen = ref(false)
 const bundleMode = ref('export')
 const catalogTab = ref('types')
+const catalogCLI = ref(null)
+const catalogAssignments = ref([])
 const selected = ref(null)
 const reloadKey = ref(0)
 
@@ -144,6 +146,31 @@ const {
 const macroEmpty = computed(() =>
   macroWords.value.length && macros.value.length ? 'Nothing matches the search.' : 'No macros.',
 )
+const catalogCLIs = computed(() =>
+  Object.values(scopesById.value)
+    .filter((s) => s.kind === 'cli' && s.service_type_id)
+    .map((s) => ({
+      ...s,
+      type_name: serviceTypes.value.find((t) => t.id === s.service_type_id)?.name ?? '',
+    }))
+    .sort((a, b) =>
+      `${a.type_name}\0${a.platform}\0${a.name}`.localeCompare(
+        `${b.type_name}\0${b.platform}\0${b.name}`,
+      ),
+    ),
+)
+const {
+  search: cliSearch,
+  words: cliWords,
+  filtered: filteredCLIs,
+} = useSearch(catalogCLIs, (row) =>
+  valuesText(row.name, row.platform, row.type_name, row.payload_kind),
+)
+const cliEmpty = computed(() =>
+  cliWords.value.length && catalogCLIs.value.length
+    ? 'Nothing matches the search.'
+    : 'No CLI objects.',
+)
 const {
   search: matrixSearch,
   words: matrixWords,
@@ -181,6 +208,7 @@ const tabItems = [
 const catalogTabItems = [
   { label: 'Variables', value: 'variables', slot: 'variables' },
   { label: 'Service definitions', value: 'types', slot: 'types' },
+  { label: 'CLI objects', value: 'cli', slot: 'cli' },
   { label: 'Macros', value: 'macros', slot: 'macros' },
 ]
 
@@ -924,18 +952,40 @@ function saveDialog() {
       device_id: attachDeviceId.value,
     })
   } else if (dialog.value === 'cli') {
-    const name = (form.value.name ?? '').trim()
-    if (!name) {
-      saving.value = false
-      return
+    const platform = optionValue(form.value.platform) ?? ''
+    let name = (form.value.name ?? '').trim()
+    if (form.value.catalog) {
+      const typeId = optionValue(form.value.service_type_id)
+      const type = serviceTypes.value.find((t) => t.id === typeId)
+      if (!typeId || !type) {
+        saving.value = false
+        toast.add({ color: 'error', title: 'Error', description: 'Service type is required.' })
+        return
+      }
+      if (!name) name = platform || 'cli'
+      req = ensureCatalogTypeFolder(type.name).then((parentId) =>
+        createScope({
+          parent_id: parentId,
+          name,
+          kind: 'cli',
+          platform,
+          payload_kind: 'cli',
+          service_type_id: typeId,
+        }),
+      )
+    } else {
+      if (!name) {
+        saving.value = false
+        return
+      }
+      req = createScope({
+        parent_id: form.value.parent_id,
+        name,
+        kind: 'cli',
+        platform,
+        payload_kind: 'cli',
+      })
     }
-    req = createScope({
-      parent_id: form.value.parent_id,
-      name,
-      kind: 'cli',
-      platform: optionValue(form.value.platform) ?? '',
-      payload_kind: 'cli',
-    })
   } else if (dialog.value === 'create-service') {
     if (createStep.value !== 'form') {
       saving.value = false
@@ -1029,9 +1079,15 @@ function saveDialog() {
   req
     .then((node) => {
       const wasRename = dialog.value === 'rename'
+      const wasCatalogCLI = dialog.value === 'cli' && form.value.catalog
       dialog.value = null
       reloadKey.value += 1
       loadScopesIndex()
+      if (wasCatalogCLI && node?.id) {
+        catalogTab.value = 'cli'
+        selectCatalogCLI(node)
+        return
+      }
       if (wasRename && node?.id && selected.value?.id === node.id) {
         selected.value = { ...selected.value, title: node.name }
       }
@@ -1106,6 +1162,8 @@ async function runConfirmed(c) {
     ok = await confirmDelete(`macro ${c.label}`)
   } else if (c.kind === 'assignment') {
     ok = await confirmDelete(`assignment ${c.label}`)
+  } else if (c.kind === 'catalog-cli') {
+    ok = await confirmDelete(c.label)
   } else {
     ok = await confirmDelete(c.label || 'item')
   }
@@ -1128,7 +1186,14 @@ function performDelete() {
   if (!c) return
   saving.value = true
   let req
-  if (c.kind === 'scope' || c.kind === 'detach-service') req = deleteScope(c.id)
+  if (c.kind === 'scope' || c.kind === 'detach-service' || c.kind === 'catalog-cli') {
+    req = deleteScope(c.id).then(() => {
+      if (c.kind === 'catalog-cli' && catalogCLI.value?.id === c.id) {
+        catalogCLI.value = null
+        catalogAssignments.value = []
+      }
+    })
+  }
   if (c.kind === 'detach') req = detachScope(c.id)
   if (c.kind === 'delete-service' && c.serviceId) {
     req = deleteServiceFromTree(c.serviceId).then(() => {
@@ -1179,6 +1244,7 @@ function performDelete() {
       }
       if (
         c.kind === 'scope' ||
+        c.kind === 'catalog-cli' ||
         c.kind === 'detach' ||
         c.kind === 'detach-service' ||
         c.kind === 'delete-service' ||
@@ -1762,6 +1828,76 @@ function globalScopeId() {
   return root?.id ?? null
 }
 
+async function childFolder(parentId, name) {
+  const found = Object.values(scopesById.value).find(
+    (s) => s.parent_id === parentId && s.kind === 'folder' && s.name === name,
+  )
+  if (found) return found
+  const created = await createScope({ parent_id: parentId, name, kind: 'folder' })
+  scopesById.value = { ...scopesById.value, [created.id]: created }
+  return created
+}
+
+// Translation CLI still needs a parent row. The catalog dialog hides that folder.
+async function ensureCatalogTypeFolder(typeName) {
+  await loadScopesIndex()
+  const rootId = globalScopeId()
+  if (!rootId) throw new Error('global scope is missing')
+  const catalog = await childFolder(rootId, '_catalog')
+  const cli = await childFolder(catalog.id, 'cli')
+  const folder = await childFolder(cli.id, typeName)
+  return folder.id
+}
+
+function selectCatalogCLI(row) {
+  if (!row?.id) return
+  catalogCLI.value = {
+    key: String(row.id),
+    id: row.id,
+    title: row.name,
+    kind: 'cli',
+    platform: row.platform,
+    payload_kind: row.payload_kind,
+    service_type_id: row.service_type_id,
+    enabled: row.enabled,
+    payload: row.payload,
+  }
+  listAssignments(row.id)
+    .then((rows) => {
+      catalogAssignments.value = rows ?? []
+    })
+    .catch(() => {
+      catalogAssignments.value = []
+    })
+}
+
+function openCatalogCLICreate() {
+  form.value = {
+    catalog: true,
+    name: '',
+    kind: 'cli',
+    platform: 'eos',
+    service_type_id: serviceTypes.value[0]?.id ?? null,
+  }
+  dialog.value = 'cli'
+}
+
+function deleteCatalogCLI() {
+  if (!catalogCLI.value?.id) return
+  runConfirmed({
+    kind: 'catalog-cli',
+    id: catalogCLI.value.id,
+    label: `CLI object ${catalogCLI.value.title}`,
+  })
+}
+
+function onCatalogInspectorSaved() {
+  loadScopesIndex().then(() => {
+    const row = scopesById.value[catalogCLI.value?.id]
+    if (row) selectCatalogCLI(row)
+  })
+}
+
 function openCreateDevice(node) {
   createDeviceParentId.value = node?.id || globalScopeId()
   createDeviceSiteId.value = siteIdForScope(node?.id) || 0
@@ -1900,8 +2036,9 @@ onBeforeUnmount(() => {
               />
             </div>
             <p class="text-muted-color text-sm mb-2 shrink-0">
-              The tree is the editor: add parameter objects, CLI objects, and services from the
-              context menu. Catalogs (variables, types, macros) live under Catalog.
+              The tree is the editor: add parameter objects, baseline CLI, and services from the
+              context menu. Service-translation CLI, variables, definitions, and macros are in
+              Catalog.
             </p>
             <ConfigScopeTree
               ref="treeRef"
@@ -1935,6 +2072,7 @@ onBeforeUnmount(() => {
               :macros="macros"
               :can-write="authStore.canWrite"
               :draft-endpoint="draftEndpoint"
+              cli-role="baseline"
               @assign="openAssign"
               @saved="onInspectorSaved"
               @delete-service="openDeleteService"
@@ -2021,14 +2159,33 @@ onBeforeUnmount(() => {
     @imported="onBundleImported"
   />
 
-  <USlideover v-model:open="catalogOpen" title="Catalog" :ui="{ content: 'max-w-3xl w-full' }">
+  <UModal
+    v-model:open="catalogOpen"
+    :dismissible="false"
+    title="Catalog"
+    :ui="{
+      overlay: 'bg-elevated/80',
+      content: 'w-[90vw] h-[90vh] sm:max-w-none flex flex-col',
+      body: 'flex min-h-0 flex-1 flex-col overflow-hidden',
+    }"
+  >
     <template #body>
-      <p class="text-muted-color text-sm m-0 mb-3">
-        Definitions used by the tree — not tree nodes themselves.
+      <p class="text-muted-color text-sm m-0 mb-3 shrink-0">
+        Definitions and service-translation CLI. Baseline CLI stays on the tree, where its parent
+        decides which devices it applies to.
       </p>
-      <UTabs v-model="catalogTab" :items="catalogTabItems">
+      <UTabs
+        v-model="catalogTab"
+        :items="catalogTabItems"
+        class="flex min-h-0 flex-1 flex-col"
+        :ui="{
+          root: 'flex min-h-0 flex-1 flex-col',
+          list: 'shrink-0',
+          content: 'min-h-0 flex-1 overflow-hidden',
+        }"
+      >
         <template #variables>
-          <div class="flex flex-col gap-3 py-3">
+          <div class="flex h-full flex-col gap-3 overflow-auto py-3">
             <p class="text-muted-color text-sm m-0">
               Typed knobs. Assign values on a parameter object in the tree.
             </p>
@@ -2067,11 +2224,10 @@ onBeforeUnmount(() => {
           </div>
         </template>
         <template #types>
-          <div class="flex flex-col gap-3 py-3">
+          <div class="flex h-full flex-col gap-3 overflow-auto py-3">
             <p class="text-muted-color text-sm m-0">
               What a service consists of (bandwidth, interfaces, VLAN, prefixes, …). This does not
-              create a customer service. CLI for a definition lives under
-              <code>_catalog/cli</code> in the tree.
+              create a customer service. CLI for a definition is under CLI objects.
             </p>
             <div class="flex justify-end gap-2">
               <SearchInput v-model="typeSearch" class="w-56" />
@@ -2104,8 +2260,67 @@ onBeforeUnmount(() => {
             </UTable>
           </div>
         </template>
+        <template #cli>
+          <div class="flex h-full min-h-0 flex-col gap-3 overflow-hidden py-3 lg:flex-row">
+            <div class="flex min-h-0 w-full shrink-0 flex-col gap-3 overflow-auto lg:w-96">
+              <p class="text-muted-color text-sm m-0">
+                One object per service type and platform. A push looks up the definition and the
+                device platform. These are not children of a device or an interface.
+              </p>
+              <div class="flex justify-end gap-2">
+                <SearchInput v-model="cliSearch" class="w-56" />
+                <UButton
+                  v-if="authStore.canWrite"
+                  icon="i-lucide-plus"
+                  label="New"
+                  @click="openCatalogCLICreate"
+                />
+              </div>
+              <UTable
+                :data="filteredCLIs"
+                :columns="[
+                  { id: 'actions', header: '' },
+                  { accessorKey: 'type_name', header: 'Service type' },
+                  { accessorKey: 'platform', header: 'Platform' },
+                  { accessorKey: 'name', header: 'Name' },
+                ]"
+                :empty="cliEmpty"
+              >
+                <template #actions-cell="{ row }">
+                  <UButton
+                    icon="i-lucide-pencil"
+                    variant="outline"
+                    size="sm"
+                    @click="selectCatalogCLI(row.original)"
+                  />
+                </template>
+              </UTable>
+            </div>
+            <div class="flex min-h-80 min-w-0 flex-1 flex-col overflow-hidden lg:min-h-0">
+              <ConfigNodeInspector
+                v-if="catalogCLI"
+                class="min-h-0 flex-1 overflow-auto"
+                :selected="catalogCLI"
+                :assignments="catalogAssignments"
+                :variables="variables"
+                :service-types="serviceTypes"
+                :macros="macros"
+                :can-write="authStore.canWrite"
+                cli-role="translation"
+                @saved="onCatalogInspectorSaved"
+              />
+              <p v-else class="text-muted-color text-sm m-0">Select a CLI object, or add one.</p>
+              <div
+                v-if="catalogCLI && authStore.canWrite"
+                class="shrink-0 border-t border-default pt-3"
+              >
+                <UButton label="Delete" color="error" :loading="saving" @click="deleteCatalogCLI" />
+              </div>
+            </div>
+          </div>
+        </template>
         <template #macros>
-          <div class="flex flex-col gap-3 py-3">
+          <div class="flex h-full flex-col gap-3 overflow-auto py-3">
             <p class="text-muted-color text-sm m-0">
               Reusable snippets inserted with
               <code v-pre>{{ include "name" }}</code>
@@ -2141,7 +2356,7 @@ onBeforeUnmount(() => {
         </template>
       </UTabs>
     </template>
-  </USlideover>
+  </UModal>
 
   <div
     v-if="menu.open && menuItems.length"
@@ -2260,14 +2475,34 @@ onBeforeUnmount(() => {
   <FormModal
     :open="dialog === 'cli'"
     :source="form"
-    title="CLI object"
+    :title="form.catalog ? 'Translation CLI object' : 'CLI object'"
     @update:open="(v) => !v && (dialog = null)"
   >
     <template #body>
       <div class="flex flex-col gap-3">
+        <div v-if="form.catalog">
+          <label class="block font-bold mb-2">Service type</label>
+          <USelectMenu
+            v-model="form.service_type_id"
+            :items="serviceTypes.map((t) => ({ label: t.name, value: t.id }))"
+            value-key="value"
+            label-key="label"
+            placeholder="Service type"
+            class="w-full"
+          />
+          <p class="text-muted-color text-sm mt-2 m-0">
+            Looked up by this type and the platform when a service is pushed.
+          </p>
+        </div>
+        <div v-else>
+          <p class="text-muted-color text-sm m-0">
+            Baseline CLI. It applies to devices under this node. Service translation CLI is added in
+            Catalog.
+          </p>
+        </div>
         <div>
           <label class="block font-bold mb-2">Name</label>
-          <UInput v-model="form.name" autofocus />
+          <UInput v-model="form.name" autofocus :placeholder="form.catalog ? 'eos' : ''" />
         </div>
         <div>
           <label class="block font-bold mb-2">Platform</label>
