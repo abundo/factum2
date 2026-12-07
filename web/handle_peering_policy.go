@@ -73,8 +73,7 @@ type entryBody struct {
 }
 
 type routeMapBody struct {
-	Name   string `json:"name"`
-	Family string `json:"family"`
+	Name string `json:"name"`
 }
 
 type routeMapDetail struct {
@@ -226,7 +225,7 @@ func (ctrl *Controller) ApiPeeringRouteMapCreate(c *echo.Context) error {
 	if err := bindPeering(c, &body); err != nil {
 		return peeringWriteError(c, err)
 	}
-	row, err := peering.CreateRouteMap(ctrl.DB, peering.RouteMapInput{Name: body.Name, Family: body.Family})
+	row, err := peering.CreateRouteMap(ctrl.DB, peering.RouteMapInput{Name: body.Name})
 	if err != nil {
 		return peeringWriteError(c, err)
 	}
@@ -242,7 +241,7 @@ func (ctrl *Controller) ApiPeeringRouteMapUpdate(c *echo.Context) error {
 	if err := bindPeering(c, &body); err != nil {
 		return peeringWriteError(c, err)
 	}
-	row, err := peering.UpdateRouteMap(ctrl.DB, id, peering.RouteMapInput{Name: body.Name, Family: body.Family})
+	row, err := peering.UpdateRouteMap(ctrl.DB, id, peering.RouteMapInput{Name: body.Name})
 	if err != nil {
 		return peeringWriteError(c, err)
 	}

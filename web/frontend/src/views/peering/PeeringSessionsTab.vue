@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useToast } from '@nuxt/ui/composables'
 import { getDevices } from '@/api/devices'
 import {
@@ -31,11 +31,16 @@ import {
 } from '@/api/peering'
 import SearchInput from '@/components/SearchInput.vue'
 import { useConfirm } from '@/composables/useConfirm'
+import { useReloadWhenActive } from '@/composables/useReloadWhenActive'
 import { useAuthStore } from '@/stores/auth'
 import { inlineField } from '@/utils/form'
 import { useSearch, valuesText } from '@/utils/search'
 
 defineOptions({ name: 'PeeringSessionsTab' })
+
+const props = defineProps({
+  active: { type: Boolean, default: false },
+})
 
 const toast = useToast()
 const authStore = useAuthStore()
@@ -71,10 +76,6 @@ const sessionPush = ref('')
 const saving = ref(false)
 const deleting = ref(false)
 
-const familyItems = [
-  { label: 'IPv4', value: 'ipv4' },
-  { label: 'IPv6', value: 'ipv6' },
-]
 const kindItems = [
   { label: 'Internet exchange', value: 'ix' },
   { label: 'PNI', value: 'pni' },
@@ -116,7 +117,7 @@ const groupItems = computed(() => [
 ])
 const pniItems = computed(() =>
   pnis.value.map((row) => ({
-    label: `${row.name} ${row.peer_ip}`,
+    label: `${row.name} ${[row.peer_ip4, row.peer_ip6].filter(Boolean).join(' ')}`,
     value: String(row.id),
   })),
 )
@@ -126,12 +127,17 @@ const attachmentItems = computed(() =>
     value: String(row.id),
   })),
 )
-const policyItems = computed(() => {
+function policyItemsFor(family) {
   const items = [{ label: 'None', value: 'none' }]
-  for (const row of lists.value) items.push({ label: `Prefix list ${row.name}`, value: `prefix_list:${row.id}` })
+  for (const row of lists.value) {
+    if (!family || row.family === family) items.push({ label: `Prefix list ${row.name}`, value: `prefix_list:${row.id}` })
+  }
   for (const row of maps.value) items.push({ label: `Route map ${row.name}`, value: `route_map:${row.id}` })
   return items
-})
+}
+const policyItems = computed(() => policyItemsFor(''))
+const policyItems4 = computed(() => policyItemsFor('ipv4'))
+const policyItems6 = computed(() => policyItemsFor('ipv6'))
 
 const { search: asSearch, filtered: filteredAS } = useSearch(localAS, (row) => valuesText(row.asn, row.name))
 const { search: tableSearch, filtered: filteredTables } = useSearch(tables, (row) =>
@@ -141,7 +147,7 @@ const { search: groupSearch, filtered: filteredGroups } = useSearch(groups, (row
   valuesText(row.name, row.relationship, row.md5_set),
 )
 const { search: sessionSearch, filtered: filteredSessions } = useSearch(sessions, (row) =>
-  valuesText(row.peer_ip, row.kind, row.family, row.remote_asn, row.description),
+  valuesText(row.peer_ip4, row.peer_ip6, row.kind, row.remote_asn, row.description),
 )
 
 function deviceName(id) {
@@ -155,13 +161,14 @@ function emptyAS() {
   return { asn: '', name: '', description: '' }
 }
 function emptyTable() {
-  return { device_id: '', vrf_name: '', process_as: '', override: 'none' }
+  return { device_id: '', vrf_name: '', process_as: '' }
 }
 function emptyGroup() {
   return {
     table_id: '',
     name: '',
     remote_asn: '',
+    local_as_id: 'none',
     gtsm_hops: '',
     bfd_enabled: 'none',
     graceful_restart: 'none',
@@ -173,6 +180,10 @@ function emptyGroup() {
     md5_clear: false,
   }
 }
+function peerLabel(row) {
+  if (!row) return ''
+  return [row.peer_ip4, row.peer_ip6].filter(Boolean).join(' ')
+}
 function emptySession() {
   return {
     table_id: '',
@@ -180,12 +191,15 @@ function emptySession() {
     kind: 'ix',
     ix_attachment_id: '',
     pni_id: '',
-    family: 'ipv4',
-    peer_ip: '',
+    peer_ip4: '',
+    peer_ip6: '',
+    local_as_id: 'none',
     remote_asn: '',
     relationship: 'none',
-    import_policy: 'none',
-    export_policy: 'none',
+    import4_policy: 'none',
+    export4_policy: 'none',
+    import6_policy: 'none',
+    export6_policy: 'none',
     gtsm_hops: '',
     bfd_enabled: 'none',
     graceful_restart: 'none',
@@ -312,7 +326,6 @@ function openTable(row) {
       device_id: String(row.device_id),
       vrf_name: row.vrf_name ?? '',
       process_as: router ? String(router.local_as_id) : '',
-      override: row.local_as_id ? String(row.local_as_id) : 'none',
     }
   }
   tableDialog.value = true
@@ -332,7 +345,6 @@ function saveTable() {
   const body = {
     device_id: deviceId,
     vrf_name: tableForm.value.vrf_name.trim(),
-    local_as_id: tableForm.value.override === 'none' ? null : Number(tableForm.value.override),
   }
   routerReq
     .then(() => (tableId.value ? updateTable(tableId.value, body) : createTable(body)))
@@ -371,6 +383,7 @@ function groupBody(form) {
     graceful_restart: tri(form.graceful_restart),
     relationship: form.relationship === 'none' ? '' : form.relationship,
     multihop: tri(form.multihop),
+    local_as_id: form.local_as_id === 'none' ? null : Number(form.local_as_id),
     import_policy_kind: imp.kind,
     import_policy_id: imp.id,
     export_policy_kind: exp.kind,
@@ -387,6 +400,7 @@ function openGroup(row) {
         table_id: String(row.table_id),
         name: row.name,
         remote_asn: row.remote_asn ?? '',
+        local_as_id: row.local_as_id ? String(row.local_as_id) : 'none',
         gtsm_hops: row.gtsm_hops ?? '',
         bfd_enabled: triValue(row.bfd_enabled),
         graceful_restart: triValue(row.graceful_restart),
@@ -431,27 +445,34 @@ async function removeGroup() {
 function onPNI(id) {
   const row = pnis.value.find((item) => String(item.id) === id)
   if (!row) return
-  sessionForm.value.family = row.family
-  sessionForm.value.peer_ip = row.peer_ip
+  sessionForm.value.peer_ip4 = row.peer_ip4 || ''
+  sessionForm.value.peer_ip6 = row.peer_ip6 || ''
   if (row.remote_asn) sessionForm.value.remote_asn = String(row.remote_asn)
 }
 function sessionBody(form) {
-  const imp = policyPayload(form.import_policy)
-  const exp = policyPayload(form.export_policy)
+  const imp4 = policyPayload(form.import4_policy)
+  const exp4 = policyPayload(form.export4_policy)
+  const imp6 = policyPayload(form.import6_policy)
+  const exp6 = policyPayload(form.export6_policy)
   const body = {
     table_id: Number(form.table_id),
     group_id: form.group_id === 'none' ? null : Number(form.group_id),
     kind: form.kind,
     ix_attachment_id: form.kind === 'ix' ? Number(form.ix_attachment_id) : null,
     pni_id: form.kind === 'pni' ? Number(form.pni_id) : null,
-    family: form.family,
-    peer_ip: form.peer_ip.trim(),
+    peer_ip4: form.peer_ip4.trim(),
+    peer_ip6: form.peer_ip6.trim(),
+    local_as_id: form.local_as_id === 'none' ? null : Number(form.local_as_id),
     remote_asn: optNum(form.remote_asn),
     relationship: form.relationship === 'none' ? '' : form.relationship,
-    import_policy_kind: imp.kind,
-    import_policy_id: imp.id,
-    export_policy_kind: exp.kind,
-    export_policy_id: exp.id,
+    import4_policy_kind: imp4.kind,
+    import4_policy_id: imp4.id,
+    export4_policy_kind: exp4.kind,
+    export4_policy_id: exp4.id,
+    import6_policy_kind: imp6.kind,
+    import6_policy_id: imp6.id,
+    export6_policy_kind: exp6.kind,
+    export6_policy_id: exp6.id,
     gtsm_hops: optNum(form.gtsm_hops),
     bfd_enabled: tri(form.bfd_enabled),
     graceful_restart: tri(form.graceful_restart),
@@ -480,12 +501,15 @@ function openSession(row) {
         kind: row.kind,
         ix_attachment_id: row.ix_attachment_id ? String(row.ix_attachment_id) : '',
         pni_id: row.pni_id ? String(row.pni_id) : '',
-        family: row.family,
-        peer_ip: row.peer_ip,
+        peer_ip4: row.peer_ip4 || '',
+        peer_ip6: row.peer_ip6 || '',
+        local_as_id: row.local_as_id ? String(row.local_as_id) : 'none',
         remote_asn: row.remote_asn ?? '',
         relationship: row.relationship || 'none',
-        import_policy: policyValue(row.import_policy_kind, row.import_policy_id),
-        export_policy: policyValue(row.export_policy_kind, row.export_policy_id),
+        import4_policy: policyValue(row.import4_policy_kind, row.import4_policy_id),
+        export4_policy: policyValue(row.export4_policy_kind, row.export4_policy_id),
+        import6_policy: policyValue(row.import6_policy_kind, row.import6_policy_id),
+        export6_policy: policyValue(row.export6_policy_kind, row.export6_policy_id),
         gtsm_hops: row.gtsm_hops ?? '',
         bfd_enabled: triValue(row.bfd_enabled),
         graceful_restart: triValue(row.graceful_restart),
@@ -520,11 +544,11 @@ async function removeSession() {
   if (pushed) {
     const yes = await ask({
       title: 'Remove from the router',
-      message: `Delete session ${sessionForm.value.peer_ip} and remove the neighbor from the router?`,
+      message: `Delete session ${peerLabel(sessionForm.value)} and remove the neighbor from the router?`,
       detail: 'A prefix list other sessions still use stays on the router.',
     })
     if (!yes) return
-  } else if (!(await confirmDelete(sessionForm.value.peer_ip))) {
+  } else if (!(await confirmDelete(peerLabel(sessionForm.value)))) {
     return
   }
   deleting.value = true
@@ -539,7 +563,7 @@ async function removeSession() {
     })
 }
 
-onMounted(load)
+useReloadWhenActive(() => props.active, load)
 </script>
 
 <template>
@@ -636,9 +660,8 @@ onMounted(load)
         :data="filteredSessions"
         :columns="[
           { id: 'actions', header: '' },
-          { accessorKey: 'peer_ip', header: 'Peer' },
+          { id: 'peer', header: 'Peer' },
           { accessorKey: 'kind', header: 'Kind' },
-          { accessorKey: 'family', header: 'Family' },
           { accessorKey: 'remote_asn', header: 'Remote AS' },
           { id: 'enabled', header: 'Enabled' },
         ]"
@@ -648,6 +671,7 @@ onMounted(load)
         <template #actions-cell="{ row }">
           <UButton icon="i-lucide-pencil" variant="outline" size="sm" @click="openSession(row.original)" />
         </template>
+        <template #peer-cell="{ row }">{{ peerLabel(row.original) }}</template>
         <template #enabled-cell="{ row }">{{ row.original.enabled ? 'Yes' : 'No' }}</template>
       </UTable>
     </section>
@@ -685,11 +709,8 @@ onMounted(load)
         <UFormField label="VRF" :ui="inlineField" help="Empty is the global table. A named VRF is not entered by the shipped template.">
           <UInput v-model="tableForm.vrf_name" class="w-full font-mono" />
         </UFormField>
-        <UFormField label="Process ASN" :ui="inlineField" required>
+        <UFormField label="Process ASN" :ui="inlineField" required help="The ASN in router bgp. Local-as toward a neighbor is set on the group or the session.">
           <USelect v-model="tableForm.process_as" :items="asItems" class="w-full" />
-        </UFormField>
-        <UFormField label="Local AS override" :ui="inlineField" help="Optional. This is not a second BGP process.">
-          <USelect v-model="tableForm.override" :items="asItemsOptional" class="w-full" />
         </UFormField>
       </div>
     </template>
@@ -714,6 +735,9 @@ onMounted(load)
         <UFormField label="Remote AS" :ui="inlineField">
           <UInput v-model="groupForm.remote_asn" class="w-full font-mono" />
         </UFormField>
+        <UFormField label="Local AS" :ui="inlineField" help="neighbor local-as on the peer group. Empty keeps the process ASN.">
+          <USelect v-model="groupForm.local_as_id" :items="asItemsOptional" class="w-full" />
+        </UFormField>
         <UFormField label="GTSM hops" :ui="inlineField" help="Empty leaves GTSM unset. 1..254.">
           <UInput v-model="groupForm.gtsm_hops" class="w-full" />
         </UFormField>
@@ -729,10 +753,10 @@ onMounted(load)
         <UFormField label="Multihop" :ui="inlineField" help="Stored only. Effective on is refused when apply exists.">
           <USelect v-model="groupForm.multihop" :items="triItems" class="w-full" />
         </UFormField>
-        <UFormField label="Import" :ui="inlineField">
+        <UFormField label="Import" :ui="inlineField" help="A prefix list applies only to its family. A route map applies to both.">
           <USelect v-model="groupForm.import_policy" :items="policyItems" class="w-full" />
         </UFormField>
-        <UFormField label="Export" :ui="inlineField">
+        <UFormField label="Export" :ui="inlineField" help="A prefix list applies only to its family. A route map applies to both.">
           <USelect v-model="groupForm.export_policy" :items="policyItems" class="w-full" />
         </UFormField>
         <UFormField label="MD5" :ui="inlineField" help="Leave blank to keep the stored secret.">
@@ -768,23 +792,32 @@ onMounted(load)
         <UFormField v-else label="PNI" :ui="inlineField" required>
           <USelect v-model="sessionForm.pni_id" :items="pniItems" class="w-full" @update:model-value="onPNI" />
         </UFormField>
-        <UFormField label="Family" :ui="inlineField" required>
-          <USelect v-model="sessionForm.family" :items="familyItems" class="w-full" />
+        <UFormField label="Peer IPv4" :ui="inlineField" help="Leave blank for an IPv6-only neighbor. At least one address is required.">
+          <UInput v-model="sessionForm.peer_ip4" class="w-full font-mono" />
         </UFormField>
-        <UFormField label="Peer address" :ui="inlineField" required>
-          <UInput v-model="sessionForm.peer_ip" class="w-full font-mono" />
+        <UFormField label="Peer IPv6" :ui="inlineField">
+          <UInput v-model="sessionForm.peer_ip6" class="w-full font-mono" />
         </UFormField>
         <UFormField label="Remote AS" :ui="inlineField">
           <UInput v-model="sessionForm.remote_asn" class="w-full font-mono" />
         </UFormField>
+        <UFormField label="Local AS" :ui="inlineField" help="neighbor local-as for this session. Empty uses the group, then the process ASN.">
+          <USelect v-model="sessionForm.local_as_id" :items="asItemsOptional" class="w-full" />
+        </UFormField>
         <UFormField label="Relationship" :ui="inlineField">
           <USelect v-model="sessionForm.relationship" :items="relationshipItems" class="w-full" />
         </UFormField>
-        <UFormField label="Import" :ui="inlineField">
-          <USelect v-model="sessionForm.import_policy" :items="policyItems" class="w-full" />
+        <UFormField label="Import IPv4" :ui="inlineField">
+          <USelect v-model="sessionForm.import4_policy" :items="policyItems4" class="w-full" />
         </UFormField>
-        <UFormField label="Export" :ui="inlineField">
-          <USelect v-model="sessionForm.export_policy" :items="policyItems" class="w-full" />
+        <UFormField label="Export IPv4" :ui="inlineField">
+          <USelect v-model="sessionForm.export4_policy" :items="policyItems4" class="w-full" />
+        </UFormField>
+        <UFormField label="Import IPv6" :ui="inlineField">
+          <USelect v-model="sessionForm.import6_policy" :items="policyItems6" class="w-full" />
+        </UFormField>
+        <UFormField label="Export IPv6" :ui="inlineField">
+          <USelect v-model="sessionForm.export6_policy" :items="policyItems6" class="w-full" />
         </UFormField>
         <UFormField label="GTSM hops" :ui="inlineField">
           <UInput v-model="sessionForm.gtsm_hops" class="w-full" />

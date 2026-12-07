@@ -26,11 +26,12 @@ type RouterInput struct {
 }
 
 // TableInput is one routing table. An empty VRFName is the global table.
+// The BGP process ASN lives on the router. A local-as override is a
+// neighbor knob on the group or the session.
 type TableInput struct {
 	DeviceID  uint
 	VRFName   string
 	IpamVRFID *uint
-	LocalASID *uint
 }
 
 // IXInput is an internet exchange. Policy ids are optional.
@@ -109,7 +110,10 @@ func DeleteLocalAS(db *gorm.DB, id uint) error {
 	if err := referenced(db, &models.PeeringRouter{}, "local_as_id = ?", id); err != nil {
 		return err
 	}
-	if err := referenced(db, &models.PeeringTable{}, "local_as_id = ?", id); err != nil {
+	if err := referenced(db, &models.PeeringGroup{}, "local_as_id = ?", id); err != nil {
+		return err
+	}
+	if err := referenced(db, &models.PeeringSession{}, "local_as_id = ?", id); err != nil {
 		return err
 	}
 	return db.Delete(&models.PeeringLocalAS{}, id).Error
@@ -282,15 +286,9 @@ func fillTable(db *gorm.DB, row models.PeeringTable, in TableInput) (models.Peer
 	if err := validVRFName(vrf); err != nil {
 		return row, err
 	}
-	if in.LocalASID != nil {
-		if _, err := GetLocalAS(db, *in.LocalASID); err != nil {
-			return row, err
-		}
-	}
 	row.DeviceID = in.DeviceID
 	row.VRFName = vrf
 	row.IpamVRFID = in.IpamVRFID
-	row.LocalASID = in.LocalASID
 	return row, nil
 }
 
@@ -595,8 +593,15 @@ func sessionsStillMatchAttachment(db *gorm.DB, att *models.PeeringIXAttachment, 
 		if err != nil {
 			return err
 		}
-		if err := ixPeerOK(sessions[i].PeerIP, sessions[i].Family, lan, att, table.DeviceID); err != nil {
-			return err
+		if sessions[i].PeerIP4 != "" {
+			if err := ixPeerOK(sessions[i].PeerIP4, "ipv4", lan, att, table.DeviceID); err != nil {
+				return err
+			}
+		}
+		if sessions[i].PeerIP6 != "" {
+			if err := ixPeerOK(sessions[i].PeerIP6, "ipv6", lan, att, table.DeviceID); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -858,22 +863,16 @@ func normalizePolicy(db *gorm.DB, kind string, id *uint, family string) (string,
 	if kind != KindPrefixList && kind != KindRouteMap {
 		return "", nil, statusErr(400, "policy kind is invalid")
 	}
-	var got string
 	if kind == KindPrefixList {
 		row, err := getList(db, *id)
 		if err != nil {
 			return "", nil, err
 		}
-		got = row.Family
-	} else {
-		row, err := getMap(db, *id)
-		if err != nil {
-			return "", nil, err
+		if family != "" && row.Family != family {
+			return "", nil, statusErr(400, "policy family does not match")
 		}
-		got = row.Family
-	}
-	if family != "" && got != family {
-		return "", nil, statusErr(400, "policy family does not match")
+	} else if _, err := getMap(db, *id); err != nil {
+		return "", nil, err
 	}
 	return kind, id, nil
 }

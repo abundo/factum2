@@ -111,7 +111,7 @@ func TestPeeringWithdrawReferencedDoesNotDial(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rm, err := peering.CreateRouteMap(db, peering.RouteMapInput{Name: "WDRAWMAPWEB", Family: "ipv4"})
+	rm, err := peering.CreateRouteMap(db, peering.RouteMapInput{Name: "WDRAWMAPWEB"})
 	if err != nil {
 		t.Fatal(err)
 	}

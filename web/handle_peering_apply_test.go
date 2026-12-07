@@ -456,9 +456,9 @@ func (lab *applyLab) mustSession(t *testing.T, peer string) *models.PeeringSessi
 	t.Helper()
 	row, err := peering.CreateSession(lab.db, peering.SessionInput{
 		TableID: lab.table.ID, GroupID: &lab.group.ID, Kind: "ix", IXAttachmentID: &lab.att.ID,
-		Family: "ipv4", PeerIP: peer, RemoteASN: &lab.asn, Relationship: "peer",
-		ImportKind: peering.KindPrefixList, ImportID: &lab.list.ID,
-		ExportKind: peering.KindPrefixList, ExportID: &lab.list.ID,
+		PeerIP4: peer, RemoteASN: &lab.asn, Relationship: "peer",
+		Import4Kind: peering.KindPrefixList, Import4ID: &lab.list.ID,
+		Export4Kind: peering.KindPrefixList, Export4ID: &lab.list.ID,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -488,10 +488,10 @@ func putSession(t *testing.T, ctrl *Controller, lab *applyLab, session *models.P
 	t.Helper()
 	body := map[string]any{
 		"table_id": lab.table.ID, "group_id": lab.group.ID, "kind": "ix",
-		"ix_attachment_id": lab.att.ID, "family": "ipv4", "peer_ip": session.PeerIP,
+		"ix_attachment_id": lab.att.ID, "peer_ip4": session.PeerIP4,
 		"remote_asn": lab.asn, "relationship": "peer",
-		"import_policy_kind": peering.KindPrefixList, "import_policy_id": lab.list.ID,
-		"export_policy_kind": peering.KindPrefixList, "export_policy_id": lab.list.ID,
+		"import4_policy_kind": peering.KindPrefixList, "import4_policy_id": lab.list.ID,
+		"export4_policy_kind": peering.KindPrefixList, "export4_policy_id": lab.list.ID,
 		"enabled": enabled,
 	}
 	c, rec := jsonRequest(t, http.MethodPut, "/session"+query, body, []string{"id"}, []string{idStr(session.ID)})

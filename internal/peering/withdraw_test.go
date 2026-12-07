@@ -76,7 +76,7 @@ func TestPlanPrefixListWithdrawReferencedDoesNotRender(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rm, err := CreateRouteMap(db, RouteMapInput{Name: "WDRAWMAP", Family: "ipv4"})
+	rm, err := CreateRouteMap(db, RouteMapInput{Name: "WDRAWMAP"})
 	if err != nil {
 		t.Fatal(err)
 	}

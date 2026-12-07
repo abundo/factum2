@@ -26,7 +26,6 @@ type tableBody struct {
 	DeviceID  uint   `json:"device_id"`
 	VRFName   string `json:"vrf_name"`
 	IpamVRFID *uint  `json:"ipam_vrf_id"`
-	LocalASID *uint  `json:"local_as_id"`
 }
 
 type ixBody struct {
@@ -58,9 +57,10 @@ type pniBody struct {
 	Name        string `json:"name"`
 	DeviceID    uint   `json:"device_id"`
 	InterfaceID uint   `json:"interface_id"`
-	LocalIP     string `json:"local_ip"`
-	PeerIP      string `json:"peer_ip"`
-	Family      string `json:"family"`
+	LocalIP4    string `json:"local_ip4"`
+	PeerIP4     string `json:"peer_ip4"`
+	LocalIP6    string `json:"local_ip6"`
+	PeerIP6     string `json:"peer_ip6"`
 	RemoteASN   *int64 `json:"remote_asn"`
 	Enabled     *bool  `json:"enabled"`
 }
@@ -84,6 +84,7 @@ type groupBody struct {
 	GRStaleSec      *int    `json:"gr_stale_sec"`
 	Relationship    string  `json:"relationship"`
 	Multihop        *bool   `json:"multihop"`
+	LocalASID       *uint   `json:"local_as_id"`
 }
 
 type sessionBody struct {
@@ -92,8 +93,8 @@ type sessionBody struct {
 	Kind            string  `json:"kind"`
 	IXAttachmentID  *uint   `json:"ix_attachment_id"`
 	PNIID           *uint   `json:"pni_id"`
-	Family          string  `json:"family"`
-	PeerIP          string  `json:"peer_ip"`
+	PeerIP4         string  `json:"peer_ip4"`
+	PeerIP6         string  `json:"peer_ip6"`
 	RemoteASN       *int64  `json:"remote_asn"`
 	MD5Secret       *string `json:"md5_secret"`
 	MD5Clear        *bool   `json:"md5_clear"`
@@ -102,15 +103,20 @@ type sessionBody struct {
 	BFDMinTxMs      *int    `json:"bfd_min_tx_ms"`
 	BFDMinRxMs      *int    `json:"bfd_min_rx_ms"`
 	BFDMultiplier   *int    `json:"bfd_multiplier"`
-	ImportKind      string  `json:"import_policy_kind"`
-	ImportID        *uint   `json:"import_policy_id"`
-	ExportKind      string  `json:"export_policy_kind"`
-	ExportID        *uint   `json:"export_policy_id"`
+	Import4Kind     string  `json:"import4_policy_kind"`
+	Import4ID       *uint   `json:"import4_policy_id"`
+	Export4Kind     string  `json:"export4_policy_kind"`
+	Export4ID       *uint   `json:"export4_policy_id"`
+	Import6Kind     string  `json:"import6_policy_kind"`
+	Import6ID       *uint   `json:"import6_policy_id"`
+	Export6Kind     string  `json:"export6_policy_kind"`
+	Export6ID       *uint   `json:"export6_policy_id"`
 	GracefulRestart *bool   `json:"graceful_restart"`
 	GRRestartSec    *int    `json:"gr_restart_sec"`
 	GRStaleSec      *int    `json:"gr_stale_sec"`
 	Relationship    string  `json:"relationship"`
 	Multihop        *bool   `json:"multihop"`
+	LocalASID       *uint   `json:"local_as_id"`
 	MaxPrefix       *int    `json:"max_prefix"`
 	MaxPrefixSource string  `json:"max_prefix_source"`
 	MaxPrefixAction string  `json:"max_prefix_action"`
@@ -145,7 +151,7 @@ func (b routerBody) input() peering.RouterInput {
 }
 
 func (b tableBody) input() peering.TableInput {
-	return peering.TableInput{DeviceID: b.DeviceID, VRFName: b.VRFName, IpamVRFID: b.IpamVRFID, LocalASID: b.LocalASID}
+	return peering.TableInput{DeviceID: b.DeviceID, VRFName: b.VRFName, IpamVRFID: b.IpamVRFID}
 }
 
 func (b ixBody) input() peering.IXInput {
@@ -166,7 +172,8 @@ func (b ixAttBody) input() peering.IXAttachmentInput {
 func (b pniBody) input() peering.PNIInput {
 	return peering.PNIInput{
 		Name: b.Name, DeviceID: b.DeviceID, InterfaceID: b.InterfaceID,
-		LocalIP: b.LocalIP, PeerIP: b.PeerIP, Family: b.Family, RemoteASN: b.RemoteASN, Enabled: b.Enabled,
+		LocalIP4: b.LocalIP4, PeerIP4: b.PeerIP4, LocalIP6: b.LocalIP6, PeerIP6: b.PeerIP6,
+		RemoteASN: b.RemoteASN, Enabled: b.Enabled,
 	}
 }
 
@@ -176,7 +183,7 @@ func (b groupBody) input() peering.GroupInput {
 		GTSMHops: b.GTSMHops, BFDEnabled: b.BFDEnabled, BFDMinTxMs: b.BFDMinTxMs, BFDMinRxMs: b.BFDMinRxMs, BFDMultiplier: b.BFDMultiplier,
 		ImportKind: b.ImportKind, ImportID: b.ImportID, ExportKind: b.ExportKind, ExportID: b.ExportID,
 		GracefulRestart: b.GracefulRestart, GRRestartSec: b.GRRestartSec, GRStaleSec: b.GRStaleSec,
-		Relationship: b.Relationship, Multihop: b.Multihop,
+		Relationship: b.Relationship, Multihop: b.Multihop, LocalASID: b.LocalASID,
 	}
 	if b.MD5Secret != nil {
 		in.MD5Present = true
@@ -188,10 +195,11 @@ func (b groupBody) input() peering.GroupInput {
 func (b sessionBody) input() peering.SessionInput {
 	in := peering.SessionInput{
 		TableID: b.TableID, GroupID: b.GroupID, Kind: b.Kind, IXAttachmentID: b.IXAttachmentID, PNIID: b.PNIID,
-		Family: b.Family, PeerIP: b.PeerIP, RemoteASN: b.RemoteASN, MD5Clear: b.MD5Clear,
+		PeerIP4: b.PeerIP4, PeerIP6: b.PeerIP6, RemoteASN: b.RemoteASN, MD5Clear: b.MD5Clear,
 		GTSMHops: b.GTSMHops, BFDEnabled: b.BFDEnabled, BFDMinTxMs: b.BFDMinTxMs, BFDMinRxMs: b.BFDMinRxMs, BFDMultiplier: b.BFDMultiplier,
-		ImportKind: b.ImportKind, ImportID: b.ImportID, ExportKind: b.ExportKind, ExportID: b.ExportID,
-		GracefulRestart: b.GracefulRestart, GRRestartSec: b.GRRestartSec, GRStaleSec: b.GRStaleSec,
+		Import4Kind: b.Import4Kind, Import4ID: b.Import4ID, Export4Kind: b.Export4Kind, Export4ID: b.Export4ID,
+		Import6Kind: b.Import6Kind, Import6ID: b.Import6ID, Export6Kind: b.Export6Kind, Export6ID: b.Export6ID,
+		GracefulRestart: b.GracefulRestart, LocalASID: b.LocalASID, GRRestartSec: b.GRRestartSec, GRStaleSec: b.GRStaleSec,
 		Relationship: b.Relationship, Multihop: b.Multihop, MaxPrefix: b.MaxPrefix,
 		MaxPrefixSource: b.MaxPrefixSource, MaxPrefixAction: b.MaxPrefixAction, Enabled: b.Enabled, Description: b.Description,
 	}

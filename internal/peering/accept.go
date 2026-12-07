@@ -356,7 +356,14 @@ func devicesReferencingList(db *gorm.DB, listID uint) ([]uint, error) {
 			ix = &ixRow
 		}
 		eff := Resolve(s, group, ix, policies)
-		if !policyUsesList(eff.Import, listID, maps) && !policyUsesList(eff.Export, listID, maps) {
+		used := false
+		if s.PeerIP4 != "" && (policyUsesList(eff.Import4, listID, maps) || policyUsesList(eff.Export4, listID, maps)) {
+			used = true
+		}
+		if s.PeerIP6 != "" && (policyUsesList(eff.Import6, listID, maps) || policyUsesList(eff.Export6, listID, maps)) {
+			used = true
+		}
+		if !used {
 			continue
 		}
 		table, ok := tables[s.TableID]

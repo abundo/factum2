@@ -23,17 +23,17 @@ func TestResolveNETNOD(t *testing.T) {
 	}
 	group.ID = 3
 	session := models.PeeringSession{
-		Kind: "ix", Family: "ipv4", PeerIP: "192.0.2.2",
+		Kind: "ix", PeerIP4: "192.0.2.2",
 		RemoteASN: &asn, GroupID: &group.ID,
-		ExportPolicyKind: KindRouteMap, ExportPolicyID: &exportAggregates,
+		Export4Kind: KindRouteMap, Export4ID: &exportAggregates,
 	}
 	session.ID = 1
 	got := Resolve(session, &group, &ix, nil)
-	if got.Import.Source != "ix" || got.Import.Kind != KindPrefixList || got.Import.ID != peerIn {
-		t.Fatalf("import = %+v", got.Import)
+	if got.Import4.Source != "ix" || got.Import4.Kind != KindPrefixList || got.Import4.ID != peerIn {
+		t.Fatalf("import = %+v", got.Import4)
 	}
-	if got.Export.Source != "session" || got.Export.Kind != KindRouteMap || got.Export.ID != exportAggregates {
-		t.Fatalf("export = %+v", got.Export)
+	if got.Export4.Source != "session" || got.Export4.Kind != KindRouteMap || got.Export4.ID != exportAggregates {
+		t.Fatalf("export = %+v", got.Export4)
 	}
 	if got.RemoteASN == nil || *got.RemoteASN != 65001 {
 		t.Fatalf("asn = %v", got.RemoteASN)
@@ -50,15 +50,15 @@ func TestResolveNETNOD(t *testing.T) {
 
 	second := session
 	second.ID = 2
-	second.ImportPolicyKind = KindPrefixList
-	second.ImportPolicyID = &other
+	second.Import4Kind = KindPrefixList
+	second.Import4ID = &other
 	secondGot := Resolve(second, &group, &ix, nil)
-	if secondGot.Import.ID != other || secondGot.Import.Source != "session" {
-		t.Fatalf("second import = %+v", secondGot.Import)
+	if secondGot.Import4.ID != other || secondGot.Import4.Source != "session" {
+		t.Fatalf("second import = %+v", secondGot.Import4)
 	}
 	again := Resolve(session, &group, &ix, nil)
-	if again.Import.ID != peerIn || again.Import.Source != "ix" {
-		t.Fatalf("first session changed: %+v", again.Import)
+	if again.Import4.ID != peerIn || again.Import4.Source != "ix" {
+		t.Fatalf("first session changed: %+v", again.Import4)
 	}
 }
 
@@ -93,11 +93,11 @@ func TestResolveRelationshipFallback(t *testing.T) {
 	group := models.PeeringGroup{Relationship: "peer"}
 	session := models.PeeringSession{Kind: "pni"}
 	got := Resolve(session, &group, nil, policies)
-	if got.Relationship != "peer" || got.Import.Source != "relationship" || got.Import.ID != listID {
-		t.Fatalf("got = %+v import %+v", got.Relationship, got.Import)
+	if got.Relationship != "peer" || got.Import4.Source != "relationship" || got.Import4.ID != listID {
+		t.Fatalf("got = %+v import %+v", got.Relationship, got.Import4)
 	}
-	if got.Export.Kind != "" {
-		t.Fatalf("export = %+v", got.Export)
+	if got.Export4.Kind != "" {
+		t.Fatalf("export = %+v", got.Export4)
 	}
 }
 
@@ -151,7 +151,7 @@ func TestInheritedListReferencesDevice(t *testing.T) {
 	asn := int64(65001)
 	session, err := CreateSession(db, SessionInput{
 		TableID: table.ID, GroupID: &group.ID, Kind: "ix", IXAttachmentID: &att.ID,
-		Family: "ipv4", PeerIP: "192.0.2.2", RemoteASN: &asn,
+		PeerIP4: "192.0.2.2", RemoteASN: &asn,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -163,8 +163,8 @@ func TestInheritedListReferencesDevice(t *testing.T) {
 	if len(ids) != 1 || ids[0] != device.ID {
 		t.Fatalf("devices = %v", ids)
 	}
-	session.ImportPolicyKind = KindPrefixList
-	session.ImportPolicyID = &other.ID
+	session.Import4Kind = KindPrefixList
+	session.Import4ID = &other.ID
 	if err := db.Save(session).Error; err != nil {
 		t.Fatal(err)
 	}

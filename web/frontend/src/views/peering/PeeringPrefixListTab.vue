@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useToast } from '@nuxt/ui/composables'
 import {
   createPrefixList,
@@ -15,11 +15,16 @@ import {
 import InfoPopover from '@/components/InfoPopover.vue'
 import SearchInput from '@/components/SearchInput.vue'
 import { useConfirm } from '@/composables/useConfirm'
+import { useReloadWhenActive } from '@/composables/useReloadWhenActive'
 import { useAuthStore } from '@/stores/auth'
 import { inlineField } from '@/utils/form'
 import { useSearch, valuesText } from '@/utils/search'
 
 defineOptions({ name: 'PeeringPrefixListTab' })
+
+const props = defineProps({
+  active: { type: Boolean, default: false },
+})
 
 const toast = useToast()
 const authStore = useAuthStore()
@@ -321,7 +326,21 @@ async function remove() {
     })
 }
 
-onMounted(load)
+function refreshOpen() {
+  if (!dialog.value || !editingId.value || !irr.value) return
+  getPrefixList(editingId.value)
+    .then((detail) => {
+      pendingDiff.value = detail.pending ?? null
+      pushProgress.value = detail.push ?? null
+      form.value.entries = formatEntries(detail.entries)
+    })
+    .catch(() => {})
+}
+
+useReloadWhenActive(() => props.active, () => {
+  load()
+  refreshOpen()
+})
 </script>
 
 <template>

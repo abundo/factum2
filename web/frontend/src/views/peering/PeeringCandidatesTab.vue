@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useToast } from '@nuxt/ui/composables'
 import { getDevices } from '@/api/devices'
 import {
@@ -12,11 +12,16 @@ import {
 import FormModal from '@/components/FormModal.vue'
 import InfoPopover from '@/components/InfoPopover.vue'
 import SearchInput from '@/components/SearchInput.vue'
+import { useReloadWhenActive } from '@/composables/useReloadWhenActive'
 import { useAuthStore } from '@/stores/auth'
 import { inlineField } from '@/utils/form'
 import { useSearch, valuesText } from '@/utils/search'
 
 defineOptions({ name: 'PeeringCandidatesTab' })
+
+const props = defineProps({
+  active: { type: Boolean, default: false },
+})
 
 const toast = useToast()
 const authStore = useAuthStore()
@@ -166,7 +171,7 @@ watch(
   },
 )
 
-onMounted(load)
+useReloadWhenActive(() => props.active, load)
 </script>
 
 <template>

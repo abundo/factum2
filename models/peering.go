@@ -39,7 +39,6 @@ type PeeringTable struct {
 	DeviceID  uint   `json:"device_id" gorm:"not null;uniqueIndex:idx_peering_table_device_vrf"`
 	VRFName   string `json:"vrf_name" gorm:"not null;type:varchar(255);default:'';uniqueIndex:idx_peering_table_device_vrf"`
 	IpamVRFID *uint  `json:"ipam_vrf_id"`
-	LocalASID *uint  `json:"local_as_id"`
 }
 
 func (PeeringTable) TableName() string { return "peering_table" }
@@ -73,11 +72,11 @@ type PeeringPrefixEntry struct {
 
 func (PeeringPrefixEntry) TableName() string { return "peering_prefix_entry" }
 
-// PeeringRouteMap is a named route-map for one address family.
+// PeeringRouteMap is a named route-map. It is not tied to an address
+// family. A clause matches one prefix-list, and that list has the family.
 type PeeringRouteMap struct {
 	FactumModel
-	Name   string `json:"name" gorm:"not null;type:varchar(64);uniqueIndex"`
-	Family string `json:"family" gorm:"not null;type:varchar(4)"`
+	Name string `json:"name" gorm:"not null;type:varchar(64);uniqueIndex"`
 }
 
 func (PeeringRouteMap) TableName() string { return "peering_route_map" }
@@ -137,15 +136,17 @@ type PeeringIXAttachment struct {
 
 func (PeeringIXAttachment) TableName() string { return "peering_ix_attachment" }
 
-// PeeringPNI is one private interconnect, one address family.
+// PeeringPNI is one private interconnect. Either family may be empty.
+// A set family has both the local address and the neighbor address.
 type PeeringPNI struct {
 	FactumModel
 	Name        string `json:"name" gorm:"not null;type:varchar(128)"`
 	DeviceID    uint   `json:"device_id" gorm:"not null;index"`
 	InterfaceID uint   `json:"interface_id" gorm:"not null;index"`
-	LocalIP     string `json:"local_ip" gorm:"not null;type:text"`
-	PeerIP      string `json:"peer_ip" gorm:"not null;type:text"`
-	Family      string `json:"family" gorm:"not null;type:varchar(4)"`
+	LocalIP4    string `json:"local_ip4" gorm:"type:text"`
+	PeerIP4     string `json:"peer_ip4" gorm:"type:text"`
+	LocalIP6    string `json:"local_ip6" gorm:"type:text"`
+	PeerIP6     string `json:"peer_ip6" gorm:"type:text"`
 	RemoteASN   *int64 `json:"remote_asn"`
 	Enabled     bool   `json:"enabled" gorm:"not null;default:true"`
 }
@@ -174,38 +175,49 @@ type PeeringGroup struct {
 	GRStaleSec       *int   `json:"gr_stale_sec"`
 	Relationship     string `json:"relationship" gorm:"type:varchar(16)"`
 	Multihop         *bool  `json:"multihop"`
+	// LocalASID is the local-as override for neighbors in this group.
+	// It is not a second BGP process.
+	LocalASID *uint `json:"local_as_id"`
 }
 
 func (PeeringGroup) TableName() string { return "peering_group" }
 
-// PeeringSession is one eBGP neighbor. Null knobs inherit from the group.
+// PeeringSession is one eBGP neighbor on a port. It can hold an IPv4
+// address, an IPv6 address, or both. Null knobs inherit from the group.
+// Import and export are stored per family because a prefix-list is one
+// family. A route-map can be selected for either family.
 type PeeringSession struct {
 	FactumModel
-	TableID           uint       `json:"table_id" gorm:"not null;uniqueIndex:idx_peering_session_table_peer"`
-	GroupID           *uint      `json:"group_id"`
-	Kind              string     `json:"kind" gorm:"not null;type:varchar(8)"`
-	IXAttachmentID    *uint      `json:"ix_attachment_id"`
-	PNIID             *uint      `json:"pni_id"`
-	Family            string     `json:"family" gorm:"not null;type:varchar(4)"`
-	PeerIP            string     `json:"peer_ip" gorm:"not null;type:text;uniqueIndex:idx_peering_session_table_peer"`
-	RemoteASN         *int64     `json:"remote_asn"`
-	MD5Secret         string     `json:"-" gorm:"type:text"`
-	MD5Clear          bool       `json:"md5_clear" gorm:"not null;default:false"`
-	GTSMHops          *int       `json:"gtsm_hops"`
-	BFDEnabled        *bool      `json:"bfd_enabled"`
-	BFDMinTxMs        *int       `json:"bfd_min_tx_ms"`
-	BFDMinRxMs        *int       `json:"bfd_min_rx_ms"`
-	BFDMultiplier     *int       `json:"bfd_multiplier"`
-	ImportPolicyKind  string     `json:"import_policy_kind" gorm:"type:varchar(16)"`
-	ImportPolicyID    *uint      `json:"import_policy_id"`
-	ExportPolicyKind  string     `json:"export_policy_kind" gorm:"type:varchar(16)"`
-	ExportPolicyID    *uint      `json:"export_policy_id"`
-	GracefulRestart   *bool      `json:"graceful_restart"`
-	GRRestartSec      *int       `json:"gr_restart_sec"`
-	GRStaleSec        *int       `json:"gr_stale_sec"`
-	Relationship      string     `json:"relationship" gorm:"type:varchar(16)"`
-	Multihop          *bool      `json:"multihop"`
-	MaxPrefix         *int       `json:"max_prefix"`
+	TableID          uint   `json:"table_id" gorm:"not null;index"`
+	GroupID          *uint  `json:"group_id"`
+	Kind             string `json:"kind" gorm:"not null;type:varchar(8)"`
+	IXAttachmentID   *uint  `json:"ix_attachment_id"`
+	PNIID            *uint  `json:"pni_id"`
+	PeerIP4          string `json:"peer_ip4" gorm:"type:text"`
+	PeerIP6          string `json:"peer_ip6" gorm:"type:text"`
+	RemoteASN        *int64 `json:"remote_asn"`
+	MD5Secret        string `json:"-" gorm:"type:text"`
+	MD5Clear         bool   `json:"md5_clear" gorm:"not null;default:false"`
+	GTSMHops         *int   `json:"gtsm_hops"`
+	BFDEnabled       *bool  `json:"bfd_enabled"`
+	BFDMinTxMs       *int   `json:"bfd_min_tx_ms"`
+	BFDMinRxMs       *int   `json:"bfd_min_rx_ms"`
+	BFDMultiplier    *int   `json:"bfd_multiplier"`
+	Import4Kind      string `json:"import4_policy_kind" gorm:"type:varchar(16)"`
+	Import4ID        *uint  `json:"import4_policy_id"`
+	Export4Kind      string `json:"export4_policy_kind" gorm:"type:varchar(16)"`
+	Export4ID        *uint  `json:"export4_policy_id"`
+	Import6Kind      string `json:"import6_policy_kind" gorm:"type:varchar(16)"`
+	Import6ID        *uint  `json:"import6_policy_id"`
+	Export6Kind      string `json:"export6_policy_kind" gorm:"type:varchar(16)"`
+	Export6ID        *uint  `json:"export6_policy_id"`
+	GracefulRestart  *bool  `json:"graceful_restart"`
+	GRRestartSec     *int   `json:"gr_restart_sec"`
+	GRStaleSec       *int   `json:"gr_stale_sec"`
+	Relationship     string `json:"relationship" gorm:"type:varchar(16)"`
+	Multihop         *bool  `json:"multihop"`
+	LocalASID        *uint  `json:"local_as_id"`
+	MaxPrefix        *int   `json:"max_prefix"`
 	MaxPrefixSource   string     `json:"max_prefix_source" gorm:"not null;type:varchar(16);default:manual"`
 	MaxPrefixAction   string     `json:"max_prefix_action" gorm:"not null;type:varchar(16);default:warning"`
 	Enabled           bool       `json:"enabled" gorm:"not null;default:true"`
@@ -235,8 +247,8 @@ type PeeringSpoofACL struct {
 	FactumModel
 	Name         string `json:"name" gorm:"not null;type:varchar(64);uniqueIndex"`
 	Kind         string `json:"kind" gorm:"not null;type:varchar(8)"`
-	PNIID        uint   `json:"pni_id" gorm:"not null;uniqueIndex"`
-	Family       string `json:"family" gorm:"not null;type:varchar(4)"`
+	PNIID        uint   `json:"pni_id" gorm:"not null;uniqueIndex:idx_peering_spoof_acl_pni_family"`
+	Family       string `json:"family" gorm:"not null;type:varchar(4);uniqueIndex:idx_peering_spoof_acl_pni_family"`
 	PrefixListID uint   `json:"prefix_list_id" gorm:"not null;index"`
 }
 

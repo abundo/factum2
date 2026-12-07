@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useToast } from '@nuxt/ui/composables'
 import { getDevices } from '@/api/devices'
 import {
@@ -18,11 +18,16 @@ import {
 } from '@/api/peering'
 import SearchInput from '@/components/SearchInput.vue'
 import { useConfirm } from '@/composables/useConfirm'
+import { useReloadWhenActive } from '@/composables/useReloadWhenActive'
 import { useAuthStore } from '@/stores/auth'
 import { inlineField } from '@/utils/form'
 import { useSearch, valuesText } from '@/utils/search'
 
 defineOptions({ name: 'PeeringIXTab' })
+
+const props = defineProps({
+  active: { type: Boolean, default: false },
+})
 
 const toast = useToast()
 const authStore = useAuthStore()
@@ -220,7 +225,7 @@ function deviceName(id) {
   return devices.value.find((row) => row.id === id)?.name || id
 }
 
-onMounted(load)
+useReloadWhenActive(() => props.active, load)
 </script>
 
 <template>

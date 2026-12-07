@@ -67,9 +67,9 @@ func TestPeeringPreviewDoesNotLogSecret(t *testing.T) {
 	}
 	session, err := peering.CreateSession(db, peering.SessionInput{
 		TableID: table.ID, GroupID: &group.ID, Kind: "ix", IXAttachmentID: &att.ID,
-		Family: "ipv4", PeerIP: "192.0.2.2", RemoteASN: &asn, Relationship: "peer",
-		ImportKind: peering.KindPrefixList, ImportID: &list.ID,
-		ExportKind: peering.KindPrefixList, ExportID: &list.ID,
+		PeerIP4: "192.0.2.2", RemoteASN: &asn, Relationship: "peer",
+		Import4Kind: peering.KindPrefixList, Import4ID: &list.ID,
+		Export4Kind: peering.KindPrefixList, Export4ID: &list.ID,
 	})
 	if err != nil {
 		t.Fatal(err)

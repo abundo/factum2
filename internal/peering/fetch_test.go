@@ -131,8 +131,8 @@ func TestRunPendingDiffDoesNotReplaceEntries(t *testing.T) {
 		t.Fatal(err)
 	}
 	session := models.PeeringSession{
-		TableID: table.ID, Kind: "pni", Family: "ipv4", PeerIP: "192.0.2.2",
-		ImportPolicyKind: KindPrefixList, ImportPolicyID: &row.ID,
+		TableID: table.ID, Kind: "pni", PeerIP4: "192.0.2.2",
+		Import4Kind: KindPrefixList, Import4ID: &row.ID,
 	}
 	if err := db.Create(&session).Error; err != nil {
 		t.Fatal(err)

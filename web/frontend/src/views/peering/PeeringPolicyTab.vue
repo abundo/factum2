@@ -1,13 +1,18 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useToast } from '@nuxt/ui/composables'
 import { listPrefixLists, listRelationshipPolicies, listRouteMaps, putRelationshipPolicies } from '@/api/peering'
 import InfoPopover from '@/components/InfoPopover.vue'
 import PageFormBar from '@/components/PageFormBar.vue'
 import { usePageForm } from '@/composables/useFormGuard'
+import { useReloadWhenActive } from '@/composables/useReloadWhenActive'
 import { useAuthStore } from '@/stores/auth'
 
 defineOptions({ name: 'PeeringPolicyTab' })
+
+const props = defineProps({
+  active: { type: Boolean, default: false },
+})
 
 const toast = useToast()
 const authStore = useAuthStore()
@@ -28,7 +33,7 @@ const loading = ref(true)
 const saving = ref(false)
 const error = ref(null)
 const canWrite = computed(() => authStore.canWrite)
-const { mark } = usePageForm(cells)
+const { mark, dirty } = usePageForm(cells)
 
 const options = computed(() => [
   { label: 'None', value: 'none' },
@@ -37,7 +42,7 @@ const options = computed(() => [
     value: `prefix_list:${list.id}`,
   })),
   ...maps.value.map((map) => ({
-    label: `${map.name} (${map.family} route map)`,
+    label: `${map.name} (route map)`,
     value: `route_map:${map.id}`,
   })),
 ])
@@ -123,7 +128,11 @@ function save() {
     })
 }
 
-onMounted(load)
+useReloadWhenActive(
+  () => props.active,
+  load,
+  () => !dirty(),
+)
 </script>
 
 <template>

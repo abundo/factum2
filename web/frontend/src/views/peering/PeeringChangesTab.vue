@@ -1,11 +1,16 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useToast } from '@nuxt/ui/composables'
 import { acceptPeeringChange, listPeeringChanges, rejectPeeringChange } from '@/api/peering'
 import InfoPopover from '@/components/InfoPopover.vue'
+import { useReloadWhenActive } from '@/composables/useReloadWhenActive'
 import { useAuthStore } from '@/stores/auth'
 
 defineOptions({ name: 'PeeringChangesTab' })
+
+const props = defineProps({
+  active: { type: Boolean, default: false },
+})
 
 const toast = useToast()
 const authStore = useAuthStore()
@@ -57,7 +62,7 @@ function decide(row, accept) {
     })
 }
 
-onMounted(load)
+useReloadWhenActive(() => props.active, load)
 </script>
 
 <template>

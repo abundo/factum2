@@ -200,7 +200,7 @@ func TestPreviewTransitGuard(t *testing.T) {
 	db := newTestDB(t)
 	lab := newPreviewLab(t, db)
 	export := lab.mustList(t, "OUT", []EntryInput{{Prefix: "203.0.113.0/24", Seq: 10}})
-	open, err := CreateRouteMap(db, RouteMapInput{Name: "TRANSIT-IN", Family: "ipv4"})
+	open, err := CreateRouteMap(db, RouteMapInput{Name: "TRANSIT-IN"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +271,7 @@ func TestPreviewSkipsEmptyPermitSet(t *testing.T) {
 	lab := newPreviewLab(t, db)
 	empty := lab.mustList(t, "EMPTY", nil)
 	matched := lab.mustList(t, "KEPT", []EntryInput{{Prefix: "203.0.113.0/24", Seq: 10}})
-	rm, err := CreateRouteMap(db, RouteMapInput{Name: "PEER-IN", Family: "ipv4"})
+	rm, err := CreateRouteMap(db, RouteMapInput{Name: "PEER-IN"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -301,9 +301,9 @@ func TestPreviewRejects(t *testing.T) {
 	list := lab.mustList(t, "CUST", []EntryInput{{Prefix: "203.0.113.0/24", Seq: 10}})
 	session := lab.mustIXSession(t, "192.0.2.2", list.ID, list.ID, "peer")
 	base := SessionInput{
-		TableID: lab.table.ID, Kind: "ix", IXAttachmentID: &lab.att.ID, Family: "ipv4",
-		PeerIP: "192.0.2.2", RemoteASN: lab.asn, Relationship: "peer",
-		ImportKind: KindPrefixList, ImportID: &list.ID, ExportKind: KindPrefixList, ExportID: &list.ID,
+		TableID: lab.table.ID, Kind: "ix", IXAttachmentID: &lab.att.ID,
+		PeerIP4: "192.0.2.2", RemoteASN: lab.asn, Relationship: "peer",
+		Import4Kind: KindPrefixList, Import4ID: &list.ID, Export4Kind: KindPrefixList, Export4ID: &list.ID,
 	}
 	yes := true
 	base.Multihop = &yes
@@ -346,7 +346,7 @@ func TestPreviewDeleteNeighbor(t *testing.T) {
 	lab := newPreviewLab(t, db)
 	list := lab.mustList(t, "CUST", []EntryInput{{Prefix: "203.0.113.0/24", Seq: 10}})
 	session := lab.mustIXSession(t, "192.0.2.2", list.ID, list.ID, "peer")
-	view, err := PreviewSession(db, session.ID, PreviewInput{DeletedNeighbors: []string{session.PeerIP}})
+	view, err := PreviewSession(db, session.ID, PreviewInput{DeletedNeighbors: []string{session.PeerIP4}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -403,9 +403,9 @@ func TestPreviewIPv6Deny(t *testing.T) {
 	}
 	asn := int64(65001)
 	session, err := CreateSession(db, SessionInput{
-		TableID: table.ID, Kind: "ix", IXAttachmentID: &att.ID, Family: "ipv6", PeerIP: "2001:db8:1::2",
+		TableID: table.ID, Kind: "ix", IXAttachmentID: &att.ID, PeerIP6: "2001:db8:1::2",
 		RemoteASN: &asn, Relationship: "peer",
-		ImportKind: KindPrefixList, ImportID: &list.ID, ExportKind: KindPrefixList, ExportID: &list.ID,
+		Import6Kind: KindPrefixList, Import6ID: &list.ID, Export6Kind: KindPrefixList, Export6ID: &list.ID,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -431,7 +431,7 @@ func TestPreviewEdgeACL(t *testing.T) {
 	asn := int64(65001)
 	pni, err := CreatePNI(db, PNIInput{
 		Name: "cust", DeviceID: lab.device.ID, InterfaceID: lab.iface2.ID,
-		LocalIP: "198.51.100.1", PeerIP: "198.51.100.2", Family: "ipv4", RemoteASN: &asn,
+		LocalIP4: "198.51.100.1", PeerIP4: "198.51.100.2", RemoteASN: &asn,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -442,9 +442,9 @@ func TestPreviewEdgeACL(t *testing.T) {
 		t.Fatal(err)
 	}
 	session, err := CreateSession(db, SessionInput{
-		TableID: lab.table.ID, Kind: "pni", PNIID: &pni.ID, Family: "ipv4", PeerIP: "198.51.100.2",
+		TableID: lab.table.ID, Kind: "pni", PNIID: &pni.ID, PeerIP4: "198.51.100.2",
 		RemoteASN: &asn, Relationship: "customer",
-		ImportKind: KindPrefixList, ImportID: &policy.ID, ExportKind: KindPrefixList, ExportID: &policy.ID,
+		Import4Kind: KindPrefixList, Import4ID: &policy.ID, Export4Kind: KindPrefixList, Export4ID: &policy.ID,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -542,8 +542,8 @@ func (lab *previewLab) mustPolicy(t *testing.T, peer string, groupID *uint, impo
 	t.Helper()
 	in := SessionInput{
 		TableID: lab.table.ID, GroupID: groupID, Kind: "ix", IXAttachmentID: &lab.att.ID,
-		Family: "ipv4", PeerIP: peer, RemoteASN: lab.asn, Relationship: relationship,
-		ImportKind: importKind, ImportID: &importID, ExportKind: exportKind, ExportID: &exportID,
+		PeerIP4: peer, RemoteASN: lab.asn, Relationship: relationship,
+		Import4Kind: importKind, Import4ID: &importID, Export4Kind: exportKind, Export4ID: &exportID,
 	}
 	if secret != "" {
 		in.MD5Present = true
@@ -577,9 +577,9 @@ func (lab *previewLab) mustSecondIX(t *testing.T, peer string, policyID uint) {
 		t.Fatal(err)
 	}
 	if _, err := CreateSession(lab.db, SessionInput{
-		TableID: lab.table.ID, Kind: "ix", IXAttachmentID: &att.ID, Family: "ipv4", PeerIP: peer,
+		TableID: lab.table.ID, Kind: "ix", IXAttachmentID: &att.ID, PeerIP4: peer,
 		RemoteASN: lab.asn, Relationship: "peer",
-		ImportKind: KindPrefixList, ImportID: &policyID, ExportKind: KindPrefixList, ExportID: &policyID,
+		Import4Kind: KindPrefixList, Import4ID: &policyID, Export4Kind: KindPrefixList, Export4ID: &policyID,
 	}); err != nil {
 		t.Fatal(err)
 	}

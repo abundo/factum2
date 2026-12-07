@@ -192,7 +192,7 @@ func TestInboundShapes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rm, err := CreateRouteMap(db, RouteMapInput{Name: "trans-in", Family: "ipv4"})
+	rm, err := CreateRouteMap(db, RouteMapInput{Name: "trans-in"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,9 +220,12 @@ func TestInboundShapes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantStatus(t, ReplaceClauses(db, rm.ID, []ClauseInput{
-		{Seq: 20, Action: "permit", MatchPrefixListID: &v6.ID},
-	}), 400, "family does not match")
+	if err := ReplaceClauses(db, rm.ID, []ClauseInput{
+		{Seq: 10, Action: "permit", MatchPrefixListID: &v6.ID},
+		{Seq: 20, Action: "permit"},
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestDeleteReferenced(t *testing.T) {
@@ -231,7 +234,7 @@ func TestDeleteReferenced(t *testing.T) {
 	if err := ReplaceEntries(db, list.ID, []EntryInput{{Prefix: "192.0.2.0/24", Seq: 10}}); err != nil {
 		t.Fatal(err)
 	}
-	rm, err := CreateRouteMap(db, RouteMapInput{Name: "out4", Family: "ipv4"})
+	rm, err := CreateRouteMap(db, RouteMapInput{Name: "out4"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,8 +245,8 @@ func TestDeleteReferenced(t *testing.T) {
 
 	id := list.ID
 	sess := models.PeeringSession{
-		TableID: 1, Kind: "pni", Family: "ipv4", PeerIP: "192.0.2.1",
-		ImportPolicyKind: KindRouteMap, ImportPolicyID: &rm.ID,
+		TableID: 1, Kind: "pni", PeerIP4: "192.0.2.1",
+		Import4Kind: KindRouteMap, Import4ID: &rm.ID,
 	}
 	if err := db.Create(&sess).Error; err != nil {
 		t.Fatal(err)

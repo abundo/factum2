@@ -217,8 +217,15 @@ func (ctrl *Controller) openPeeringApply(c *echo.Context, view *peering.Preview)
 // applyNeighborRemoval pushes `no neighbor` for a session that is leaving
 // the device. The session row itself is not marked pushed.
 func (ctrl *Controller) applyNeighborRemoval(c *echo.Context, row *models.PeeringSession) error {
+	deleted := make([]string, 0, 2)
+	if row.PeerIP4 != "" {
+		deleted = append(deleted, row.PeerIP4)
+	}
+	if row.PeerIP6 != "" {
+		deleted = append(deleted, row.PeerIP6)
+	}
 	view, err := peering.PreviewSession(ctrl.DB, row.ID, peering.PreviewInput{
-		DeletedNeighbors: []string{row.PeerIP},
+		DeletedNeighbors: deleted,
 	})
 	if err != nil {
 		return err

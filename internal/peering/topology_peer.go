@@ -7,14 +7,16 @@ import (
 	"gorm.io/gorm"
 )
 
-// PNIInput is one private interconnect for one address family.
+// PNIInput is one private interconnect. Either address family may be
+// left empty. A family that is set needs both addresses.
 type PNIInput struct {
 	Name        string
 	DeviceID    uint
 	InterfaceID uint
-	LocalIP     string
-	PeerIP      string
-	Family      string
+	LocalIP4    string
+	PeerIP4     string
+	LocalIP6    string
+	PeerIP6     string
 	RemoteASN   *int64
 	Enabled     *bool
 }
@@ -41,6 +43,7 @@ type GroupInput struct {
 	GRStaleSec      *int
 	Relationship    string
 	Multihop        *bool
+	LocalASID       *uint
 }
 
 // SessionInput is one eBGP neighbor. A pushed session is not deleted here.
@@ -50,8 +53,8 @@ type SessionInput struct {
 	Kind            string
 	IXAttachmentID  *uint
 	PNIID           *uint
-	Family          string
-	PeerIP          string
+	PeerIP4         string
+	PeerIP6         string
 	RemoteASN       *int64
 	MD5Present      bool
 	MD5Secret       string
@@ -61,11 +64,16 @@ type SessionInput struct {
 	BFDMinTxMs      *int
 	BFDMinRxMs      *int
 	BFDMultiplier   *int
-	ImportKind      string
-	ImportID        *uint
-	ExportKind      string
-	ExportID        *uint
+	Import4Kind     string
+	Import4ID       *uint
+	Export4Kind     string
+	Export4ID       *uint
+	Import6Kind     string
+	Import6ID       *uint
+	Export6Kind     string
+	Export6ID       *uint
 	GracefulRestart *bool
+	LocalASID       *uint
 	GRRestartSec    *int
 	GRStaleSec      *int
 	Relationship    string
@@ -159,25 +167,22 @@ func fillPNI(db *gorm.DB, row models.PeeringPNI, in PNIInput, self uint) (models
 	if err := validLabel(name, 128); err != nil {
 		return row, err
 	}
-	if !validFamily(in.Family) {
-		return row, statusErr(400, "family is invalid")
-	}
 	if err := requireInterface(db, in.DeviceID, in.InterfaceID); err != nil {
 		return row, err
 	}
 	if err := interfaceExclusive(db, in.InterfaceID, self, 0); err != nil {
 		return row, err
 	}
-	local, err := parseHost(in.LocalIP, in.Family)
+	local4, peer4, err := addressPair(in.LocalIP4, in.PeerIP4, "ipv4")
 	if err != nil {
 		return row, err
 	}
-	peer, err := parseHost(in.PeerIP, in.Family)
+	local6, peer6, err := addressPair(in.LocalIP6, in.PeerIP6, "ipv6")
 	if err != nil {
 		return row, err
 	}
-	if local == peer {
-		return row, statusErr(400, "local and peer address are the same")
+	if peer4 == "" && peer6 == "" {
+		return row, statusErr(400, "pni needs an address")
 	}
 	if err := validOptASN(in.RemoteASN); err != nil {
 		return row, err
@@ -185,12 +190,36 @@ func fillPNI(db *gorm.DB, row models.PeeringPNI, in PNIInput, self uint) (models
 	row.Name = name
 	row.DeviceID = in.DeviceID
 	row.InterfaceID = in.InterfaceID
-	row.LocalIP = local.String()
-	row.PeerIP = peer.String()
-	row.Family = in.Family
+	row.LocalIP4 = local4
+	row.PeerIP4 = peer4
+	row.LocalIP6 = local6
+	row.PeerIP6 = peer6
 	row.RemoteASN = in.RemoteASN
 	row.Enabled = flag(in.Enabled, true)
 	return row, nil
+}
+
+func addressPair(localRaw, peerRaw, family string) (string, string, error) {
+	localRaw = strings.TrimSpace(localRaw)
+	peerRaw = strings.TrimSpace(peerRaw)
+	if localRaw == "" && peerRaw == "" {
+		return "", "", nil
+	}
+	if localRaw == "" || peerRaw == "" {
+		return "", "", statusErr(400, "local and peer address are both required")
+	}
+	local, err := parseHost(localRaw, family)
+	if err != nil {
+		return "", "", err
+	}
+	peer, err := parseHost(peerRaw, family)
+	if err != nil {
+		return "", "", err
+	}
+	if local == peer {
+		return "", "", statusErr(400, "local and peer address are the same")
+	}
+	return local.String(), peer.String(), nil
 }
 
 func sessionsStillMatchPNI(db *gorm.DB, pni *models.PeeringPNI) error {
@@ -203,7 +232,7 @@ func sessionsStillMatchPNI(db *gorm.DB, pni *models.PeeringPNI) error {
 		if err != nil {
 			return err
 		}
-		if err := pniSessionOK(pni, table, sessions[i].Family, sessions[i].PeerIP, sessions[i].RemoteASN); err != nil {
+		if err := pniSessionOK(pni, table, sessions[i].PeerIP4, sessions[i].PeerIP6, sessions[i].RemoteASN); err != nil {
 			return err
 		}
 	}
@@ -212,11 +241,18 @@ func sessionsStillMatchPNI(db *gorm.DB, pni *models.PeeringPNI) error {
 		return err
 	}
 	for i := range acls {
-		if acls[i].Family != pni.Family {
+		if pniPeer(pni, acls[i].Family) == "" {
 			return statusErr(400, "family does not match the pni")
 		}
 	}
 	return nil
+}
+
+func pniPeer(pni *models.PeeringPNI, family string) string {
+	if family == "ipv6" {
+		return pni.PeerIP6
+	}
+	return pni.PeerIP4
 }
 
 func ListGroups(db *gorm.DB) ([]models.PeeringGroup, error) {
@@ -331,16 +367,31 @@ func fillGroup(db *gorm.DB, row models.PeeringGroup, in GroupInput) (models.Peer
 	row.GracefulRestart = in.GracefulRestart
 	row.GRRestartSec = in.GRRestartSec
 	row.GRStaleSec = in.GRStaleSec
+	localAS, err := optionalLocalAS(db, in.LocalASID)
+	if err != nil {
+		return row, err
+	}
 	row.Relationship = strings.TrimSpace(in.Relationship)
 	row.Multihop = in.Multihop
+	row.LocalASID = localAS
 	return row, nil
+}
+
+func optionalLocalAS(db *gorm.DB, id *uint) (*uint, error) {
+	if id == nil || *id == 0 {
+		return nil, nil
+	}
+	if _, err := GetLocalAS(db, *id); err != nil {
+		return nil, err
+	}
+	return id, nil
 }
 
 func ListSessions(db *gorm.DB, filter SessionFilter) ([]models.PeeringSession, error) {
 	if filter.Kind != "" && filter.Kind != "ix" && filter.Kind != "pni" {
 		return nil, statusErr(400, "session kind is invalid")
 	}
-	q := db.Model(&models.PeeringSession{}).Order("peer_ip, id")
+	q := db.Model(&models.PeeringSession{}).Order("peer_ip4, peer_ip6, id")
 	if filter.TableID != 0 {
 		q = q.Where("peering_session.table_id = ?", filter.TableID)
 	}
@@ -430,8 +481,16 @@ func fillSession(db *gorm.DB, row models.PeeringSession, in SessionInput) (model
 	if kind != "ix" && kind != "pni" {
 		return row, statusErr(400, "session kind is invalid")
 	}
-	if !validFamily(in.Family) {
-		return row, statusErr(400, "family is invalid")
+	peer4, err := optionalPeer(in.PeerIP4, "ipv4")
+	if err != nil {
+		return row, err
+	}
+	peer6, err := optionalPeer(in.PeerIP6, "ipv6")
+	if err != nil {
+		return row, err
+	}
+	if peer4 == "" && peer6 == "" {
+		return row, statusErr(400, "session needs a peer address")
 	}
 	if err := validOptASN(in.RemoteASN); err != nil {
 		return row, err
@@ -477,10 +536,6 @@ func fillSession(db *gorm.DB, row models.PeeringSession, in SessionInput) (model
 			return row, statusErr(400, "group is on another table")
 		}
 	}
-	peer, err := parseHost(in.PeerIP, in.Family)
-	if err != nil {
-		return row, err
-	}
 	attID, pniID := in.IXAttachmentID, in.PNIID
 	if attID != nil && *attID == 0 {
 		attID = nil
@@ -503,8 +558,15 @@ func fillSession(db *gorm.DB, row models.PeeringSession, in SessionInput) (model
 		if err != nil {
 			return row, err
 		}
-		if err := ixPeerOK(peer.String(), in.Family, lan, att, table.DeviceID); err != nil {
-			return row, err
+		if peer4 != "" {
+			if err := ixPeerOK(peer4, "ipv4", lan, att, table.DeviceID); err != nil {
+				return row, err
+			}
+		}
+		if peer6 != "" {
+			if err := ixPeerOK(peer6, "ipv6", lan, att, table.DeviceID); err != nil {
+				return row, err
+			}
 		}
 	} else {
 		if attID != nil {
@@ -517,16 +579,31 @@ func fillSession(db *gorm.DB, row models.PeeringSession, in SessionInput) (model
 		if err != nil {
 			return row, err
 		}
-		if err := pniSessionOK(pni, table, in.Family, peer.String(), in.RemoteASN); err != nil {
+		if err := pniSessionOK(pni, table, peer4, peer6, in.RemoteASN); err != nil {
 			return row, err
 		}
 	}
-	impKind, impID, err := normalizePolicy(db, in.ImportKind, in.ImportID, in.Family)
+	imp4, imp4ID, err := policyForFamily(db, in.Import4Kind, in.Import4ID, "ipv4", peer4 != "")
 	if err != nil {
 		return row, err
 	}
-	expKind, expID, err := normalizePolicy(db, in.ExportKind, in.ExportID, in.Family)
+	exp4, exp4ID, err := policyForFamily(db, in.Export4Kind, in.Export4ID, "ipv4", peer4 != "")
 	if err != nil {
+		return row, err
+	}
+	imp6, imp6ID, err := policyForFamily(db, in.Import6Kind, in.Import6ID, "ipv6", peer6 != "")
+	if err != nil {
+		return row, err
+	}
+	exp6, exp6ID, err := policyForFamily(db, in.Export6Kind, in.Export6ID, "ipv6", peer6 != "")
+	if err != nil {
+		return row, err
+	}
+	localAS, err := optionalLocalAS(db, in.LocalASID)
+	if err != nil {
+		return row, err
+	}
+	if err := sessionAddressFree(db, table.ID, row.ID, peer4, peer6); err != nil {
 		return row, err
 	}
 	if err := mergeSessionSecret(&row, in); err != nil {
@@ -540,18 +617,23 @@ func fillSession(db *gorm.DB, row models.PeeringSession, in SessionInput) (model
 	row.Kind = kind
 	row.IXAttachmentID = attID
 	row.PNIID = pniID
-	row.Family = in.Family
-	row.PeerIP = peer.String()
+	row.PeerIP4 = peer4
+	row.PeerIP6 = peer6
 	row.RemoteASN = in.RemoteASN
 	row.GTSMHops = in.GTSMHops
 	row.BFDEnabled = in.BFDEnabled
 	row.BFDMinTxMs = in.BFDMinTxMs
 	row.BFDMinRxMs = in.BFDMinRxMs
 	row.BFDMultiplier = in.BFDMultiplier
-	row.ImportPolicyKind = impKind
-	row.ImportPolicyID = impID
-	row.ExportPolicyKind = expKind
-	row.ExportPolicyID = expID
+	row.Import4Kind = imp4
+	row.Import4ID = imp4ID
+	row.Export4Kind = exp4
+	row.Export4ID = exp4ID
+	row.Import6Kind = imp6
+	row.Import6ID = imp6ID
+	row.Export6Kind = exp6
+	row.Export6ID = exp6ID
+	row.LocalASID = localAS
 	row.GracefulRestart = in.GracefulRestart
 	row.GRRestartSec = in.GRRestartSec
 	row.GRStaleSec = in.GRStaleSec
@@ -565,26 +647,61 @@ func fillSession(db *gorm.DB, row models.PeeringSession, in SessionInput) (model
 	return row, nil
 }
 
-func pniSessionOK(pni *models.PeeringPNI, table *models.PeeringTable, family, peer string, remote *int64) error {
+func pniSessionOK(pni *models.PeeringPNI, table *models.PeeringTable, peer4, peer6 string, remote *int64) error {
 	if pni.DeviceID != table.DeviceID {
 		return statusErr(400, "table device does not match the pni")
 	}
-	if pni.Family != family {
-		return statusErr(400, "family does not match the pni")
+	if peer4 != "" && peer4 != pni.PeerIP4 {
+		return statusErr(400, "peer address does not match the pni")
 	}
-	got, err := parseHost(peer, family)
-	if err != nil {
-		return err
-	}
-	want, err := parseHost(pni.PeerIP, pni.Family)
-	if err != nil {
-		return err
-	}
-	if got != want {
+	if peer6 != "" && peer6 != pni.PeerIP6 {
 		return statusErr(400, "peer address does not match the pni")
 	}
 	if remote != nil && pni.RemoteASN != nil && *remote != *pni.RemoteASN {
 		return statusErr(400, "remote asn does not match the pni")
+	}
+	return nil
+}
+
+func optionalPeer(raw, family string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", nil
+	}
+	addr, err := parseHost(raw, family)
+	if err != nil {
+		return "", err
+	}
+	return addr.String(), nil
+}
+
+func policyForFamily(db *gorm.DB, kind string, id *uint, family string, havePeer bool) (string, *uint, error) {
+	gotKind, gotID, err := normalizePolicy(db, kind, id, family)
+	if err != nil {
+		return "", nil, err
+	}
+	if !havePeer && gotKind != "" {
+		return "", nil, statusErr(400, "policy set for a family with no peer address")
+	}
+	return gotKind, gotID, nil
+}
+
+func sessionAddressFree(db *gorm.DB, tableID, self uint, peer4, peer6 string) error {
+	var rows []models.PeeringSession
+	q := db.Where("table_id = ?", tableID)
+	if self != 0 {
+		q = q.Where("id <> ?", self)
+	}
+	if err := q.Find(&rows).Error; err != nil {
+		return err
+	}
+	for i := range rows {
+		if peer4 != "" && rows[i].PeerIP4 == peer4 {
+			return statusErr(409, "session already exists")
+		}
+		if peer6 != "" && rows[i].PeerIP6 == peer6 {
+			return statusErr(409, "session already exists")
+		}
 	}
 	return nil
 }
@@ -680,7 +797,7 @@ func fillSpoof(db *gorm.DB, row models.PeeringSpoofACL, in SpoofACLInput) (model
 	if err != nil {
 		return row, err
 	}
-	if pni.Family != in.Family {
+	if pniPeer(pni, in.Family) == "" {
 		return row, statusErr(400, "family does not match the pni")
 	}
 	list, err := getList(db, in.PrefixListID)

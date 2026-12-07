@@ -83,7 +83,7 @@ func PreviewTable(db *gorm.DB, id uint, in PreviewInput) (*Preview, error) {
 		return nil, err
 	}
 	var sessions []models.PeeringSession
-	err = db.Where("table_id = ? AND enabled = ?", table.ID, true).Order("peer_ip, id").Find(&sessions).Error
+	err = db.Where("table_id = ? AND enabled = ?", table.ID, true).Order("peer_ip4, peer_ip6, id").Find(&sessions).Error
 	if err != nil {
 		return nil, err
 	}
@@ -126,11 +126,15 @@ func ClassifyBGPConfig(processASN int64, config string) (string, error) {
 }
 
 type resolvedSession struct {
-	session models.PeeringSession
-	group   *models.PeeringGroup
-	ix      *models.PeeringIX
-	table   models.PeeringTable
-	eff     Effective
+	session    models.PeeringSession
+	group      *models.PeeringGroup
+	ix         *models.PeeringIX
+	table      models.PeeringTable
+	family     string
+	peer       string
+	localAS    int64
+	groupLocal int64
+	eff        Effective
 }
 
 type previewWorld struct {
@@ -157,16 +161,18 @@ func previewTable(db *gorm.DB, table *models.PeeringTable, selected []models.Pee
 	if _, err := LookupCLI(db, ObjectBGP, platform); err != nil {
 		return nil, cliStatus(err)
 	}
-	chosen := map[uint]resolvedSession{}
+	var chosen []resolvedSession
 	for i := range selected {
-		rs, ok := findResolved(world.sessions, selected[i].ID)
-		if !ok {
+		matches := findResolved(world.sessions, selected[i].ID)
+		if len(matches) == 0 {
 			return nil, statusErr(400, "session needs an ix attachment")
 		}
-		if err := validateResolved(world, rs, in.AcknowledgeTransitFilter); err != nil {
-			return nil, err
+		for _, rs := range matches {
+			if err := validateResolved(world, rs, in.AcknowledgeTransitFilter); err != nil {
+				return nil, err
+			}
+			chosen = append(chosen, rs)
 		}
-		chosen[rs.session.ID] = rs
 	}
 	deleted := normalizeDeleted(in.DeletedNeighbors)
 	out := &Preview{
@@ -182,10 +188,6 @@ func previewTable(db *gorm.DB, table *models.PeeringTable, selected []models.Pee
 		ProcessASN:          processASN,
 	}
 	filterLists, lansByList := inboundFilters(world)
-	override, err := tableOverrideASN(db, table)
-	if err != nil {
-		return nil, err
-	}
 	listIDs, mapIDs, aclIDs := selectedObjects(chosen, deleted, world)
 	for _, id := range mapIDs {
 		if transitInbound(world, id) {
@@ -237,7 +239,7 @@ func previewTable(db *gorm.DB, table *models.PeeringTable, selected []models.Pee
 		out.Commands = append(out.Commands, lines...)
 		out.Targets = append(out.Targets, PushTarget{Kind: KindSpoofACL, ID: id})
 	}
-	plan := buildBGPPlan(table, processASN, override, chosen, deleted)
+	plan := buildBGPPlan(table, processASN, chosen, deleted)
 	if len(plan.Neighbors) > 0 || len(plan.DeletedNeighbors) > 0 {
 		lines, err := RenderCLI(db, ObjectBGP, platform, plan, len(plan.DeletedNeighbors) > 0)
 		if err != nil {
@@ -246,7 +248,7 @@ func previewTable(db *gorm.DB, table *models.PeeringTable, selected []models.Pee
 		out.Commands = append(out.Commands, lines...)
 	}
 	for _, rs := range chosen {
-		if _, drop := deleted[rs.session.PeerIP]; drop {
+		if _, drop := deleted[rs.peer]; drop {
 			continue
 		}
 		if rs.eff.Relationship == "transit" && rs.eff.Import.Kind == KindPrefixList {
@@ -290,15 +292,11 @@ func loadDevicePlan(db *gorm.DB, table *models.PeeringTable) (*models.Device, in
 	return &device, local.ASN, cfgmgmt.NormalizePlatform(device.Platform), nil
 }
 
-func tableOverrideASN(db *gorm.DB, table *models.PeeringTable) (int64, error) {
-	if table.LocalASID == nil || *table.LocalASID == 0 {
-		return 0, nil
+func asnOf(asns map[uint]int64, id *uint) int64 {
+	if id == nil || *id == 0 {
+		return 0
 	}
-	row, err := GetLocalAS(db, *table.LocalASID)
-	if err != nil {
-		return 0, err
-	}
-	return row.ASN, nil
+	return asns[*id]
 }
 
 func loadPreviewWorld(db *gorm.DB) (*previewWorld, error) {
@@ -328,6 +326,23 @@ func loadPreviewWorld(db *gorm.DB) (*previewWorld, error) {
 		pnis:    map[uint]models.PeeringPNI{},
 		ifaces:  map[uint]models.Interface{},
 	}
+	var lists []models.PeeringPrefixList
+	if err := db.Find(&lists).Error; err != nil {
+		return nil, err
+	}
+	listFamily := map[uint]string{}
+	for i := range lists {
+		world.lists[lists[i].ID] = lists[i]
+		listFamily[lists[i].ID] = lists[i].Family
+	}
+	var locals []models.PeeringLocalAS
+	if err := db.Find(&locals).Error; err != nil {
+		return nil, err
+	}
+	asns := map[uint]int64{}
+	for i := range locals {
+		asns[locals[i].ID] = locals[i].ASN
+	}
 	for i := range sessions {
 		s := sessions[i]
 		var group *models.PeeringGroup
@@ -346,20 +361,41 @@ func loadPreviewWorld(db *gorm.DB) (*previewWorld, error) {
 		if !ok {
 			continue
 		}
-		world.sessions = append(world.sessions, resolvedSession{
-			session: s,
-			group:   group,
-			ix:      ix,
-			table:   table,
-			eff:     Resolve(s, group, ix, policies),
+		eff := ResolveFamilies(s, group, ix, policies, func(kind string, id uint) string {
+			if kind != KindPrefixList {
+				return ""
+			}
+			return listFamily[id]
 		})
-	}
-	var lists []models.PeeringPrefixList
-	if err := db.Find(&lists).Error; err != nil {
-		return nil, err
-	}
-	for i := range lists {
-		world.lists[lists[i].ID] = lists[i]
+		localAS := asnOf(asns, s.LocalASID)
+		groupLocal := int64(0)
+		if group != nil {
+			groupLocal = asnOf(asns, group.LocalASID)
+		}
+		if localAS == 0 {
+			localAS = groupLocal
+		}
+		addPeer := func(family, peer string, in, out PolicyHit) {
+			if peer == "" {
+				return
+			}
+			one := eff
+			one.Import = in
+			one.Export = out
+			world.sessions = append(world.sessions, resolvedSession{
+				session:    s,
+				group:      group,
+				ix:         ix,
+				table:      table,
+				family:     family,
+				peer:       peer,
+				localAS:    localAS,
+				groupLocal: groupLocal,
+				eff:        one,
+			})
+		}
+		addPeer("ipv4", s.PeerIP4, eff.Import4, eff.Export4)
+		addPeer("ipv6", s.PeerIP6, eff.Import6, eff.Export6)
 	}
 	var entries []models.PeeringPrefixEntry
 	if err := db.Order("seq, id").Find(&entries).Error; err != nil {
@@ -405,13 +441,14 @@ func loadPreviewWorld(db *gorm.DB) (*previewWorld, error) {
 	return world, nil
 }
 
-func findResolved(rows []resolvedSession, id uint) (resolvedSession, bool) {
+func findResolved(rows []resolvedSession, id uint) []resolvedSession {
+	var out []resolvedSession
 	for i := range rows {
 		if rows[i].session.ID == id {
-			return rows[i], true
+			out = append(out, rows[i])
 		}
 	}
-	return resolvedSession{}, false
+	return out
 }
 
 func validateResolved(world *previewWorld, rs resolvedSession, acknowledge bool) error {
@@ -433,10 +470,10 @@ func validateResolved(world *previewWorld, rs resolvedSession, acknowledge bool)
 	if rs.eff.Export.Kind == "" || rs.eff.Export.ID == 0 {
 		return statusErr(400, "outbound object is required")
 	}
-	if err := policyFamily(world, rs.eff.Import, rs.session.Family); err != nil {
+	if err := policyFamily(world, rs.eff.Import, rs.family); err != nil {
 		return err
 	}
-	if err := policyFamily(world, rs.eff.Export, rs.session.Family); err != nil {
+	if err := policyFamily(world, rs.eff.Export, rs.family); err != nil {
 		return err
 	}
 	return checkImportShape(world, rs, acknowledge)
@@ -453,24 +490,8 @@ func policyFamily(world *previewWorld, hit PolicyHit, family string) error {
 			return statusErr(400, "policy family does not match")
 		}
 	case KindRouteMap:
-		row, ok := world.maps[hit.ID]
-		if !ok {
+		if _, ok := world.maps[hit.ID]; !ok {
 			return statusErr(404, "route-map not found")
-		}
-		if row.Family != family {
-			return statusErr(400, "policy family does not match")
-		}
-		for _, clause := range world.clauses[row.ID] {
-			if clause.MatchPrefixListID == nil {
-				continue
-			}
-			list, ok := world.lists[*clause.MatchPrefixListID]
-			if !ok {
-				return statusErr(404, "prefix-list not found")
-			}
-			if list.Family != family {
-				return statusErr(400, "policy family does not match")
-			}
 		}
 	default:
 		return statusErr(400, "object_kind must be prefix_list or route_map")
@@ -529,7 +550,7 @@ func inboundFilters(world *previewWorld) (map[uint]struct{}, map[uint][]netip.Pr
 				continue
 			}
 			row, ok := world.lists[id]
-			if !ok || row.Family != rs.session.Family {
+			if !ok || row.Family != rs.family {
 				continue
 			}
 			for _, lan := range lanPrefixes(world.lans, rs.ix.ID, row.Family) {
@@ -605,11 +626,10 @@ func transitInbound(world *previewWorld, mapID uint) bool {
 }
 
 func guardRouteMap(world *previewWorld, mapID uint, filters map[uint]struct{}) error {
-	row, ok := world.maps[mapID]
-	if !ok {
+	if _, ok := world.maps[mapID]; !ok {
 		return statusErr(404, "route-map not found")
 	}
-	lans := mapLans(world, mapID, row.Family)
+	lans := mapLans(world, mapID)
 	if len(lans) == 0 {
 		return nil
 	}
@@ -640,17 +660,14 @@ func guardRouteMap(world *previewWorld, mapID uint, filters map[uint]struct{}) e
 	return statusErr(400, "ix lan deny missing")
 }
 
-func mapLans(world *previewWorld, mapID uint, family string) []netip.Prefix {
+func mapLans(world *previewWorld, mapID uint) []netip.Prefix {
 	seen := map[string]struct{}{}
 	var out []netip.Prefix
 	for _, rs := range world.sessions {
 		if rs.eff.Import.Kind != KindRouteMap || rs.eff.Import.ID != mapID || rs.ix == nil {
 			continue
 		}
-		if rs.session.Family != family {
-			continue
-		}
-		for _, lan := range lanPrefixes(world.lans, rs.ix.ID, family) {
+		for _, lan := range lanPrefixes(world.lans, rs.ix.ID, rs.family) {
 			if _, ok := seen[lan.String()]; ok {
 				continue
 			}
@@ -671,11 +688,11 @@ func coversAll(entries []parsedEntry, lans []netip.Prefix) bool {
 	return true
 }
 
-func selectedObjects(chosen map[uint]resolvedSession, deleted map[string]struct{}, world *previewWorld) (lists, maps, acls []uint) {
+func selectedObjects(chosen []resolvedSession, deleted map[string]struct{}, world *previewWorld) (lists, maps, acls []uint) {
 	listSet := map[uint]struct{}{}
 	mapSet := map[uint]struct{}{}
 	for _, rs := range chosen {
-		if _, drop := deleted[rs.session.PeerIP]; drop {
+		if _, drop := deleted[rs.peer]; drop {
 			continue
 		}
 		addHit(rs.eff.Import, listSet, mapSet)
@@ -690,14 +707,14 @@ func selectedObjects(chosen map[uint]resolvedSession, deleted map[string]struct{
 	}
 	aclSet := map[uint]struct{}{}
 	for _, rs := range chosen {
-		if _, drop := deleted[rs.session.PeerIP]; drop {
+		if _, drop := deleted[rs.peer]; drop {
 			continue
 		}
 		if rs.session.Kind != "pni" || rs.session.PNIID == nil {
 			continue
 		}
 		for _, acl := range world.acls {
-			if acl.PNIID == *rs.session.PNIID && acl.Kind == "edge" {
+			if acl.PNIID == *rs.session.PNIID && acl.Kind == "edge" && acl.Family == rs.family {
 				aclSet[acl.ID] = struct{}{}
 			}
 		}
@@ -844,15 +861,16 @@ func buildRouteMapView(world *previewWorld, id uint) (RouteMap, error) {
 		}
 		return clauses[i].ID < clauses[j].ID
 	})
-	view := RouteMap{Name: row.Name, Family: row.Family}
+	view := RouteMap{Name: row.Name}
 	for _, c := range clauses {
-		item := RouteMapClause{Action: c.Action, Seq: c.Seq, Family: row.Family}
+		item := RouteMapClause{Action: c.Action, Seq: c.Seq}
 		if c.MatchPrefixListID != nil {
 			list, ok := world.lists[*c.MatchPrefixListID]
 			if !ok {
 				return RouteMap{}, statusErr(404, "prefix-list not found")
 			}
 			item.MatchPrefixList = list.Name
+			item.Family = list.Family
 		}
 		view.Clauses = append(view.Clauses, item)
 	}
@@ -880,7 +898,7 @@ func buildEdgeView(world *previewWorld, id uint) (EdgeACL, error) {
 	view := EdgeACL{
 		Name:      acl.Name,
 		Family:    acl.Family,
-		Endpoint:  pni.PeerIP,
+		Endpoint:  pniPeer(&pni, acl.Family),
 		Interface: iface.Name,
 	}
 	for _, e := range world.entries[acl.PrefixListID] {
@@ -893,17 +911,17 @@ func buildEdgeView(world *previewWorld, id uint) (EdgeACL, error) {
 	return view, nil
 }
 
-func buildBGPPlan(table *models.PeeringTable, processASN, localOverride int64, chosen map[uint]resolvedSession, deleted map[string]struct{}) BGPPlan {
+func buildBGPPlan(table *models.PeeringTable, processASN int64, chosen []resolvedSession, deleted map[string]struct{}) BGPPlan {
 	var rows []resolvedSession
 	for _, rs := range chosen {
-		if _, drop := deleted[rs.session.PeerIP]; drop {
+		if _, drop := deleted[rs.peer]; drop {
 			continue
 		}
 		rows = append(rows, rs)
 	}
 	sort.Slice(rows, func(i, j int) bool {
-		if rows[i].session.PeerIP != rows[j].session.PeerIP {
-			return rows[i].session.PeerIP < rows[j].session.PeerIP
+		if rows[i].peer != rows[j].peer {
+			return rows[i].peer < rows[j].peer
 		}
 		return rows[i].session.ID < rows[j].session.ID
 	})
@@ -928,7 +946,7 @@ func buildBGPPlan(table *models.PeeringTable, processASN, localOverride int64, c
 			Name:            rs.group.Name,
 			RemoteAS:        remote,
 			MD5:             rs.group.MD5Secret,
-			LocalAS:         localOverride,
+			LocalAS:         rs.groupLocal,
 			GTSM:            rs.group.GTSMHops != nil,
 			BFD:             boolPtr(rs.group.BFDEnabled),
 			BFDTimers:       bfdTimers(rs.group.BFDMinTxMs, rs.group.BFDMinRxMs, rs.group.BFDMultiplier),
@@ -939,10 +957,10 @@ func buildBGPPlan(table *models.PeeringTable, processASN, localOverride int64, c
 	plan.Groups = groups
 	for _, rs := range rows {
 		item := BGPNeighbor{
-			ID:              rs.session.PeerIP,
+			ID:              rs.peer,
 			RemoteAS:        *rs.eff.RemoteASN,
 			MaxPrefix:       intOrZero(rs.session.MaxPrefix),
-			LocalAS:         localOverride,
+			LocalAS:         neighborLocalAS(rs),
 			GTSM:            rs.eff.GTSMHops != nil,
 			BFD:             boolPtr(rs.eff.BFDEnabled),
 			GracefulRestart: boolPtr(rs.eff.GracefulRestart),
@@ -960,6 +978,18 @@ func buildBGPPlan(table *models.PeeringTable, processASN, localOverride int64, c
 	}
 	sort.Slice(plan.DeletedNeighbors, func(i, j int) bool { return plan.DeletedNeighbors[i].ID < plan.DeletedNeighbors[j].ID })
 	return plan
+}
+
+// neighborLocalAS is the session override. A group local-as is printed
+// on the peer group, and EOS applies it to members that do not set their own.
+func neighborLocalAS(rs resolvedSession) int64 {
+	if rs.session.LocalASID == nil || *rs.session.LocalASID == 0 {
+		return 0
+	}
+	if rs.group != nil && rs.group.LocalASID != nil && *rs.session.LocalASID == *rs.group.LocalASID {
+		return 0
+	}
+	return rs.localAS
 }
 
 func bfdTimers(tx, rx, mult *int) string {
@@ -980,7 +1010,7 @@ func intOrZero(v *int) int {
 	return *v
 }
 
-func collectSecrets(chosen map[uint]resolvedSession) []string {
+func collectSecrets(chosen []resolvedSession) []string {
 	seen := map[string]struct{}{}
 	var out []string
 	add := func(secret string) {
@@ -1003,12 +1033,17 @@ func collectSecrets(chosen map[uint]resolvedSession) []string {
 	return out
 }
 
-func remainingSessionIDs(chosen map[uint]resolvedSession, deleted map[string]struct{}) []uint {
-	ids := make([]uint, 0, len(chosen))
+func remainingSessionIDs(chosen []resolvedSession, deleted map[string]struct{}) []uint {
+	seen := map[uint]struct{}{}
+	var ids []uint
 	for _, rs := range chosen {
-		if _, drop := deleted[rs.session.PeerIP]; drop {
+		if _, drop := deleted[rs.peer]; drop {
 			continue
 		}
+		if _, ok := seen[rs.session.ID]; ok {
+			continue
+		}
+		seen[rs.session.ID] = struct{}{}
 		ids = append(ids, rs.session.ID)
 	}
 	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })

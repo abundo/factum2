@@ -44,14 +44,14 @@ func TestTopologyValidation(t *testing.T) {
 	}
 	if _, err := CreatePNI(db, PNIInput{
 		Name: "same-port", DeviceID: device.ID, InterfaceID: iface.ID,
-		LocalIP: "192.0.2.1", PeerIP: "192.0.2.2", Family: "ipv4",
+		LocalIP4: "192.0.2.1", PeerIP4: "192.0.2.2",
 	}); err == nil || err.Error() != "interface already used as an ix attachment" {
 		t.Fatalf("pni on ix port = %v", err)
 	}
 	asn := int64(65001)
 	pni, err := CreatePNI(db, PNIInput{
 		Name: "cust-1", DeviceID: device.ID, InterfaceID: other.ID,
-		LocalIP: "198.51.100.1", PeerIP: "198.51.100.2", Family: "ipv4", RemoteASN: &asn,
+		LocalIP4: "198.51.100.1", PeerIP4: "198.51.100.2", RemoteASN: &asn,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -64,30 +64,30 @@ func TestTopologyValidation(t *testing.T) {
 	off := false
 	disabled, err := CreatePNI(db, PNIInput{
 		Name: "down", DeviceID: device.ID, InterfaceID: other.ID,
-		LocalIP: "198.51.100.1", PeerIP: "198.51.100.2", Family: "ipv4", Enabled: &off,
+		LocalIP4: "198.51.100.1", PeerIP4: "198.51.100.2", Enabled: &off,
 	})
 	if err == nil {
 		t.Fatal("second pni on the same interface should be refused")
 	}
 	_ = disabled
 	if _, err := CreateSession(db, SessionInput{
-		TableID: table.ID, Kind: "ix", IXAttachmentID: &att.ID, Family: "ipv4", PeerIP: "198.51.100.9",
+		TableID: table.ID, Kind: "ix", IXAttachmentID: &att.ID, PeerIP4: "198.51.100.9",
 	}); err == nil || err.Error() != "peer address is outside the ix lan" {
 		t.Fatalf("outside = %v", err)
 	}
 	if _, err := CreateSession(db, SessionInput{
-		TableID: table.ID, Kind: "ix", IXAttachmentID: &att.ID, Family: "ipv4", PeerIP: "192.0.2.1",
+		TableID: table.ID, Kind: "ix", IXAttachmentID: &att.ID, PeerIP4: "192.0.2.1",
 	}); err == nil || err.Error() != "peer address equals the local address" {
 		t.Fatalf("local = %v", err)
 	}
 	if _, err := CreateSession(db, SessionInput{
-		TableID: table.ID, Kind: "pni", PNIID: &pni.ID, Family: "ipv4", PeerIP: "198.51.100.9",
+		TableID: table.ID, Kind: "pni", PNIID: &pni.ID, PeerIP4: "198.51.100.9",
 	}); err == nil || err.Error() != "peer address does not match the pni" {
 		t.Fatalf("peer = %v", err)
 	}
 	otherASN := int64(65002)
 	if _, err := CreateSession(db, SessionInput{
-		TableID: table.ID, Kind: "pni", PNIID: &pni.ID, Family: "ipv4", PeerIP: "198.51.100.2", RemoteASN: &otherASN,
+		TableID: table.ID, Kind: "pni", PNIID: &pni.ID, PeerIP4: "198.51.100.2", RemoteASN: &otherASN,
 	}); err == nil || err.Error() != "remote asn does not match the pni" {
 		t.Fatalf("asn = %v", err)
 	}
@@ -96,8 +96,8 @@ func TestTopologyValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := CreateSession(db, SessionInput{
-		TableID: table.ID, Kind: "pni", PNIID: &pni.ID, Family: "ipv4", PeerIP: "198.51.100.2",
-		ImportKind: KindPrefixList, ImportID: &v6.ID,
+		TableID: table.ID, Kind: "pni", PNIID: &pni.ID, PeerIP4: "198.51.100.2",
+		Import4Kind: KindPrefixList, Import4ID: &v6.ID,
 	}); err == nil || err.Error() != "policy family does not match" {
 		t.Fatalf("family = %v", err)
 	}
@@ -120,7 +120,7 @@ func TestTopologyValidation(t *testing.T) {
 	}
 	yes := true
 	session, err := CreateSession(db, SessionInput{
-		TableID: table.ID, Kind: "pni", PNIID: &pni.ID, Family: "ipv4", PeerIP: "198.51.100.2",
+		TableID: table.ID, Kind: "pni", PNIID: &pni.ID, PeerIP4: "198.51.100.2",
 		RemoteASN: &asn, Multihop: &yes, Enabled: &off, Description: strings.Repeat("d", 80),
 		MD5Present: true, MD5Secret: "s3cret",
 	})
@@ -141,7 +141,7 @@ func TestTopologyValidation(t *testing.T) {
 		t.Fatalf("description len = %d", len([]rune(session.Description)))
 	}
 	if _, err := UpdateSession(db, session.ID, SessionInput{
-		TableID: table.ID, Kind: "pni", PNIID: &pni.ID, Family: "ipv4", PeerIP: "198.51.100.2",
+		TableID: table.ID, Kind: "pni", PNIID: &pni.ID, PeerIP4: "198.51.100.2",
 		RemoteASN: &asn, Enabled: &off,
 	}); err != nil {
 		t.Fatal(err)
@@ -154,7 +154,7 @@ func TestTopologyValidation(t *testing.T) {
 		t.Fatalf("omitted secret = %q clear %v", again.MD5Secret, again.MD5Clear)
 	}
 	if _, err := UpdateSession(db, session.ID, SessionInput{
-		TableID: table.ID, Kind: "pni", PNIID: &pni.ID, Family: "ipv4", PeerIP: "198.51.100.2",
+		TableID: table.ID, Kind: "pni", PNIID: &pni.ID, PeerIP4: "198.51.100.2",
 		RemoteASN: &asn, MD5Present: true, MD5Secret: "", MD5Clear: &yes, Enabled: &off,
 	}); err != nil {
 		t.Fatal(err)

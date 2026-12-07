@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useToast } from '@nuxt/ui/composables'
 import { getDevices } from '@/api/devices'
 import {
@@ -15,11 +15,16 @@ import {
 } from '@/api/peering'
 import SearchInput from '@/components/SearchInput.vue'
 import { useConfirm } from '@/composables/useConfirm'
+import { useReloadWhenActive } from '@/composables/useReloadWhenActive'
 import { useAuthStore } from '@/stores/auth'
 import { inlineField } from '@/utils/form'
 import { useSearch, valuesText } from '@/utils/search'
 
 defineOptions({ name: 'PeeringPNITab' })
+
+const props = defineProps({
+  active: { type: Boolean, default: false },
+})
 
 const toast = useToast()
 const authStore = useAuthStore()
@@ -38,17 +43,12 @@ const editingId = ref(null)
 const saving = ref(false)
 const deleting = ref(false)
 
-const familyItems = [
-  { label: 'IPv4', value: 'ipv4' },
-  { label: 'IPv6', value: 'ipv6' },
-]
-const { search, filtered } = useSearch(items, (row) => valuesText(row.name, row.peer_ip, row.family, row.remote_asn))
+const { search, filtered } = useSearch(items, (row) => valuesText(row.name, row.peer_ip4, row.peer_ip6, row.remote_asn))
 const columns = [
   { id: 'actions', header: '' },
   { accessorKey: 'name', header: 'Name' },
   { id: 'device', header: 'Device' },
-  { accessorKey: 'peer_ip', header: 'Peer' },
-  { accessorKey: 'family', header: 'Family' },
+  { id: 'peer', header: 'Peer' },
 ]
 const deviceItems = computed(() =>
   devices.value.map((row) => ({ label: row.name || `Device ${row.id}`, value: String(row.id) })),
@@ -57,25 +57,32 @@ const ifaceItems = computed(() => {
   const device = devices.value.find((row) => String(row.id) === form.value.device_id)
   return (device?.interfaces ?? []).map((row) => ({ label: row.name, value: String(row.id) }))
 })
-const listItems = computed(() =>
-  lists.value
-    .filter((row) => row.family === form.value.family)
-    .map((row) => ({ label: row.name, value: String(row.id) })),
-)
-const acl = computed(() => acls.value.find((row) => row.pni_id === editingId.value) || null)
+function listsFor(family) {
+  return lists.value
+    .filter((row) => row.family === family)
+    .map((row) => ({ label: row.name, value: String(row.id) }))
+}
+const listItems4 = computed(() => listsFor('ipv4'))
+const listItems6 = computed(() => listsFor('ipv6'))
+function aclFor(family) {
+  return acls.value.find((row) => row.pni_id === editingId.value && row.family === family) || null
+}
 
 function emptyForm() {
   return {
     name: '',
     device_id: '',
     interface_id: '',
-    family: 'ipv4',
-    local_ip: '',
-    peer_ip: '',
+    local_ip4: '',
+    peer_ip4: '',
+    local_ip6: '',
+    peer_ip6: '',
     remote_asn: '',
     enabled: true,
-    acl_name: '',
-    acl_list: '',
+    acl4_name: '',
+    acl4_list: '',
+    acl6_name: '',
+    acl6_list: '',
   }
 }
 function deviceName(id) {
@@ -108,18 +115,22 @@ function openNew() {
 }
 function openEdit(row) {
   editingId.value = row.id
-  const existing = acls.value.find((item) => item.pni_id === row.id)
+  const v4 = acls.value.find((item) => item.pni_id === row.id && item.family === 'ipv4')
+  const v6 = acls.value.find((item) => item.pni_id === row.id && item.family === 'ipv6')
   form.value = {
     name: row.name,
     device_id: String(row.device_id),
     interface_id: String(row.interface_id),
-    family: row.family,
-    local_ip: row.local_ip,
-    peer_ip: row.peer_ip,
+    local_ip4: row.local_ip4 || '',
+    peer_ip4: row.peer_ip4 || '',
+    local_ip6: row.local_ip6 || '',
+    peer_ip6: row.peer_ip6 || '',
     remote_asn: row.remote_asn ?? '',
     enabled: row.enabled,
-    acl_name: existing?.name ?? '',
-    acl_list: existing ? String(existing.prefix_list_id) : '',
+    acl4_name: v4?.name ?? '',
+    acl4_list: v4 ? String(v4.prefix_list_id) : '',
+    acl6_name: v6?.name ?? '',
+    acl6_list: v6 ? String(v6.prefix_list_id) : '',
   }
   dialog.value = true
 }
@@ -129,9 +140,10 @@ function save() {
     name: form.value.name.trim(),
     device_id: Number(form.value.device_id),
     interface_id: Number(form.value.interface_id),
-    family: form.value.family,
-    local_ip: form.value.local_ip.trim(),
-    peer_ip: form.value.peer_ip.trim(),
+    local_ip4: form.value.local_ip4.trim(),
+    peer_ip4: form.value.peer_ip4.trim(),
+    local_ip6: form.value.local_ip6.trim(),
+    peer_ip6: form.value.peer_ip6.trim(),
     remote_asn: Number.isInteger(remote) ? remote : null,
     enabled: !!form.value.enabled,
   }
@@ -161,16 +173,19 @@ async function remove() {
       deleting.value = false
     })
 }
-function saveACL() {
+function saveACL(family) {
   if (!editingId.value) return
+  const name = family === 'ipv6' ? form.value.acl6_name : form.value.acl4_name
+  const list = family === 'ipv6' ? form.value.acl6_list : form.value.acl4_list
   const body = {
-    name: form.value.acl_name.trim(),
+    name: name.trim(),
     kind: 'edge',
     pni_id: editingId.value,
-    family: form.value.family,
-    prefix_list_id: Number(form.value.acl_list),
+    family,
+    prefix_list_id: Number(list),
   }
-  const req = acl.value ? updateSpoofACL(acl.value.id, body) : createSpoofACL(body)
+  const existing = aclFor(family)
+  const req = existing ? updateSpoofACL(existing.id, body) : createSpoofACL(body)
   req
     .then(() => {
       toast.add({ color: 'success', title: 'Edge ACL saved', duration: 2000 })
@@ -181,19 +196,25 @@ function saveACL() {
     })
     .catch((err) => fail(err, 'ACL save failed'))
 }
-function removeACL() {
-  if (!acl.value) return
-  deleteSpoofACL(acl.value.id)
+function removeACL(family) {
+  const existing = aclFor(family)
+  if (!existing) return
+  deleteSpoofACL(existing.id)
     .then(() => listSpoofACLs())
     .then((rows) => {
       acls.value = rows ?? []
-      form.value.acl_name = ''
-      form.value.acl_list = ''
+      if (family === 'ipv6') {
+        form.value.acl6_name = ''
+        form.value.acl6_list = ''
+      } else {
+        form.value.acl4_name = ''
+        form.value.acl4_list = ''
+      }
     })
     .catch((err) => fail(err, 'Delete failed'))
 }
 
-onMounted(load)
+useReloadWhenActive(() => props.active, load)
 </script>
 
 <template>
@@ -217,6 +238,7 @@ onMounted(load)
         <UButton icon="i-lucide-pencil" variant="outline" size="sm" @click="openEdit(row.original)" />
       </template>
       <template #device-cell="{ row }">{{ deviceName(row.original.device_id) }}</template>
+      <template #peer-cell="{ row }">{{ [row.original.peer_ip4, row.original.peer_ip6].filter(Boolean).join(' ') }}</template>
     </UTable>
   </div>
 
@@ -232,30 +254,46 @@ onMounted(load)
         <UFormField label="Interface" :ui="inlineField" required>
           <USelect v-model="form.interface_id" :items="ifaceItems" class="w-full" />
         </UFormField>
-        <UFormField label="Family" :ui="inlineField" required>
-          <USelect v-model="form.family" :items="familyItems" class="w-full" />
+        <UFormField label="Local IPv4" :ui="inlineField" help="Leave a family blank. A family you set needs both addresses.">
+          <UInput v-model="form.local_ip4" class="w-full font-mono" />
         </UFormField>
-        <UFormField label="Local address" :ui="inlineField" required>
-          <UInput v-model="form.local_ip" class="w-full font-mono" />
+        <UFormField label="Peer IPv4" :ui="inlineField">
+          <UInput v-model="form.peer_ip4" class="w-full font-mono" />
         </UFormField>
-        <UFormField label="Peer address" :ui="inlineField" required>
-          <UInput v-model="form.peer_ip" class="w-full font-mono" />
+        <UFormField label="Local IPv6" :ui="inlineField">
+          <UInput v-model="form.local_ip6" class="w-full font-mono" />
+        </UFormField>
+        <UFormField label="Peer IPv6" :ui="inlineField">
+          <UInput v-model="form.peer_ip6" class="w-full font-mono" />
         </UFormField>
         <UFormField label="Remote AS" :ui="inlineField">
           <UInput v-model="form.remote_asn" class="w-full font-mono" />
         </UFormField>
         <UCheckbox v-model="form.enabled" label="Enabled" />
-        <template v-if="editingId">
-          <h5 class="m-0">Edge ACL</h5>
+        <template v-if="editingId && form.peer_ip4">
+          <h5 class="m-0">Edge ACL IPv4</h5>
           <UFormField label="ACL name" :ui="inlineField">
-            <UInput v-model="form.acl_name" class="w-full font-mono" />
+            <UInput v-model="form.acl4_name" class="w-full font-mono" />
           </UFormField>
           <UFormField label="Source prefix list" :ui="inlineField">
-            <USelect v-model="form.acl_list" :items="listItems" class="w-full" />
+            <USelect v-model="form.acl4_list" :items="listItems4" class="w-full" />
           </UFormField>
           <div class="flex gap-2">
-            <UButton v-if="canWrite" label="Save ACL" size="sm" variant="outline" @click="saveACL" />
-            <UButton v-if="canWrite && acl" label="Delete ACL" size="sm" color="error" variant="ghost" @click="removeACL" />
+            <UButton v-if="canWrite" label="Save ACL" size="sm" variant="outline" @click="saveACL('ipv4')" />
+            <UButton v-if="canWrite && aclFor('ipv4')" label="Delete ACL" size="sm" color="error" variant="ghost" @click="removeACL('ipv4')" />
+          </div>
+        </template>
+        <template v-if="editingId && form.peer_ip6">
+          <h5 class="m-0">Edge ACL IPv6</h5>
+          <UFormField label="ACL name" :ui="inlineField">
+            <UInput v-model="form.acl6_name" class="w-full font-mono" />
+          </UFormField>
+          <UFormField label="Source prefix list" :ui="inlineField">
+            <USelect v-model="form.acl6_list" :items="listItems6" class="w-full" />
+          </UFormField>
+          <div class="flex gap-2">
+            <UButton v-if="canWrite" label="Save ACL" size="sm" variant="outline" @click="saveACL('ipv6')" />
+            <UButton v-if="canWrite && aclFor('ipv6')" label="Delete ACL" size="sm" color="error" variant="ghost" @click="removeACL('ipv6')" />
           </div>
         </template>
       </div>

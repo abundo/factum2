@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useToast } from '@nuxt/ui/composables'
 import {
   createRouteMap,
@@ -12,11 +12,16 @@ import {
 } from '@/api/peering'
 import SearchInput from '@/components/SearchInput.vue'
 import { useConfirm } from '@/composables/useConfirm'
+import { useReloadWhenActive } from '@/composables/useReloadWhenActive'
 import { useAuthStore } from '@/stores/auth'
 import { inlineField } from '@/utils/form'
 import { useSearch, valuesText } from '@/utils/search'
 
 defineOptions({ name: 'PeeringRouteMapTab' })
+
+const props = defineProps({
+  active: { type: Boolean, default: false },
+})
 
 const toast = useToast()
 const authStore = useAuthStore()
@@ -35,18 +40,13 @@ const deleting = ref(false)
 
 const canWrite = computed(() => authStore.canWrite)
 const dialogTitle = computed(() => (editingId.value ? 'Edit route map' : 'New route map'))
-const { search, filtered } = useSearch(items, (row) => valuesText(row.name, row.family))
+const { search, filtered } = useSearch(items, (row) => valuesText(row.name))
 
 const columns = [
   { id: 'actions', header: '' },
   { accessorKey: 'name', header: 'Name' },
-  { accessorKey: 'family', header: 'Family' },
 ]
 
-const familyItems = [
-  { label: 'IPv4', value: 'ipv4' },
-  { label: 'IPv6', value: 'ipv6' },
-]
 const actionItems = [
   { label: 'Permit', value: 'permit' },
   { label: 'Deny', value: 'deny' },
@@ -54,9 +54,7 @@ const actionItems = [
 
 const matchItems = computed(() => [
   { label: 'None', value: 'none' },
-  ...lists.value
-    .filter((list) => list.family === form.value.family)
-    .map((list) => ({ label: list.name, value: String(list.id) })),
+  ...lists.value.map((list) => ({ label: `${list.name} (${list.family})`, value: String(list.id) })),
 ])
 
 function emptyClause(seq) {
@@ -64,7 +62,7 @@ function emptyClause(seq) {
 }
 
 function emptyForm() {
-  return { name: '', family: 'ipv4', clauses: [emptyClause(10)] }
+  return { name: '', clauses: [emptyClause(10)] }
 }
 
 function load() {
@@ -103,7 +101,6 @@ function openEdit(row) {
       }))
       form.value = {
         name: detail.name ?? '',
-        family: detail.family ?? 'ipv4',
         clauses: clauses.length ? clauses : [],
       }
       dialog.value = true
@@ -146,7 +143,7 @@ function save() {
     return
   }
   saving.value = true
-  const body = { name: form.value.name.trim(), family: form.value.family }
+  const body = { name: form.value.name.trim() }
   const req = editingId.value ? updateRouteMap(editingId.value, body) : createRouteMap(body)
   req
     .then((row) => {
@@ -183,7 +180,7 @@ async function remove() {
     })
 }
 
-onMounted(load)
+useReloadWhenActive(() => props.active, load)
 </script>
 
 <template>
@@ -221,11 +218,8 @@ onMounted(load)
   <FormModal v-model:open="dialog" :source="form" :title="dialogTitle">
     <template #body>
       <div class="flex flex-col gap-4">
-        <UFormField label="Name" :ui="inlineField" required>
+        <UFormField label="Name" :ui="inlineField" required help="A clause matches one prefix list. That list picks IPv4 or IPv6.">
           <UInput v-model="form.name" class="w-full font-mono" autofocus />
-        </UFormField>
-        <UFormField label="Family" :ui="inlineField" required>
-          <USelect v-model="form.family" :items="familyItems" class="w-full" :disabled="!!editingId" />
         </UFormField>
         <div class="flex flex-col gap-3">
           <div v-for="(clause, index) in form.clauses" :key="index" class="rounded-md border border-default p-3">

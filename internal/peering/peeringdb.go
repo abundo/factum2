@@ -235,8 +235,9 @@ type AcceptInput struct {
 	TableID     uint
 }
 
-// AcceptCandidate creates one disabled session per address family on the
-// candidate. It does not apply and it does not copy prefixes.
+// AcceptCandidate creates one disabled session. IPv4 and IPv6 on the
+// candidate are both stored on that session. It does not apply and it
+// does not copy prefixes.
 func AcceptCandidate(db *gorm.DB, id uint, in AcceptInput) ([]models.PeeringSession, error) {
 	var created []models.PeeringSession
 	err := db.Transaction(func(tx *gorm.DB) error {
@@ -274,42 +275,29 @@ func AcceptCandidate(db *gorm.DB, id uint, in AcceptInput) ([]models.PeeringSess
 		if table.DeviceID != in.DeviceID {
 			return statusErr(400, "table device does not match the attachment")
 		}
-		type pair struct {
-			family string
-			ip     string
-		}
-		var pairs []pair
-		if cand.IPAddr4 != "" {
-			pairs = append(pairs, pair{"ipv4", cand.IPAddr4})
-		}
-		if cand.IPAddr6 != "" {
-			pairs = append(pairs, pair{"ipv6", cand.IPAddr6})
-		}
-		if len(pairs) == 0 {
+		if cand.IPAddr4 == "" && cand.IPAddr6 == "" {
 			return statusErr(400, "candidate has no peer address")
 		}
 		off := false
 		asn := cand.ASN
-		for _, item := range pairs {
-			row, err := CreateSession(tx, SessionInput{
-				TableID:        table.ID,
-				Kind:           "ix",
-				IXAttachmentID: &att.ID,
-				Family:         item.family,
-				PeerIP:         item.ip,
-				RemoteASN:      &asn,
-				Enabled:        &off,
-			})
-			if err != nil {
-				return err
-			}
-			if err := tx.Model(&models.PeeringSession{}).Where("id = ?", row.ID).
-				Update("peeringdb_netixlan_id", cand.NetixlanID).Error; err != nil {
-				return err
-			}
-			row.PeeringDBNetixlan = &cand.NetixlanID
-			created = append(created, *row)
+		row, err := CreateSession(tx, SessionInput{
+			TableID:        table.ID,
+			Kind:           "ix",
+			IXAttachmentID: &att.ID,
+			PeerIP4:        cand.IPAddr4,
+			PeerIP6:        cand.IPAddr6,
+			RemoteASN:      &asn,
+			Enabled:        &off,
+		})
+		if err != nil {
+			return err
 		}
+		if err := tx.Model(&models.PeeringSession{}).Where("id = ?", row.ID).
+			Update("peeringdb_netixlan_id", cand.NetixlanID).Error; err != nil {
+			return err
+		}
+		row.PeeringDBNetixlan = &cand.NetixlanID
+		created = append(created, *row)
 		if err := tx.Model(&cand).Update("state", "accepted").Error; err != nil {
 			return err
 		}

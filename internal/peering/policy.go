@@ -27,10 +27,10 @@ type EntryInput struct {
 	Seq    int
 }
 
-// RouteMapInput creates or updates a route-map.
+// RouteMapInput creates or updates a route-map. The map is not an
+// address family. Each clause matches a prefix-list, which has one.
 type RouteMapInput struct {
-	Name   string
-	Family string
+	Name string
 }
 
 // ClauseInput is one route-map clause.
@@ -202,13 +202,12 @@ func CreateRouteMap(db *gorm.DB, in RouteMapInput) (*models.PeeringRouteMap, err
 	return row, nil
 }
 
-// UpdateRouteMap changes the name. Family stays as stored.
+// UpdateRouteMap changes the name.
 func UpdateRouteMap(db *gorm.DB, id uint, in RouteMapInput) (*models.PeeringRouteMap, error) {
 	row, err := getMap(db, id)
 	if err != nil {
 		return nil, err
 	}
-	in.Family = row.Family
 	next, err := normalizeMap(in)
 	if err != nil {
 		return nil, err
@@ -505,14 +504,10 @@ func normalizeList(in PrefixListInput) (*models.PeeringPrefixList, error) {
 
 func normalizeMap(in RouteMapInput) (*models.PeeringRouteMap, error) {
 	in.Name = strings.TrimSpace(in.Name)
-	in.Family = strings.TrimSpace(in.Family)
 	if !ValidName(in.Name) {
 		return nil, statusErr(400, "name must match ^[A-Za-z][A-Za-z0-9_-]{0,62}$")
 	}
-	if !validFamily(in.Family) {
-		return nil, statusErr(400, "family must be ipv4 or ipv6")
-	}
-	return &models.PeeringRouteMap{Name: in.Name, Family: in.Family}, nil
+	return &models.PeeringRouteMap{Name: in.Name}, nil
 }
 
 func parseEntries(row *models.PeeringPrefixList, inputs []EntryInput) ([]parsedEntry, error) {
@@ -566,12 +561,8 @@ func parseClauses(db *gorm.DB, row *models.PeeringRouteMap, inputs []ClauseInput
 			return nil, statusErr(400, "action must be permit or deny")
 		}
 		if in.MatchPrefixListID != nil {
-			list, err := getList(db, *in.MatchPrefixListID)
-			if err != nil {
+			if _, err := getList(db, *in.MatchPrefixListID); err != nil {
 				return nil, err
-			}
-			if list.Family != row.Family {
-				return nil, statusErr(400, "match prefix-list family does not match the route-map")
 			}
 		}
 		if in.SetPrepend != nil && (*in.SetPrepend < 0 || *in.SetPrepend > 8) {
@@ -630,7 +621,7 @@ func assertUnreferenced(db *gorm.DB, kind string, id uint) error {
 		{&models.PeeringRelationshipPolicy{}, "object_kind = ? AND object_id = ?", []any{kind, id}},
 		{&models.PeeringIX{}, "(import_policy_kind = ? AND import_policy_id = ?) OR (export_policy_kind = ? AND export_policy_id = ?)", []any{kind, id, kind, id}},
 		{&models.PeeringGroup{}, "(import_policy_kind = ? AND import_policy_id = ?) OR (export_policy_kind = ? AND export_policy_id = ?)", []any{kind, id, kind, id}},
-		{&models.PeeringSession{}, "(import_policy_kind = ? AND import_policy_id = ?) OR (export_policy_kind = ? AND export_policy_id = ?)", []any{kind, id, kind, id}},
+		{&models.PeeringSession{}, "(import4_kind = ? AND import4_id = ?) OR (export4_kind = ? AND export4_id = ?) OR (import6_kind = ? AND import6_id = ?) OR (export6_kind = ? AND export6_id = ?)", []any{kind, id, kind, id, kind, id, kind, id}},
 	}
 	for _, c := range checks {
 		var n int64

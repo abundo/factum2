@@ -127,7 +127,7 @@ func TestAcceptCandidateCreatesDisabledSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(sessions) != 1 || sessions[0].Enabled || sessions[0].PeerIP != "192.0.2.2" {
+	if len(sessions) != 1 || sessions[0].Enabled || sessions[0].PeerIP4 != "192.0.2.2" {
 		t.Fatalf("session = %+v", sessions)
 	}
 	if sessions[0].PeeringDBNetixlan == nil || *sessions[0].PeeringDBNetixlan != 81 {

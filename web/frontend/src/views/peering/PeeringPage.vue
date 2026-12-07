@@ -37,42 +37,42 @@ const tab = computed({
   <UTabs v-model="tab" :items="tabs" :unmount-on-hide="false">
     <template #sessions>
       <div class="pt-2">
-        <PeeringSessionsTab />
+        <PeeringSessionsTab :active="tab === 'sessions'" />
       </div>
     </template>
     <template #ix>
       <div class="pt-2">
-        <PeeringIXTab />
+        <PeeringIXTab :active="tab === 'ix'" />
       </div>
     </template>
     <template #pnis>
       <div class="pt-2">
-        <PeeringPNITab />
+        <PeeringPNITab :active="tab === 'pnis'" />
       </div>
     </template>
     <template #lists>
       <div class="pt-2">
-        <PeeringPrefixListTab />
+        <PeeringPrefixListTab :active="tab === 'lists'" />
       </div>
     </template>
     <template #maps>
       <div class="pt-2">
-        <PeeringRouteMapTab />
+        <PeeringRouteMapTab :active="tab === 'maps'" />
       </div>
     </template>
     <template #policies>
       <div class="pt-2">
-        <PeeringPolicyTab />
+        <PeeringPolicyTab :active="tab === 'policies'" />
       </div>
     </template>
     <template #changes>
       <div class="pt-2">
-        <PeeringChangesTab />
+        <PeeringChangesTab :active="tab === 'changes'" />
       </div>
     </template>
     <template #candidates>
       <div class="pt-2">
-        <PeeringCandidatesTab />
+        <PeeringCandidatesTab :active="tab === 'candidates'" />
       </div>
     </template>
   </UTabs>
