@@ -141,6 +141,7 @@ const groups = computed(() => {
         { label: 'Devices', icon: 'i-lucide-server', to: '/device' },
         { label: 'Interfaces', icon: 'i-lucide-cable', to: '/dcim/interfaces' },
         { label: 'Interface types', icon: 'i-lucide-tag', to: '/dcim/interface-types' },
+        { label: 'Alarm timeperiods', icon: 'i-lucide-clock', to: '/dcim/alarm-timeperiods' },
         { label: 'Manufacturers', icon: 'i-lucide-factory', to: '/dcim/manufacturers' },
         { label: 'Device types', icon: 'i-lucide-cpu', to: '/dcim/device-types' },
         { label: 'Platforms', icon: 'i-lucide-layers', to: '/dcim/platforms' },

@@ -35,6 +35,18 @@ type DeviceSyncConfigResponse struct {
 	// 1; an unset Settings.DeviceSyncWorkers is models.DefaultDeviceSyncWorkers.
 	Workers int                            `json:"workers"`
 	Auth    map[string]DeviceSyncAuthEntry `json:"auth"`
+	// TemplateSLAs is every interface template that has an
+	// alarm_timeperiod default. Device-sync copies it onto an interface
+	// it creates. NetBox-synced templates are included: the SLA column
+	// is Factum's.
+	TemplateSLAs []DeviceSyncTemplateSLA `json:"template_slas"`
+}
+
+// DeviceSyncTemplateSLA is one port default from interface_templates.
+type DeviceSyncTemplateSLA struct {
+	DeviceTypeID    uint   `json:"device_type_id"`
+	Name            string `json:"name"`
+	AlarmTimeperiod string `json:"alarm_timeperiod"`
 }
 
 // splitLines splits a newline-separated Settings field (see
@@ -97,6 +109,19 @@ func (ctrl *Controller) ApiDeviceSyncConfig(c *echo.Context) error {
 		return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
 	}
 
+	var tmplRows []models.InterfaceTemplate
+	if err := ctrl.DB.Where("alarm_timeperiod <> ''").Order("device_type_id, name").Find(&tmplRows).Error; err != nil {
+		return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
+	}
+	slas := make([]DeviceSyncTemplateSLA, 0, len(tmplRows))
+	for _, row := range tmplRows {
+		slas = append(slas, DeviceSyncTemplateSLA{
+			DeviceTypeID:    row.DeviceTypeID,
+			Name:            row.Name,
+			AlarmTimeperiod: row.AlarmTimeperiod,
+		})
+	}
+
 	return c.JSON(http.StatusOK, DeviceSyncConfigResponse{
 		CommonConfig:   util.NewCommonConfig(settings),
 		VRFInGlobal:    splitLines(settings.DeviceSyncVRFInGlobal),
@@ -107,6 +132,7 @@ func (ctrl *Controller) ApiDeviceSyncConfig(c *echo.Context) error {
 		ServiceSources: serviceSourceList(settings.DeviceSyncServiceSources),
 		Workers:        models.DeviceSyncWorkerCount(settings.DeviceSyncWorkers),
 		Auth:           auth,
+		TemplateSLAs:   slas,
 	})
 }
 

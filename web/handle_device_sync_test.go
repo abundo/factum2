@@ -47,6 +47,40 @@ func TestApiDeviceSyncConfigInventoryMaps(t *testing.T) {
 	if body.ServiceSources != nil {
 		t.Errorf("service_sources = %v, want null when unset", body.ServiceSources)
 	}
+	if body.TemplateSLAs == nil {
+		t.Fatal("template_slas = null, want an empty list")
+	}
+}
+
+func TestApiDeviceSyncConfigTemplateSLAs(t *testing.T) {
+	db := newTestDB(t)
+	ctrl := &Controller{DB: db}
+	dt := models.DeviceType{Model: "DCS-7050", Slug: "dcs-7050", Source: "netbox"}
+	if err := db.Create(&dt).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&models.InterfaceTemplate{
+		DeviceTypeID: dt.ID, Name: "Ethernet1", Type: "1000base-t", Source: "netbox", AlarmTimeperiod: "sla0",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&models.InterfaceTemplate{
+		DeviceTypeID: dt.ID, Name: "Ethernet2", Type: "1000base-t", Source: "netbox",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	c, rec := jsonRequest(t, http.MethodGet, "/api/device-sync-config", nil, nil, nil)
+	if err := ctrl.ApiDeviceSyncConfig(c); err != nil {
+		t.Fatal(err)
+	}
+	var body DeviceSyncConfigResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if len(body.TemplateSLAs) != 1 || body.TemplateSLAs[0].Name != "Ethernet1" || body.TemplateSLAs[0].AlarmTimeperiod != "sla0" || body.TemplateSLAs[0].DeviceTypeID != dt.ID {
+		t.Fatalf("template_slas = %+v", body.TemplateSLAs)
+	}
 }
 
 func TestApiDeviceSyncConfigSNMPCommunity(t *testing.T) {

@@ -32,6 +32,7 @@ func AutoMigrateAll(db *gorm.DB) error {
 		&Platform{},
 		&DeviceRole{},
 		&InterfaceType{},
+		&AlarmTimeperiodChoice{},
 		&OpticalKindMap{},
 		&OpticalPort{},
 		&OpticalXConnect{},

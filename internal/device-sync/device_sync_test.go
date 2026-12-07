@@ -938,6 +938,108 @@ func TestInterfacesCreateUsesDeviceTemplateType(t *testing.T) {
 	}
 }
 
+// TestInterfacesCreateAddsMissingTemplatePorts covers a device-type
+// template port that the live config does not mention and NetBox does not
+// have yet. It is created from the template. A template port the config
+// already names, even as a short token, is created once from the config.
+func TestInterfacesCreateAddsMissingTemplatePorts(t *testing.T) {
+	fake := newFakeNetboxAPI()
+	fake.deviceTypes["Cisco/NCS-5501"] = &netboxtool.NetboxDeviceTypeDetail{
+		Interfaces: []netboxtool.NetboxInterfaceTemplate{
+			{Name: "GigabitEthernet0/0/0/0", Type: "1000base-t", Description: "from template"},
+			{Name: "GigabitEthernet0/0/0/1", Type: "10gbase-x-sfpp"},
+			{Name: "MgmtEth0/RP0/CPU0/0", Type: "1000base-t"},
+		},
+	}
+	ds, _ := newTestDeviceSync(fake, newFakeFactumAPI(), nil)
+
+	nbDevice := &models.Device{
+		NetboxID: 1, Name: "rtr1", Platform: "ios", Manufacturer: "Cisco", ModelName: "NCS-5501",
+		Interfaces: []models.Interface{
+			{NetboxID: 10, Name: "MgmtEth0/RP0/CPU0/0"},
+		},
+	}
+	dc := drivers.NewDeviceConfig()
+	dc.AddInterface(&drivers.Interface{Name: "Gi0/0/0/0", Type: "other"})
+
+	ds.interfacesCreate(&devicePair{nbDevice: nbDevice, config: dc})
+
+	if len(fake.createdInterfaces) != 2 {
+		t.Fatalf("createdInterfaces = %v, want Gi0/0/0/0 and GigabitEthernet0/0/0/1", fake.createdInterfaces)
+	}
+	got := map[string]bool{}
+	for _, name := range fake.createdInterfaces {
+		got[name] = true
+	}
+	if !got["Gi0/0/0/0"] || !got["GigabitEthernet0/0/0/1"] {
+		t.Fatalf("createdInterfaces = %v", fake.createdInterfaces)
+	}
+	if got["GigabitEthernet0/0/0/0"] || got["MgmtEth0/RP0/CPU0/0"] {
+		t.Fatalf("createdInterfaces = %v, template port already covered must not be created again", fake.createdInterfaces)
+	}
+	if extra := fake.createdInterfaceExtras["Gi0/0/0/0"]; extra["type"] != "1000base-t" {
+		t.Errorf("Gi0/0/0/0 type = %v, want template 1000base-t", extra["type"])
+	}
+	if extra := fake.createdInterfaceExtras["GigabitEthernet0/0/0/1"]; extra["type"] != "10gbase-x-sfpp" {
+		t.Errorf("GigabitEthernet0/0/0/1 type = %v, want 10gbase-x-sfpp", extra["type"])
+	}
+	var found bool
+	for _, iface := range nbDevice.Interfaces {
+		if iface.Name == "GigabitEthernet0/0/0/1" && iface.NetboxID != 0 {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("in-memory interfaces = %+v, want the created template port", nbDevice.Interfaces)
+	}
+}
+
+// TestInterfacesCreateSetsTemplateAlarmTimeperiod covers the Factum
+// interface-template SLA. It is written onto the NetBox interface when
+// device-sync creates the port, including a short name that matches the
+// template. Device-sync does not invent an SLA of its own.
+func TestInterfacesCreateSetsTemplateAlarmTimeperiod(t *testing.T) {
+	fake := newFakeNetboxAPI()
+	ds, _ := newTestDeviceSync(fake, newFakeFactumAPI(), &util.ConfigDeviceSync{
+		TemplateSLAs: []util.TemplateSLA{
+			{DeviceTypeID: 7, Name: "GigabitEthernet0/0/0/0", AlarmTimeperiod: "sla0"},
+			{DeviceTypeID: 7, Name: "GigabitEthernet0/0/0/1", AlarmTimeperiod: "sla2"},
+		},
+	})
+	fake.deviceTypes["Cisco/NCS-5501"] = &netboxtool.NetboxDeviceTypeDetail{
+		Interfaces: []netboxtool.NetboxInterfaceTemplate{
+			{Name: "GigabitEthernet0/0/0/1", Type: "10gbase-x-sfpp"},
+		},
+	}
+
+	nbDevice := &models.Device{
+		NetboxID: 1, Name: "rtr1", Platform: "ios", DeviceTypeID: 7,
+		Manufacturer: "Cisco", ModelName: "NCS-5501",
+	}
+	dc := drivers.NewDeviceConfig()
+	dc.AddInterface(&drivers.Interface{Name: "Gi0/0/0/0", Type: "other"})
+
+	ds.interfacesCreate(&devicePair{nbDevice: nbDevice, config: dc})
+
+	got := map[string]string{}
+	for _, upd := range fake.updatedInterfaces {
+		cf, _ := upd["custom_fields"].(map[string]any)
+		if cf == nil {
+			continue
+		}
+		period, _ := cf["alarm_timeperiod"].(string)
+		if period != "" {
+			got[period] = period
+		}
+	}
+	if _, ok := got["sla0"]; !ok {
+		t.Errorf("updates = %+v, want sla0 on Gi0/0/0/0", fake.updatedInterfaces)
+	}
+	if _, ok := got["sla2"]; !ok {
+		t.Errorf("updates = %+v, want sla2 on the template port missing from the device", fake.updatedInterfaces)
+	}
+}
+
 func TestInterfacesDeleteSkipsDeviceTemplateInterfaces(t *testing.T) {
 	fake := newFakeNetboxAPI()
 	fake.deviceTypes["Cisco/NCS-5501"] = &netboxtool.NetboxDeviceTypeDetail{

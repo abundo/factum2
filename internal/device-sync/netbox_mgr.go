@@ -131,6 +131,15 @@ func (m *NetboxMgr) TemplateInterfaceTypes(manufacturer, model string) (map[stri
 	return m.cache.TemplateInterfaceTypes(manufacturer, model)
 }
 
+// TemplateInterfaces returns the device type's interface templates,
+// including name, type, and description. Same cache and empty-input
+// behavior as TemplateInterfaceTypes.
+func (m *NetboxMgr) TemplateInterfaces(manufacturer, model string) ([]netboxtool.NetboxInterfaceTemplate, error) {
+	m.sharedMu.Lock()
+	defer m.sharedMu.Unlock()
+	return m.cache.TemplateInterfaces(manufacturer, model)
+}
+
 // ----- Interface -----
 
 // CreateInterface creates a Netbox interface from a parsed device

@@ -1385,8 +1385,24 @@ func TestApiInterfaceTemplatesCRUD(t *testing.T) {
 		t.Fatal("want [] not null")
 	}
 
+	if err := db.Create(&[]models.AlarmTimeperiodChoice{
+		{Value: "sla0", Label: "SLA 0", Source: "factum"},
+		{Value: "sla2", Label: "SLA 2", Source: "factum"},
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
 	c, rec = jsonRequest(t, http.MethodPost, "/api/dcim/device-types/x/interface-templates", models.InterfaceTemplateDTO{
-		Name: "Ethernet1", Type: "1000base-t", Description: "access",
+		Name: "Ethernet9", Type: "1000base-t", AlarmTimeperiod: "not-a-choice",
+	}, []string{"id"}, []string{strconv.FormatUint(uint64(dt.ID), 10)})
+	if err := ctrl.ApiCreateInterfaceTemplate(c); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("unknown sla status = %d, want 400 body=%s", rec.Code, rec.Body.String())
+	}
+
+	c, rec = jsonRequest(t, http.MethodPost, "/api/dcim/device-types/x/interface-templates", models.InterfaceTemplateDTO{
+		Name: "Ethernet1", Type: "1000base-t", Description: "access", AlarmTimeperiod: "sla0",
 	}, []string{"id"}, []string{strconv.FormatUint(uint64(dt.ID), 10)})
 	if err := ctrl.ApiCreateInterfaceTemplate(c); err != nil {
 		t.Fatal(err)
@@ -1405,7 +1421,7 @@ func TestApiInterfaceTemplatesCRUD(t *testing.T) {
 	if err := db.Where("device_id = ?", dev.ID).Find(&ifaces).Error; err != nil {
 		t.Fatal(err)
 	}
-	if len(ifaces) != 1 || ifaces[0].Name != "Ethernet1" {
+	if len(ifaces) != 1 || ifaces[0].Name != "Ethernet1" || ifaces[0].CfAlarmTimeperiod != "sla0" {
 		t.Fatalf("instantiated = %+v", ifaces)
 	}
 
@@ -1414,13 +1430,20 @@ func TestApiInterfaceTemplatesCRUD(t *testing.T) {
 		t.Fatal(err)
 	}
 	c, rec = jsonRequest(t, http.MethodPut, "/api/dcim/interface-templates/x", models.InterfaceTemplateDTO{
-		Name: "Management1", Type: "virtual",
+		Name: "renamed", Type: "virtual", AlarmTimeperiod: "sla2",
 	}, []string{"id"}, []string{strconv.FormatUint(uint64(nbTmpl.ID), 10)})
 	if err := ctrl.ApiUpdateInterfaceTemplate(c); err != nil {
 		t.Fatal(err)
 	}
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("nb update status = %d", rec.Code)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("nb update status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var updated models.InterfaceTemplate
+	if err := db.First(&updated, nbTmpl.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if updated.Name != "Management1" || updated.Type != "1000base-t" || updated.AlarmTimeperiod != "sla2" {
+		t.Fatalf("netbox template = %+v, want name and type kept and sla2 stored", updated)
 	}
 
 	c, rec = jsonRequest(t, http.MethodDelete, "/api/dcim/interface-templates/x", nil, []string{"id"}, []string{strconv.FormatUint(uint64(tmpl.ID), 10)})

@@ -210,6 +210,10 @@ func syncDB(db *gorm.DB, name string, reporter jobevent.Reporter) error {
 			reporter.EmitErr(err)
 			return err
 		}
+		if err := syncAlarmTimeperiods(db, nb, reporter); err != nil {
+			reporter.EmitErr(err)
+			return err
+		}
 		if err := syncCables(db, nb, reporter); err != nil {
 			reporter.EmitErr(err)
 			return err
@@ -1099,6 +1103,7 @@ func interfaceFromNetbox(deviceID uint, nb netboxtool.NBInterface, existing *mod
 	iface.Description = nb.Description
 	iface.Enabled = nb.Enabled
 	iface.CfRole = nb.CfRole
+	iface.CfAlarmTimeperiod = customFieldString(nb.CustomFields, "alarm_timeperiod")
 	iface.VRF = nb.VRF
 	iface.Type = nb.Type
 	iface.UntaggedVLAN = nb.UntaggedVLAN

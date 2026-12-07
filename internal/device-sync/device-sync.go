@@ -107,6 +107,10 @@ type DeviceSync struct {
 	// types (ELINE→evpl, ELAN→vpls, L3VPN→vrf), fetched via
 	// /api/device-sync-config. Loaded once per run.
 	inventoryMaps map[string]string
+
+	// slaByType is device type id → template port name → alarm_timeperiod.
+	// Set once before workers start. Read-only after that.
+	slaByType map[uint]map[string]string
 }
 
 // Sync fetches every eligible device from factum (already synced from
@@ -125,6 +129,7 @@ func Sync(api NetboxAPI, factumAPI FactumAPI, cfg *util.ConfigDeviceSync, report
 	reporter = lockedReporter{inner: reporter, mu: &ds.promptMu}
 	ds.reporter = reporter
 	ds.nb = NewNetboxMgr(api, reporter)
+	ds.slaByType = indexTemplateSLAs(templateSLAsOf(cfg))
 	return ds.run()
 }
 
@@ -522,9 +527,9 @@ func (ds *DeviceSync) syncInterfaceNames(pair *devicePair) {
 
 // interfacesDelete removes Netbox interfaces that don't exist in the
 // device's parsed config, except ones defined by the device type's
-// template: an interface Netbox created because it's part of the device
-// type's template is left alone (Netbox, or an admin re-applying the
-// template, would just recreate it). A NetBox interface whose name matches
+// template: an interface that is part of the device type's template is
+// left alone. interfacesCreate adds any template port that is still
+// missing. A NetBox interface whose name matches
 // a device interface after short-name expansion and a lowercase compare is
 // kept, so a rename that did not land is not deleted and recreated. A
 // second NetBox row for an interface that already has the device's exact
@@ -594,7 +599,9 @@ func (ds *DeviceSync) interfacesDelete(pair *devicePair) {
 }
 
 // interfacesCreate creates Netbox interfaces that exist in the device's
-// parsed config but not yet in Netbox. When an interface being created is
+// parsed config but not yet in Netbox, then any device-type template port
+// that is still missing. A template port the config already names is
+// created once, from the config. When an interface being created is
 // defined by the device type's template, the template's own type
 // (admin/vendor-curated per-port data) is used instead of the driver's
 // guessed one - see NetboxMgr.TemplateInterfaceTypes.
@@ -625,13 +632,20 @@ func (ds *DeviceSync) interfacesCreate(pair *devicePair) {
 		return toCreate[i] < toCreate[j]
 	})
 
-	templateTypes, err := ds.nb.TemplateInterfaceTypes(pair.nbDevice.Manufacturer, pair.nbDevice.ModelName)
+	templates, err := ds.nb.TemplateInterfaces(pair.nbDevice.Manufacturer, pair.nbDevice.ModelName)
 	if err != nil {
 		ds.reporter.Emit(jobevent.Warning, "%s: fetch device type interface templates: %v", pair.nbDevice.Name, err)
+	}
+	templateTypes := make(map[string]string, len(templates))
+	for _, tmpl := range templates {
+		templateTypes[tmpl.Name] = tmpl.Type
 	}
 
 	for _, name := range toCreate {
 		iface := pair.config.InterfacesByName[name]
+		if iface == nil {
+			continue
+		}
 		if iface.VRF != "" {
 			if err := ds.ensureVRF(pair.nbDevice.Name, iface.VRF, pair.config); err != nil {
 				copied := *iface
@@ -644,39 +658,92 @@ func (ds *DeviceSync) interfacesCreate(pair *devicePair) {
 			ifaceCopy.Type = templateType
 			iface = &ifaceCopy
 		}
-		created, err := ds.nb.CreateInterface(pair.nbDevice, iface)
-		if err != nil {
+		ds.recordCreatedInterface(pair, platform, iface, nbKeys, ds.templateAlarmTimeperiod(pair, name))
+	}
+
+	// Template ports the live config does not mention still belong on the
+	// device. interfacesDelete leaves the ones NetBox already has; this
+	// creates the ones it does not. A name that matches a config interface
+	// (including a short token such as gi0/1) was handled above.
+	var missing []netboxtool.NetboxInterfaceTemplate
+	seen := map[string]bool{}
+	for _, tmpl := range templates {
+		name := strings.TrimSpace(tmpl.Name)
+		key := interfaceMatchKey(platform, name)
+		if key == "" || nbKeys[key] || seen[key] {
 			continue
 		}
-		// Recorded in-memory (rather than re-fetched) so addressesCreate,
-		// which runs right after this phase, can find this interface - see
-		// "Replacing RefreshDevice" in the device-sync plan. Bridge and
-		// LAG ids are filled when the target was created earlier in this
-		// loop (bridges and LAGs sort first) so the value sync below does
-		// not write the same membership again.
-		row := models.Interface{
-			DeviceID:    pair.nbDevice.ID,
-			NetboxID:    created.ID,
-			Name:        created.Name,
-			Description: iface.Description,
-			VRF:         iface.VRF,
-			Type:        iface.Type,
-		}
-		if id, ok := resolveParentID(platform, pair.nbDevice.Interfaces, iface.Parent); ok {
-			row.ParentID = id
-		}
-		if iface.BridgeKnown {
-			if id, ok := resolveParentID(platform, pair.nbDevice.Interfaces, iface.Bridge); ok {
-				row.BridgeID = id
-			}
-		}
-		if iface.LagKnown {
-			if id, ok := resolveParentID(platform, pair.nbDevice.Interfaces, iface.Lag); ok {
-				row.LagID = id
-			}
-		}
-		pair.nbDevice.Interfaces = append(pair.nbDevice.Interfaces, row)
+		seen[key] = true
+		missing = append(missing, tmpl)
 	}
+	sort.Slice(missing, func(i, j int) bool { return missing[i].Name < missing[j].Name })
+	for _, tmpl := range missing {
+		typ := strings.TrimSpace(tmpl.Type)
+		if typ == "" {
+			typ = "other"
+		}
+		name := strings.TrimSpace(tmpl.Name)
+		ds.recordCreatedInterface(pair, platform, &drivers.Interface{
+			Name:        name,
+			Type:        typ,
+			Description: tmpl.Description,
+		}, nbKeys, ds.templateAlarmTimeperiod(pair, name))
+	}
+}
+
+// recordCreatedInterface writes iface to NetBox and appends the new row to
+// the in-memory device so later phases (addresses, template ports) can see
+// it without a refetch. nbKeys records the match key so a template port
+// that is the same interface is not created again.
+func (ds *DeviceSync) recordCreatedInterface(pair *devicePair, platform string, iface *drivers.Interface, nbKeys map[string]bool, sla string) {
+	if iface == nil {
+		return
+	}
+	created, err := ds.nb.CreateInterface(pair.nbDevice, iface)
+	if err != nil || created == nil {
+		return
+	}
+	if key := interfaceMatchKey(platform, created.Name); key != "" {
+		nbKeys[key] = true
+	}
+	sla = strings.TrimSpace(sla)
+	if sla != "" {
+		// A failed SLA write leaves the interface in place. NetBox rejects
+		// the field until alarm_timeperiod is also assigned to
+		// dcim.interface (factum2-netbox check does that).
+		_ = ds.nb.UpdateInterface(pair.nbDevice, &models.Interface{NetboxID: created.ID, Name: created.Name}, map[string]any{
+			"custom_fields": map[string]any{"alarm_timeperiod": sla},
+		})
+	}
+	// Recorded in-memory (rather than re-fetched) so addressesCreate,
+	// which runs right after this phase, can find this interface - see
+	// "Replacing RefreshDevice" in the device-sync plan. Bridge and
+	// LAG ids are filled when the target was created earlier in this
+	// loop (bridges and LAGs sort first) so the value sync below does
+	// not write the same membership again.
+	row := models.Interface{
+		DeviceID:          pair.nbDevice.ID,
+		NetboxID:          created.ID,
+		Name:              created.Name,
+		Description:       iface.Description,
+		VRF:               iface.VRF,
+		Type:              iface.Type,
+		CfAlarmTimeperiod: sla,
+	}
+	if id, ok := resolveParentID(platform, pair.nbDevice.Interfaces, iface.Parent); ok {
+		row.ParentID = id
+	}
+	if iface.BridgeKnown {
+		if id, ok := resolveParentID(platform, pair.nbDevice.Interfaces, iface.Bridge); ok {
+			row.BridgeID = id
+		}
+	}
+	if iface.LagKnown {
+		if id, ok := resolveParentID(platform, pair.nbDevice.Interfaces, iface.Lag); ok {
+			row.LagID = id
+		}
+	}
+	pair.nbDevice.Interfaces = append(pair.nbDevice.Interfaces, row)
 }
 
 // interfaceCreateRank creates bridges before LAGs before everything else,
@@ -2121,6 +2188,63 @@ func findInterfaceByName(platform string, interfaces []models.Interface, name st
 		return nil
 	}
 	return &interfaces[fold]
+}
+
+func templateSLAsOf(cfg *util.ConfigDeviceSync) []util.TemplateSLA {
+	if cfg == nil {
+		return nil
+	}
+	return cfg.TemplateSLAs
+}
+
+// indexTemplateSLAs groups template defaults by Factum device type id.
+// An empty period is dropped. The inner map is the template's own name.
+func indexTemplateSLAs(rows []util.TemplateSLA) map[uint]map[string]string {
+	out := map[uint]map[string]string{}
+	for _, row := range rows {
+		period := strings.TrimSpace(row.AlarmTimeperiod)
+		name := strings.TrimSpace(row.Name)
+		if row.DeviceTypeID == 0 || name == "" || period == "" {
+			continue
+		}
+		byName := out[row.DeviceTypeID]
+		if byName == nil {
+			byName = map[string]string{}
+			out[row.DeviceTypeID] = byName
+		}
+		byName[name] = period
+	}
+	return out
+}
+
+// templateAlarmTimeperiod is the Factum interface template's SLA for name
+// on this device type. A short token matches the template's long name.
+func (ds *DeviceSync) templateAlarmTimeperiod(pair *devicePair, name string) string {
+	if ds == nil || pair == nil || pair.nbDevice == nil {
+		return ""
+	}
+	indexed := ds.slaByType
+	if indexed == nil {
+		indexed = indexTemplateSLAs(templateSLAsOf(ds.cfg))
+	}
+	byName := indexed[pair.nbDevice.DeviceTypeID]
+	if len(byName) == 0 {
+		return ""
+	}
+	if period := strings.TrimSpace(byName[name]); period != "" {
+		return period
+	}
+	platform := pair.nbDevice.Platform
+	want := interfaceMatchKey(platform, name)
+	if want == "" {
+		return ""
+	}
+	for n, period := range byName {
+		if interfaceMatchKey(platform, n) == want {
+			return period
+		}
+	}
+	return ""
 }
 
 // templateDefines reports whether name is one of the device type's template

@@ -839,6 +839,10 @@ func (ctrl *Controller) guardFactumCatalog(kind string, next echo.HandlerFunc) e
 			var row models.InterfaceType
 			loadErr = ctrl.DB.Select("source").First(&row, id).Error
 			source = row.Source
+		case "alarm timeperiod":
+			var row models.AlarmTimeperiodChoice
+			loadErr = ctrl.DB.Select("source").First(&row, id).Error
+			source = row.Source
 		default:
 			return c.JSON(http.StatusInternalServerError, map[string]any{"error": "unknown catalog kind"})
 		}
@@ -886,12 +890,13 @@ func ensureDeviceInterfaceFromTemplate(db *gorm.DB, deviceID uint, tmpl models.I
 		typ = "other"
 	}
 	iface := models.Interface{
-		DeviceID:    deviceID,
-		Name:        tmpl.Name,
-		Type:        typ,
-		Label:       tmpl.Label,
-		Description: tmpl.Description,
-		Enabled:     true,
+		DeviceID:          deviceID,
+		Name:              tmpl.Name,
+		Type:              typ,
+		Label:             tmpl.Label,
+		Description:       tmpl.Description,
+		CfAlarmTimeperiod: strings.TrimSpace(tmpl.AlarmTimeperiod),
+		Enabled:           true,
 	}
 	return db.Create(&iface).Error
 }
@@ -1810,12 +1815,16 @@ func (ctrl *Controller) ApiCreateInterfaceTemplate(c *echo.Context) error {
 		typ = "other"
 	}
 	row := models.InterfaceTemplate{
-		DeviceTypeID: dt.ID,
-		Name:         name,
-		Type:         typ,
-		Label:        strings.TrimSpace(dto.Label),
-		Description:  strings.TrimSpace(dto.Description),
-		Source:       "factum",
+		DeviceTypeID:    dt.ID,
+		Name:            name,
+		Type:            typ,
+		Label:           strings.TrimSpace(dto.Label),
+		Description:     strings.TrimSpace(dto.Description),
+		AlarmTimeperiod: strings.TrimSpace(dto.AlarmTimeperiod),
+		Source:          "factum",
+	}
+	if err := alarmTimeperiodAllowed(ctrl.DB, row.AlarmTimeperiod); err != nil {
+		return rejectAlarmTimeperiod(c, err)
 	}
 	if err := ctrl.DB.Create(&row).Error; err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
@@ -1835,12 +1844,21 @@ func (ctrl *Controller) ApiUpdateInterfaceTemplate(c *echo.Context) error {
 	if err := ctrl.DB.First(&row, id).Error; err != nil {
 		return c.JSON(http.StatusNotFound, map[string]any{"error": "Record not found"})
 	}
-	if catalogSourceNetbox(row.Source) {
-		return c.JSON(http.StatusForbidden, map[string]any{"error": "interface templates synced from NetBox cannot be edited here"})
-	}
 	var dto models.InterfaceTemplateDTO
 	if err := c.Bind(&dto); err != nil {
 		return c.JSON(http.StatusBadRequest, map[string]any{"error": err.Error()})
+	}
+	// NetBox owns the template's name and type. The SLA default has no
+	// column there, so this is the one field a synced template can change.
+	if catalogSourceNetbox(row.Source) {
+		row.AlarmTimeperiod = strings.TrimSpace(dto.AlarmTimeperiod)
+		if err := alarmTimeperiodAllowed(ctrl.DB, row.AlarmTimeperiod); err != nil {
+			return rejectAlarmTimeperiod(c, err)
+		}
+		if err := ctrl.DB.Save(&row).Error; err != nil {
+			return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		}
+		return c.JSON(http.StatusOK, row)
 	}
 	name := strings.TrimSpace(dto.Name)
 	if name == "" {
@@ -1854,6 +1872,10 @@ func (ctrl *Controller) ApiUpdateInterfaceTemplate(c *echo.Context) error {
 	row.Type = typ
 	row.Label = strings.TrimSpace(dto.Label)
 	row.Description = strings.TrimSpace(dto.Description)
+	row.AlarmTimeperiod = strings.TrimSpace(dto.AlarmTimeperiod)
+	if err := alarmTimeperiodAllowed(ctrl.DB, row.AlarmTimeperiod); err != nil {
+		return rejectAlarmTimeperiod(c, err)
+	}
 	if err := ctrl.DB.Save(&row).Error; err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
 	}

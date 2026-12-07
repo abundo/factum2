@@ -63,7 +63,7 @@ func customFieldSpecs(s *models.Settings) []cfSpec {
 			}},
 		{name: "alarm_interfaces", objectTypes: device, typ: cfTypeBoolean,
 			description: "If true, LibreNMS will generate alerts for all interfaces"},
-		{name: "alarm_timeperiod", objectTypes: device, typ: cfTypeSelect,
+		{name: "alarm_timeperiod", objectTypes: []string{"dcim.device", "dcim.interface"}, typ: cfTypeSelect,
 			choicesCreateOnly: true,
 			choices: [][2]string{
 				{"sla1 workhours 07-17", "sla1 workhours 07-17"},

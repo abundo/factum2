@@ -19,6 +19,7 @@ import SearchInput from '@/components/SearchInput.vue'
 import SortableColumnHeader from '@/components/SortableColumnHeader.vue'
 import { useConfirm } from '@/composables/useConfirm'
 import { useAuthStore } from '@/stores/auth'
+import { useAlarmTimeperiods } from '@/composables/useAlarmTimeperiods'
 import { useInterfaceTypes } from '@/composables/useInterfaceTypes'
 import { expandInterfaceNames } from '@/utils/interfaceNames'
 import { useSearch, valuesText } from '@/utils/search'
@@ -29,6 +30,7 @@ const toast = useToast()
 const authStore = useAuthStore()
 const { confirmDelete } = useConfirm()
 const { load: loadInterfaceTypes, typeLabel } = useInterfaceTypes()
+const { load: loadSLAs, label: slaLabel } = useAlarmTimeperiods()
 
 const items = ref([])
 const manufacturers = ref([])
@@ -60,7 +62,7 @@ const detailType = ref(null)
 const templates = ref([])
 const templatesLoading = ref(false)
 const templateFormOpen = ref(false)
-const templateForm = ref({ name: '', type: '1000base-t', label: '', description: '' })
+const templateForm = ref({ name: '', type: '1000base-t', label: '', description: '', alarm_timeperiod: '' })
 const templateEditingId = ref(null)
 const templateSaving = ref(false)
 const templateDeleting = ref(false)
@@ -308,7 +310,7 @@ function loadTemplates() {
 
 function openNewTemplate() {
   templateEditingId.value = null
-  templateForm.value = { name: '', type: '1000base-t', label: '', description: '' }
+  templateForm.value = { name: '', type: '1000base-t', label: '', description: '', alarm_timeperiod: '' }
   templateFormOpen.value = true
 }
 
@@ -319,6 +321,7 @@ function openEditTemplate(row) {
     type: row.type || 'other',
     label: row.label ?? '',
     description: row.description ?? '',
+    alarm_timeperiod: row.alarm_timeperiod ?? '',
   }
   templateFormOpen.value = true
 }
@@ -354,6 +357,7 @@ async function saveTemplate() {
     type: templateForm.value.type,
     label: templateForm.value.label.trim(),
     description: templateForm.value.description.trim(),
+    alarm_timeperiod: (templateForm.value.alarm_timeperiod || '').trim(),
   }
   try {
     if (templateEditingId.value) {
@@ -400,7 +404,7 @@ async function removeTemplate() {
 }
 
 const { search: templateSearch, filtered: filteredTemplates } = useSearch(templates, (row) =>
-  valuesText(row.name, typeLabel(row.type), row.label, row.description, row.source),
+  valuesText(row.name, typeLabel(row.type), row.label, row.description, slaLabel(row.alarm_timeperiod), row.source),
 )
 
 const templateColumns = [
@@ -409,6 +413,7 @@ const templateColumns = [
   { accessorKey: 'type', header: 'Type' },
   { accessorKey: 'label', header: 'Label' },
   { accessorKey: 'description', header: 'Description' },
+  { accessorKey: 'alarm_timeperiod', header: 'SLA' },
   { accessorKey: 'source', header: 'Source' },
 ]
 const templateSorting = ref([{ id: 'name', desc: false }])
@@ -416,6 +421,7 @@ const templateSorting = ref([{ id: 'name', desc: false }])
 onMounted(() => {
   load()
   loadInterfaceTypes()
+  loadSLAs()
 })
 </script>
 
@@ -660,6 +666,9 @@ onMounted(() => {
           </template>
           <template #type-cell="{ row }">
             <span class="whitespace-nowrap">{{ typeLabel(row.original.type) }}</span>
+          </template>
+          <template #alarm_timeperiod-cell="{ row }">
+            <span class="whitespace-nowrap">{{ slaLabel(row.original.alarm_timeperiod) }}</span>
           </template>
           <template #actions-cell="{ row }">
             <UButton

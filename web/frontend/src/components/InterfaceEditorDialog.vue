@@ -1,6 +1,7 @@
 <script setup>
 import { computed, watch } from 'vue'
 import { parseInterfaceNamePattern } from '@/utils/interfaceNames'
+import { useAlarmTimeperiods } from '@/composables/useAlarmTimeperiods'
 import { useInterfaceTypes } from '@/composables/useInterfaceTypes'
 
 defineOptions({ name: 'InterfaceEditorDialog' })
@@ -10,6 +11,8 @@ const form = defineModel('form', { type: Object })
 
 const { defaultType, load: loadTypes, typeItems } = useInterfaceTypes()
 const interfaceTypeItems = computed(() => typeItems(form.value?.type))
+const { load: loadSLAs, items: slaItemsFor } = useAlarmTimeperiods()
+const slaItems = computed(() => slaItemsFor(form.value?.alarm_timeperiod))
 
 const props = defineProps({
   title: { type: String, required: true },
@@ -26,6 +29,8 @@ const emit = defineEmits(['save', 'delete'])
 
 const fieldsLocked = computed(() => props.editing && !props.writable)
 const showDeviceFields = computed(() => props.kind === 'device')
+const showSLA = computed(() => props.kind === 'template')
+const canSave = computed(() => props.canWrite && (props.writable || props.kind === 'template'))
 
 const RANGE_HINT = 'Use Ethernet[1-48] to create many ports at once.'
 
@@ -53,6 +58,7 @@ const createLabel = computed(() => {
 
 watch(open, (isOpen) => {
   if (!isOpen) return
+  if (props.kind === 'template') loadSLAs()
   loadTypes().then(() => {
     if (props.editing || !form.value) return
     const current = form.value.type
@@ -87,6 +93,22 @@ watch(open, (isOpen) => {
         <UFormField label="Description">
           <UInput v-model="form.description" class="w-full" :disabled="fieldsLocked" />
         </UFormField>
+        <UFormField
+          v-if="showSLA"
+          label="Alarm timeperiod"
+          help="SLA written when this port is created. The list is DCIM → Alarm timeperiods."
+        >
+          <USelectMenu
+            v-model="form.alarm_timeperiod"
+            :items="slaItems"
+            value-key="value"
+            label-key="label"
+            placeholder="—"
+            clear
+            class="w-full"
+            :disabled="!canWrite"
+          />
+        </UFormField>
         <UFormField v-if="showDeviceFields" label="VRF">
           <UInput v-model="form.vrf" class="w-full" :disabled="fieldsLocked" />
         </UFormField>
@@ -108,7 +130,7 @@ watch(open, (isOpen) => {
         />
         <UButton label="Cancel" icon="i-lucide-x" variant="ghost" class="ms-auto" @click="close" />
         <UButton
-          v-if="canWrite && writable"
+          v-if="canSave"
           :label="createLabel"
           icon="i-lucide-check"
           :loading="saving"

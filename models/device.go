@@ -118,6 +118,10 @@ type Interface struct {
 	Enabled     bool   `json:"enabled"`
 	VRF         string `json:"vrf" gorm:"type:varchar(255)"`
 	CfRole      string `json:"cf_role" gorm:"type:varchar(255)"`
+	// CfAlarmTimeperiod is the interface's alarm_timeperiod custom field
+	// (the SLA choice). Copied from the device-type template when the
+	// interface is created, then owned by the NetBox interface.
+	CfAlarmTimeperiod string `json:"cf_alarm_timeperiod" gorm:"type:varchar(255)"`
 	// Type is Netbox's interface type (e.g. "1000base-t") - mirrors
 	// netboxtool.NBInterface.Type.
 	Type string `json:"type" gorm:"type:varchar(255)"`
@@ -444,24 +448,29 @@ func (d *DeviceType) BeforeDelete(tx *gorm.DB) error {
 // InterfaceTemplate is a port defined on a DeviceType (NetBox
 // dcim.InterfaceTemplate). Copied onto a device when that device is
 // created locally, and shown under DCIM → Device types.
+// AlarmTimeperiod is the default SLA for that port. NetBox templates
+// cannot store it, so it stays on this Factum row even when the rest of
+// the template is synced from NetBox.
 type InterfaceTemplate struct {
 	FactumModel
-	DeviceTypeID uint   `json:"device_type_id" gorm:"uniqueIndex:idx_interface_templates_type_name;not null"`
-	Name         string `json:"name" gorm:"uniqueIndex:idx_interface_templates_type_name;type:varchar(255);not null"`
-	Type         string `json:"type" gorm:"type:varchar(255)"`
-	Label        string `json:"label" gorm:"type:varchar(255)"`
-	Description  string `json:"description" gorm:"type:varchar(255)"`
-	Source       string `json:"source" gorm:"type:varchar(32)"`
-	NetboxID     uint   `json:"netbox_id"`
+	DeviceTypeID    uint   `json:"device_type_id" gorm:"uniqueIndex:idx_interface_templates_type_name;not null"`
+	Name            string `json:"name" gorm:"uniqueIndex:idx_interface_templates_type_name;type:varchar(255);not null"`
+	Type            string `json:"type" gorm:"type:varchar(255)"`
+	Label           string `json:"label" gorm:"type:varchar(255)"`
+	Description     string `json:"description" gorm:"type:varchar(255)"`
+	AlarmTimeperiod string `json:"alarm_timeperiod" gorm:"type:varchar(255)"`
+	Source          string `json:"source" gorm:"type:varchar(32)"`
+	NetboxID        uint   `json:"netbox_id"`
 }
 
 type InterfaceTemplateDTO struct {
-	ID           uint   `json:"id"`
-	DeviceTypeID uint   `json:"device_type_id"`
-	Name         string `json:"name"`
-	Type         string `json:"type"`
-	Label        string `json:"label"`
-	Description  string `json:"description"`
+	ID              uint   `json:"id"`
+	DeviceTypeID    uint   `json:"device_type_id"`
+	Name            string `json:"name"`
+	Type            string `json:"type"`
+	Label           string `json:"label"`
+	Description     string `json:"description"`
+	AlarmTimeperiod string `json:"alarm_timeperiod"`
 }
 
 func (t *InterfaceTemplate) BeforeCreate(tx *gorm.DB) error {
@@ -596,6 +605,44 @@ func (t *InterfaceType) BeforeCreate(tx *gorm.DB) error {
 }
 
 func (t *InterfaceType) BeforeUpdate(tx *gorm.DB) error {
+	t.Value = strings.TrimSpace(t.Value)
+	if strings.TrimSpace(t.Label) == "" {
+		t.Label = t.Value
+	}
+	return nil
+}
+
+// AlarmTimeperiodChoice is one value of the NetBox custom field
+// alarm_timeperiod. Full sync copies the field's choice set. Factum-local
+// rows are added in the GUI when NetBox integration is off. Value is what
+// a template, interface, or device stores.
+type AlarmTimeperiodChoice struct {
+	FactumModel
+	Value     string `json:"value" gorm:"type:varchar(255);uniqueIndex;not null"`
+	Label     string `json:"label" gorm:"type:varchar(255);not null"`
+	Source    string `json:"source" gorm:"type:varchar(32)"`
+	SortOrder int    `json:"sort_order"`
+}
+
+type AlarmTimeperiodChoiceDTO struct {
+	ID        uint   `json:"id"`
+	Value     string `json:"value"`
+	Label     string `json:"label"`
+	SortOrder int    `json:"sort_order"`
+}
+
+func (t *AlarmTimeperiodChoice) BeforeCreate(tx *gorm.DB) error {
+	t.Value = strings.TrimSpace(t.Value)
+	if strings.TrimSpace(t.Label) == "" {
+		t.Label = t.Value
+	}
+	if t.Source == "" {
+		t.Source = "factum"
+	}
+	return nil
+}
+
+func (t *AlarmTimeperiodChoice) BeforeUpdate(tx *gorm.DB) error {
 	t.Value = strings.TrimSpace(t.Value)
 	if strings.TrimSpace(t.Label) == "" {
 		t.Label = t.Value

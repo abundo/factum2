@@ -67,6 +67,13 @@ here; NetBox-synced rows are read-only. Deleting a type that is still
 used on a port is refused. Renaming a Factum type's value updates
 existing ports and templates.
 
+**DCIM → Alarm timeperiods** is the SLA list for a device-type interface
+template. A full NetBox sync loads the choices of the NetBox
+`alarm_timeperiod` custom field. While NetBox integration is enabled,
+add or change a choice in NetBox. While it is disabled, add choices
+here. NetBox-synced rows stay read-only. A choice still used on a
+template, an interface, or a device cannot be deleted.
+
 **DCIM → Interfaces** lists every device interface, whether it came from
 NetBox or was created in Factum. Add ports on a local device from that
 page or from the device's Interfaces dialog. When creating, a name like
@@ -82,9 +89,13 @@ the Factum type. Clearing the default in NetBox clears it here.
 VLAN and Oxidized tabs are device-only. The
 Interfaces tab holds port templates for that type (synced from NetBox, or
 created locally). Range names such as `Ethernet[1-48]` create one template
-per expanded name. Creating a local device copies those templates onto it.
-Adding a template also adds the port to existing local devices of that type
-that do not already have that name.
+per expanded name. **Alarm timeperiod** on a template is the SLA copied
+onto that port when Factum or device-sync creates the interface. It can be
+set on a NetBox-synced template; NetBox itself has nowhere to store it.
+The value is one of **DCIM → Alarm timeperiods**. Creating a
+local device copies those templates onto it. Adding a template also adds
+the port to existing local devices of that type that do not already have
+that name.
 
 Local devices can be edited and deleted from the device detail dialog.
 Every field on that form is writable for a Factum-created device, including

@@ -1504,6 +1504,60 @@ func (nb *NetboxClient) RequireCustomField(name string, objectTypes ...string) e
 	return nil
 }
 
+// NamedChoice is one select value and the label NetBox shows for it.
+type NamedChoice struct {
+	Value string
+	Label string
+}
+
+// GetAlarmTimeperiodChoices returns the extra choices of the choice set
+// attached to the alarm_timeperiod custom field. A missing field or a
+// field with no choice set returns nil, nil.
+func (nb *NetboxClient) GetAlarmTimeperiodChoices() ([]NamedChoice, error) {
+	cf, err := nb.GetCustomField("alarm_timeperiod")
+	if err != nil {
+		return nil, err
+	}
+	if cf == nil || cf.ChoiceSetID == 0 {
+		return nil, nil
+	}
+	var set struct {
+		ExtraChoices any `json:"extra_choices"`
+	}
+	path := "/api/extras/custom-field-choice-sets/" + strconv.FormatUint(uint64(cf.ChoiceSetID), 10) + "/"
+	if err := nb.restGet(path, &set); err != nil {
+		return nil, err
+	}
+	return namedChoicesFromPairs(set.ExtraChoices), nil
+}
+
+func namedChoicesFromPairs(raw any) []NamedChoice {
+	list, ok := raw.([]any)
+	if !ok {
+		return nil
+	}
+	out := make([]NamedChoice, 0, len(list))
+	for _, item := range list {
+		pair, ok := item.([]any)
+		if !ok || len(pair) < 1 {
+			continue
+		}
+		val, _ := pair[0].(string)
+		val = strings.TrimSpace(val)
+		if val == "" {
+			continue
+		}
+		label := val
+		if len(pair) > 1 {
+			if lab, ok := pair[1].(string); ok && strings.TrimSpace(lab) != "" {
+				label = strings.TrimSpace(lab)
+			}
+		}
+		out = append(out, NamedChoice{Value: val, Label: label})
+	}
+	return out
+}
+
 // ---------------------------------------------------------------------------
 //  Device Type
 // ---------------------------------------------------------------------------

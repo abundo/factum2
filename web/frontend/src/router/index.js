@@ -109,6 +109,12 @@ const router = createRouter({
           component: () => import('@/views/dcim/InterfaceTypeList.vue'),
         },
         {
+          path: '/dcim/alarm-timeperiods',
+          name: 'dcim-alarm-timeperiods',
+          meta: { title: 'Alarm timeperiods', requiresRead: true },
+          component: () => import('@/views/dcim/AlarmTimeperiodList.vue'),
+        },
+        {
           path: '/dcim/manufacturers',
           name: 'dcim-manufacturers',
           meta: { title: 'Manufacturers', requiresRead: true },

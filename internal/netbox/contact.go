@@ -91,6 +91,12 @@ func customFieldString(fields map[string]any, key string) string {
 	switch v := fields[key].(type) {
 	case string:
 		return v
+	case map[string]any:
+		// A selection field may arrive as {"value": "...", "label": "..."}.
+		if s, ok := v["value"].(string); ok {
+			return s
+		}
+		return ""
 	case float64:
 		if v == float64(int64(v)) {
 			return strconv.FormatInt(int64(v), 10)

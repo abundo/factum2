@@ -30,6 +30,14 @@ type remoteConfigResponse struct {
 	ServiceSources *[]string                        `json:"service_sources"`
 	Workers        int                              `json:"workers"`
 	Auth           map[string]remoteConfigAuthEntry `json:"auth"`
+	TemplateSLAs   []remoteTemplateSLA              `json:"template_slas"`
+}
+
+// remoteTemplateSLA mirrors web.DeviceSyncTemplateSLA.
+type remoteTemplateSLA struct {
+	DeviceTypeID    uint   `json:"device_type_id"`
+	Name            string `json:"name"`
+	AlarmTimeperiod string `json:"alarm_timeperiod"`
 }
 
 // FetchRemoteConfig pulls internal/device-sync's config from the primary,
@@ -47,6 +55,14 @@ func FetchRemoteConfig(factumConfig *util.ConfigFactum) (*util.ConfigDeviceSync,
 			SNMPCommunity: entry.SNMPCommunity,
 		}
 	}
+	slas := make([]util.TemplateSLA, 0, len(remote.TemplateSLAs))
+	for _, row := range remote.TemplateSLAs {
+		slas = append(slas, util.TemplateSLA{
+			DeviceTypeID:    row.DeviceTypeID,
+			Name:            row.Name,
+			AlarmTimeperiod: row.AlarmTimeperiod,
+		})
+	}
 	return &util.ConfigDeviceSync{
 		CommonConfig:   remote.CommonConfig,
 		VRFInGlobal:    remote.VRFInGlobal,
@@ -57,5 +73,6 @@ func FetchRemoteConfig(factumConfig *util.ConfigFactum) (*util.ConfigDeviceSync,
 		ServiceSources: remote.ServiceSources,
 		Workers:        remote.Workers,
 		Auth:           auth,
+		TemplateSLAs:   slas,
 	}, nil
 }

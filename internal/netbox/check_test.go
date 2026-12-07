@@ -196,7 +196,7 @@ func allDeviceCFs() map[string]*netboxtool.NBCustomField {
 	}
 	dev := []string{"dcim.device"}
 	add("alarm_destination", "select", dev)
-	add("alarm_timeperiod", "select", dev)
+	add("alarm_timeperiod", "select", []string{"dcim.device", "dcim.interface"})
 	add("alarm_interfaces", "boolean", dev)
 	add("additional_name", "text", dev)
 	add("backup_oxidized", "boolean", dev)

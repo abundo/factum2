@@ -129,3 +129,19 @@ export function updateInterfaceType(id, payload) {
 export function deleteInterfaceType(id) {
   return http.delete(`/dcim/interface-types/${id}`).then((res) => res.data)
 }
+
+export function getAlarmTimeperiods() {
+  return http.get('/dcim/alarm-timeperiods').then((res) => res.data)
+}
+
+export function createAlarmTimeperiod(payload) {
+  return http.post('/dcim/alarm-timeperiods', payload).then((res) => res.data)
+}
+
+export function updateAlarmTimeperiod(id, payload) {
+  return http.put(`/dcim/alarm-timeperiods/${id}`, payload).then((res) => res.data)
+}
+
+export function deleteAlarmTimeperiod(id) {
+  return http.delete(`/dcim/alarm-timeperiods/${id}`).then((res) => res.data)
+}

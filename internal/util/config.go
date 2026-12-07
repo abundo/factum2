@@ -230,6 +230,17 @@ type ConfigDeviceSync struct {
 	// models.DefaultDeviceSyncWorkers.
 	Workers int
 	Auth    map[string]ConfigDeviceSyncAuth
+	// TemplateSLAs is the per-port alarm_timeperiod default from Factum
+	// interface templates. Device-sync writes it when it creates the
+	// matching interface. Empty means no default.
+	TemplateSLAs []TemplateSLA
+}
+
+// TemplateSLA is one interface template's alarm_timeperiod default.
+type TemplateSLA struct {
+	DeviceTypeID    uint
+	Name            string
+	AlarmTimeperiod string
 }
 
 // ConfigLibrenms is a runtime-only DTO, not part of ConfigRoot - same

@@ -373,6 +373,13 @@ func GUI(p *GuiParams) error {
 	api.POST("/dcim/interface-types", ctrl.ApiCreateInterfaceType, ctrl.RequireAPIAuth, ctrl.RequireWrite)
 	api.PUT("/dcim/interface-types/:id", ctrl.guardFactumCatalog("interface type", ctrl.ApiUpdateInterfaceType), ctrl.RequireAPIAuth, ctrl.RequireWrite)
 	api.DELETE("/dcim/interface-types/:id", ctrl.guardFactumCatalog("interface type", ctrl.ApiDeleteInterfaceType), ctrl.RequireAPIAuth, ctrl.RequireWrite)
+
+	api.GET("/dcim/alarm-timeperiods", ctrl.ApiGetAlarmTimeperiods, ctrl.RequireAPIAuth, ctrl.RequireRead)
+	api.GET("/dcim/alarm-timeperiods/:id", ctrl.ApiGetAlarmTimeperiod, ctrl.RequireAPIAuth, ctrl.RequireRead)
+	api.POST("/dcim/alarm-timeperiods", ctrl.requireNetboxOff(ctrl.ApiCreateAlarmTimeperiod), ctrl.RequireAPIAuth, ctrl.RequireWrite)
+	api.PUT("/dcim/alarm-timeperiods/:id", ctrl.requireNetboxOff(ctrl.guardFactumCatalog("alarm timeperiod", ctrl.ApiUpdateAlarmTimeperiod)), ctrl.RequireAPIAuth, ctrl.RequireWrite)
+	api.DELETE("/dcim/alarm-timeperiods/:id", ctrl.requireNetboxOff(ctrl.guardFactumCatalog("alarm timeperiod", ctrl.ApiDeleteAlarmTimeperiod)), ctrl.RequireAPIAuth, ctrl.RequireWrite)
+
 	api.GET("/dcim/racks", ctrl.ApiDCIMRacksList, ctrl.RequireAPIAuth, ctrl.RequireRead)
 	api.POST("/dcim/racks", ctrl.ApiDCIMRackCreate, ctrl.RequireAPIAuth, ctrl.RequireWrite)
 	api.PUT("/dcim/racks/:id", ctrl.ApiDCIMRackUpdate, ctrl.RequireAPIAuth, ctrl.RequireWrite)

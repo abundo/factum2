@@ -201,6 +201,13 @@ func pushCreatedDeviceToNetbox(tx *gorm.DB, nb *netboxtool.NetboxClient, device 
 		if err := tx.Model(&models.Interface{}).Where("id = ?", iface.ID).Update("netbox_id", nbID).Error; err != nil {
 			return err
 		}
+		if sla := strings.TrimSpace(iface.CfAlarmTimeperiod); sla != "" {
+			if err := nb.InterfaceUpdate(int(nbID), map[string]any{
+				"custom_fields": map[string]any{"alarm_timeperiod": sla},
+			}); err != nil {
+				return echo.NewHTTPError(http.StatusBadGateway, "NetBox: "+err.Error())
+			}
+		}
 		ifaceNetbox[iface.ID] = nbID
 	}
 
