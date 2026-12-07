@@ -57,7 +57,10 @@ type NetboxAPI interface {
 
 // NetboxMgr wraps NetboxAPI with netboxtool's optional Cache (so repeated
 // device-type lookups within one sync run don't re-fetch) and emits a
-// jobevent.Reporter line for every change made. Device/interface/address
+// jobevent.Reporter line for each NetBox create, delete, and non-interface
+// update. A successful update of an existing interface is not logged: a
+// full sync would otherwise print one line per interface. The run's
+// NetBox write count still includes those updates. Device/interface/address
 // reads no longer go through NetboxMgr at all - see DeviceSync.factum -
 // this is now purely the Netbox write path plus device-type template
 // lookups.
@@ -196,14 +199,12 @@ func (m *NetboxMgr) CreateInterface(device *models.Device, iface *drivers.Interf
 }
 
 // UpdateInterface applies changes (field -> new value) to an existing
-// interface.
+// interface. A successful update is quiet; the caller already decided the
+// values differ, and printing each one floods a full sync.
 func (m *NetboxMgr) UpdateInterface(device *models.Device, iface *models.Interface, changes map[string]any) error {
 	if err := m.api.InterfaceUpdate(int(iface.NetboxID), changes); err != nil {
 		m.reporter.Emit(jobevent.Error, "%s: update interface %s: %v", device.Name, iface.Name, err)
 		return err
-	}
-	for field, value := range changes {
-		m.reporter.Emit(jobevent.Info, "%s: interface %s: %s -> %v", device.Name, iface.Name, field, value)
 	}
 	return nil
 }

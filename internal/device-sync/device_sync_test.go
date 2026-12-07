@@ -2016,6 +2016,30 @@ func TestIbosSyncLeavesInventory(t *testing.T) {
 	if !strings.Contains(joined, "inventory is managed elsewhere") {
 		t.Fatalf("missing inventory notice:\n%s", joined)
 	}
+	if strings.Contains(joined, "connecting") || strings.Contains(joined, "connected ") {
+		t.Fatalf("connect progress should stay quiet:\n%s", joined)
+	}
+}
+
+func TestUpdateInterfaceDoesNotLogEachField(t *testing.T) {
+	fake := newFakeNetboxAPI()
+	reporter := &testReporter{}
+	nb := NewNetboxMgr(fake, reporter)
+	err := nb.UpdateInterface(&models.Device{Name: "sw1"}, &models.Interface{NetboxID: 10, Name: "Gi1"}, map[string]any{
+		"description": "uplink",
+		"vrf":         map[string]string{"name": "MGMT"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fake.updatedInterfaces) != 1 {
+		t.Fatalf("updates = %d, want 1", len(fake.updatedInterfaces))
+	}
+	for _, line := range reporter.lines {
+		if strings.HasPrefix(line, "info:") {
+			t.Errorf("interface update logged %q", line)
+		}
+	}
 }
 
 // ----- prefixes -----

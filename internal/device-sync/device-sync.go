@@ -195,9 +195,6 @@ func (ds *DeviceSync) run() error {
 		ds.reporter.Emit(jobevent.Warning, "device-sync: no devices selected: %s", formatSkipCounts(skipped))
 	}
 	ds.connectDevices(toConnect)
-	if len(toConnect) > 0 {
-		ds.reporter.Emit(jobevent.Info, "device-sync: connected %d of %d", len(ds.pairs), len(toConnect))
-	}
 
 	// VLAN group, resolved once up front (not per device) - every VLAN-
 	// touching phase below no-ops if VlanGroupName is unset, making VLAN
@@ -422,7 +419,6 @@ func (ds *DeviceSync) connectDevices(devices []*models.Device) {
 // the full snapshot from factum before using it, since that's the one place
 // in the run a full per-device fetch happens (see ds.factumDevice).
 func (ds *DeviceSync) connectDevice(nbDevice *models.Device) *devicePair {
-	ds.reporter.Emit(jobevent.Info, "%s: connecting", nbDevice.Name)
 	slog.Debug("connect", "device", nbDevice.Name)
 	full, err := ds.factumDevice(nbDevice.Name)
 	if err != nil {

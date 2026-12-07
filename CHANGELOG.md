@@ -3,6 +3,15 @@
 The major changes in each release. A release's notes on GitHub are its section
 here (`dev/release-notes.sh`); the full list is `git log <previous tag>..<tag>`.
 
+## Unreleased
+
+### Changed
+
+- Device sync no longer prints `connecting` for each device, or a line for
+  each interface whose fields were updated. It still prints when the run
+  starts and how many NetBox writes it made, plus warnings, errors, and
+  NetBox creates, deletes, and other changes.
+
 ## v1.7.0
 
 ### New
