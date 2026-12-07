@@ -1,12 +1,10 @@
 // Overview vs street-level drawing for the network map.
 // Below SITE_DETAIL_ZOOM, devices that share a real site become one marker
-// named for that site. At street level the map draws every device again.
-// The margin keeps a zoom gesture from flipping the mode on every wheel tick
-// while the level sits on the boundary.
+// named for that site. At that zoom and closer the map draws every device.
+// The switch is the same level in both directions.
 
 export const SITE_DETAIL_ZOOM = 14
-const CLUSTER_HYSTERESIS = 0.35
-// Comfortably past the exit threshold, so a click or a "show this device"
+// Comfortably past the detail zoom, so a click or a "show this device"
 // pan actually leaves the site marker and draws the devices.
 export const SITE_OPEN_ZOOM = 15
 
@@ -52,9 +50,10 @@ export function siteRingRadiusDeg(n, latitude, zoom) {
   return (radiusPx * metersPerPixel) / METERS_PER_DEG_LAT
 }
 
-export function clusterModeForZoom(clustered, zoom) {
-  if (clustered) return zoom < SITE_DETAIL_ZOOM + CLUSTER_HYSTERESIS
-  return zoom < SITE_DETAIL_ZOOM - CLUSTER_HYSTERESIS
+// True while the map should draw one marker per site. Crossing
+// SITE_DETAIL_ZOOM either way flips on that same level.
+export function clusterModeForZoom(zoom) {
+  return zoom < SITE_DETAIL_ZOOM
 }
 
 export function isPlaceholderSite(name) {

@@ -726,7 +726,7 @@ function openCluster(cluster) {
 
 function onMapZoom() {
   if (!map) return
-  const next = clusterModeForZoom(clusterSites.value, map.getZoom())
+  const next = clusterModeForZoom(map.getZoom())
   const modeChanged = next !== clusterSites.value
   if (modeChanged) clusterSites.value = next
   // The ring is a fixed screen size, so its ground radius has to be laid

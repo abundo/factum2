@@ -59,13 +59,10 @@ test('a site with more devices gets a larger ring', () => {
   }
 })
 
-test('cluster mode stays put across the zoom boundary', () => {
-  assert.equal(clusterModeForZoom(true, SITE_DETAIL_ZOOM), true)
-  assert.equal(clusterModeForZoom(true, SITE_DETAIL_ZOOM + 0.2), true)
-  assert.equal(clusterModeForZoom(true, SITE_DETAIL_ZOOM + 0.35), false)
-  assert.equal(clusterModeForZoom(false, SITE_DETAIL_ZOOM), false)
-  assert.equal(clusterModeForZoom(false, SITE_DETAIL_ZOOM - 0.2), false)
-  assert.equal(clusterModeForZoom(false, SITE_DETAIL_ZOOM - 0.36), true)
+test('cluster mode flips at the detail zoom in both directions', () => {
+  assert.equal(clusterModeForZoom(SITE_DETAIL_ZOOM - 0.01), true)
+  assert.equal(clusterModeForZoom(SITE_DETAIL_ZOOM), false)
+  assert.equal(clusterModeForZoom(SITE_DETAIL_ZOOM + 0.01), false)
 })
 
 test('offline outranks active when a site is one marker', () => {
