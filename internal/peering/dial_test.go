@@ -40,6 +40,9 @@ func TestDialRefusesPrivateAndUnknown(t *testing.T) {
 	if _, err := hostForKind("custom"); !errors.Is(err, ErrUnknownSource) {
 		t.Fatalf("unknown kind err = %v", err)
 	}
+	if host, err := hostForKind("ripe"); err != nil || host != "rest.db.ripe.net" {
+		t.Fatalf("ripe host = %q err=%v", host, err)
+	}
 
 	var dialed string
 	lookup := func(context.Context, string) ([]net.IP, error) {

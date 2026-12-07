@@ -12,7 +12,7 @@ import (
 
 // Compiled hosts. Kind selects the host. A database row never supplies a URL.
 var sourceHost = map[string]string{
-	"ripe":    "rest.ripe.net",
+	"ripe":    "rest.db.ripe.net",
 	"radb":    "whois.radb.net",
 	"apnic":   "whois.apnic.net",
 	"arin":    "whois.arin.net",
