@@ -127,16 +127,22 @@ onMounted(load)
 <template>
   <div class="card">
     <div class="flex flex-wrap gap-2 items-center justify-between mb-4">
-      <h4 class="m-0">Device deletions</h4>
+      <div class="flex items-center gap-1">
+        <h4 class="m-0">Device deletions</h4>
+        <InfoPopover label="About device deletions">
+          <ul>
+            <li>Devices that would leave LibreNMS are disabled first.</li>
+            <li>The display name gets <code>(scheduled for deletion YYYY-MM-DD)</code>.</li>
+            <li>
+              They are deleted after the configured delay, or on the next sync if you queue them
+              here.
+            </li>
+            <li>Graphs and collected data are lost when the device is deleted.</li>
+          </ul>
+        </InfoPopover>
+      </div>
       <SearchInput v-model="search" />
     </div>
-
-    <p class="text-muted-color mb-4">
-      Devices that would be removed from LibreNMS are disabled first, with
-      <span class="font-mono">(scheduled for deletion YYYY-MM-DD)</span> on the display name. They
-      are deleted automatically after the configured delay, or on the next sync if you queue them
-      here. Graphs and collected data are lost when the device is actually deleted.
-    </p>
 
     <UTable
       v-model:sorting="sorting"

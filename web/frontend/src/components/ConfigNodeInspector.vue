@@ -742,11 +742,16 @@ function toggleFeature(id) {
           <UInput v-model="cliForm.description" class="w-full" />
         </div>
         <div>
-          <label class="mb-1 block font-bold">Context pattern (regex)</label>
-          <p class="text-muted-color text-sm mb-1 m-0">
-            Anchored regex. Empty or <code>global</code> matches the configure root.
-            <code>&lt;ident&gt;</code> captures a token, e.g. <code>interface &lt;name&gt;</code>.
-          </p>
+          <LabelInfo label="Context pattern (regex)">
+            <ul>
+              <li>Anchored regular expression.</li>
+              <li>Empty or <code>global</code> matches the configure root.</li>
+              <li>
+                <code>&lt;ident&gt;</code> captures a token, for example
+                <code>interface &lt;name&gt;</code>.
+              </li>
+            </ul>
+          </LabelInfo>
           <UInput
             v-model="cliForm.pattern"
             placeholder="interface &lt;name&gt; (empty = global)"
@@ -762,7 +767,15 @@ function toggleFeature(id) {
           <UInput v-model="cliForm.exit" placeholder="exit" class="w-full" />
         </div>
         <div class="flex items-center justify-between">
-          <h6 class="m-0">Features</h6>
+          <span class="inline-flex items-center gap-1">
+            <h6 class="m-0">Features</h6>
+            <InfoPopover label="About features">
+              <ul>
+                <li>Each blob is one Jet template.</li>
+                <li>Update commands are stored but hidden.</li>
+              </ul>
+            </InfoPopover>
+          </span>
           <UButton
             v-if="canWrite"
             size="sm"
@@ -771,9 +784,6 @@ function toggleFeature(id) {
             @click="addFeature"
           />
         </div>
-        <p class="text-muted-color text-sm m-0">
-          Each blob is one Jet template. Update commands are stored but hidden.
-        </p>
         <div
           v-for="feat in features"
           :key="feat.id"
@@ -884,15 +894,19 @@ function toggleFeature(id) {
       </template>
 
       <template v-if="showAssignments">
-        <p v-if="isParameter" class="text-muted-color text-sm m-0">
-          Assignments on this object apply to the parent scope and its descendants.
-        </p>
-        <p v-else class="text-muted-color text-sm m-0">
-          Prefer assigning on a parameter object. Saving here still remaps onto the reserved
-          parameters child.
-        </p>
         <div class="flex items-center justify-between">
-          <h6 class="m-0">Assignments</h6>
+          <span class="inline-flex items-center gap-1">
+            <h6 class="m-0">Assignments</h6>
+            <InfoPopover label="About assignments">
+              <ul v-if="isParameter">
+                <li>Values on this object apply to the parent and its descendants.</li>
+              </ul>
+              <ul v-else>
+                <li>Assign on a parameter object.</li>
+                <li>A save here is stored on that object's parameters.</li>
+              </ul>
+            </InfoPopover>
+          </span>
           <UButton
             v-if="canWrite"
             size="sm"

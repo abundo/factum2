@@ -133,11 +133,16 @@ onMounted(load)
   <div class="card">
     <div class="flex items-center justify-between mb-4">
       <div>
-        <div class="font-semibold text-lg">DNSSEC policies</div>
-        <p class="text-muted-color text-sm">
-          BIND dnssec-policy attached to a DNS template. factum2-dns writes the policy
-          into the zone include on sync, and dnsmgr2 emits it in named.conf.
-        </p>
+        <div class="flex items-center gap-1">
+          <div class="font-semibold text-lg">DNSSEC policies</div>
+          <InfoPopover label="About DNSSEC policies">
+            <ul>
+              <li>BIND <code>dnssec-policy</code> attached to a DNS template.</li>
+              <li>factum2-dns writes the policy into the zone include on sync.</li>
+              <li>dnsmgr2 emits it in named.conf.</li>
+            </ul>
+          </InfoPopover>
+        </div>
       </div>
       <UButton
         v-if="authStore.canWrite"
@@ -171,35 +176,35 @@ onMounted(load)
   >
     <template #body>
       <form id="dnssec-policy-form" class="space-y-3" @submit.prevent="save">
-          <UFormField label="Name">
-            <UInput v-model="form.name" class="w-full" required />
+        <UFormField label="Name">
+          <UInput v-model="form.name" class="w-full" required />
+        </UFormField>
+        <div class="grid grid-cols-2 gap-3">
+          <UFormField label="KSK lifetime">
+            <UInput v-model="form.ksk_lifetime" class="w-full" placeholder="P1y" />
           </UFormField>
-          <div class="grid grid-cols-2 gap-3">
-            <UFormField label="KSK lifetime">
-              <UInput v-model="form.ksk_lifetime" class="w-full" placeholder="P1y" />
-            </UFormField>
-            <UFormField label="KSK algorithm">
-              <USelect v-model="form.ksk_algorithm" :items="algorithmItems" class="w-full" />
-            </UFormField>
-            <UFormField label="ZSK lifetime">
-              <UInput v-model="form.zsk_lifetime" class="w-full" placeholder="30d" />
-            </UFormField>
-            <UFormField label="ZSK algorithm">
-              <USelect v-model="form.zsk_algorithm" :items="algorithmItems" class="w-full" />
-            </UFormField>
-            <UFormField label="purge-keys">
-              <UInput v-model="form.purge_keys" class="w-full" placeholder="365" />
-            </UFormField>
-            <UFormField label="signatures-validity">
-              <UInput v-model="form.signatures_validity" class="w-full" placeholder="30d" />
-            </UFormField>
-            <UFormField label="signatures-validity-dnskey">
-              <UInput v-model="form.signatures_validity_dnskey" class="w-full" placeholder="30d" />
-            </UFormField>
-            <UFormField label="signatures-refresh">
-              <UInput v-model="form.signatures_refresh" class="w-full" placeholder="20d" />
-            </UFormField>
-          </div>
+          <UFormField label="KSK algorithm">
+            <USelect v-model="form.ksk_algorithm" :items="algorithmItems" class="w-full" />
+          </UFormField>
+          <UFormField label="ZSK lifetime">
+            <UInput v-model="form.zsk_lifetime" class="w-full" placeholder="30d" />
+          </UFormField>
+          <UFormField label="ZSK algorithm">
+            <USelect v-model="form.zsk_algorithm" :items="algorithmItems" class="w-full" />
+          </UFormField>
+          <UFormField label="purge-keys">
+            <UInput v-model="form.purge_keys" class="w-full" placeholder="365" />
+          </UFormField>
+          <UFormField label="signatures-validity">
+            <UInput v-model="form.signatures_validity" class="w-full" placeholder="30d" />
+          </UFormField>
+          <UFormField label="signatures-validity-dnskey">
+            <UInput v-model="form.signatures_validity_dnskey" class="w-full" placeholder="30d" />
+          </UFormField>
+          <UFormField label="signatures-refresh">
+            <UInput v-model="form.signatures_refresh" class="w-full" placeholder="20d" />
+          </UFormField>
+        </div>
       </form>
     </template>
     <template #footer="{ close }">

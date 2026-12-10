@@ -20,10 +20,9 @@ grant all privileges on database factum2 to factum2_user;
 alter database factum2 owner to factum2_user;
 ```
 
-Schema migrations are a dedicated command (`factum2-web migrate`, goose
-SQL in the binary). They do **not** run when the GUI or a sync CLI
-starts. `install.py` applies them during install; to run them by hand,
-stop the GUI first:
+Schema updates are a separate command. They do not run when the GUI or a
+sync starts. The installer applies them. To run them by hand, stop the
+GUI first:
 
 ```sh
 sudo /opt/factum2/factum2-web migrate -f /etc/factum2/factum2.yaml
@@ -102,6 +101,3 @@ at **Documentation** (`/doc`).
   (unix on the primary, or a jump host)
 - [Admin settings](../user/settings.md) — NetBox, Lime, destinations, JWT
   is already in YAML
-
-From-source development is [DEV.md](https://github.com/abundo/factum2/blob/main/DEV.md),
-not this page.

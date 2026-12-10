@@ -333,7 +333,8 @@ function autoScrollStep() {
   }
   if (!moved) return
   measure()
-  if (deviceDrag.value) deviceDrag.value = { ...deviceDrag.value, x: lastPointer.x, y: lastPointer.y }
+  if (deviceDrag.value)
+    deviceDrag.value = { ...deviceDrag.value, x: lastPointer.x, y: lastPointer.y }
   scrollRaf = requestAnimationFrame(autoScrollStep)
 }
 
@@ -571,12 +572,18 @@ watch(drawnCables, () => nextTick(measure))
 <template>
   <div class="flex min-h-0 flex-1 flex-col gap-3">
     <div class="flex flex-wrap items-center gap-3 shrink-0">
-      <p class="text-muted text-sm m-0">
-        Connected physical interfaces only. Point at a port circle to see where it connects, and
-        click it to open that device in the next column. Drag from one device onto another to
-        create a cable, then pick one interface on each side and save. Click a cable line to change
-        or remove it.
-      </p>
+      <InfoPopover label="About cables between devices">
+        <ul>
+          <li>Connected physical interfaces only.</li>
+          <li>Point at a port circle to see where it connects.</li>
+          <li>Click a circle to open that device in the next column.</li>
+          <li>
+            Drag from one device onto another to create a cable, then pick one interface on each
+            side.
+          </li>
+          <li>Click a cable line to change or remove it.</li>
+        </ul>
+      </InfoPopover>
       <UButton
         label="Add device"
         icon="i-lucide-plus"

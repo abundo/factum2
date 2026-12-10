@@ -5,63 +5,66 @@ order: 25
 
 # Datacenter
 
-Factum can draw racks, rooms, and direct cables. Inventory that came from
-NetBox stays owned by NetBox: you can look at imported racks and mounts,
-but you cannot move them here. Factum-created racks and devices can be
-placed locally. Floor-plan drawings and graph node positions are always
-local — they survive a NetBox sync.
+Factum draws racks, rooms, and direct cables.
+
+- Inventory that came from NetBox stays owned by NetBox. Imported racks and mounts are visible here and cannot be moved.
+- Factum-created racks and devices can be placed locally.
+- Floor-plan drawings and graph node positions are always local. They survive a NetBox sync.
 
 ## Racks
 
-**Infrastructure → Racks** lists every rack. Open a row for the elevation: numbered
-rails, front and rear faces, and occupancy. Full-depth devices occupy both
-faces. Devices whose type has no height show as unknown rather than as 1U.
+**Infrastructure → Racks** lists every rack. Open a row for the elevation.
 
-Place a local device with the form (offset from the bottom of the rack, in
-U). Unmount removes the mount only; the device stays in inventory. Imported
-placements are visible and read-only — change them in NetBox, then sync.
-
-Zero-U accessories sit in a separate list. Virtual machines cannot be
-racked.
+- Rails are numbered. Front and rear faces are both shown.
+- A full-depth device occupies both faces.
+- A device type with no height shows as unknown, not as 1U.
+- Place a local device with the form. Offset is U from the bottom of the rack.
+- Unmount removes the mount only. The device stays in inventory.
+- Change an imported placement in NetBox, then sync.
+- Zero-U accessories sit in a separate list.
+- Virtual machines cannot be racked.
 
 ## Floor plans
 
-**Infrastructure → Floor plans** are drawings of a site. Create a plan or
-rename one from the list, then Edit to drag racks onto the room, snap to
-the grid, and rotate in 90° steps.
-Save/Cancel keep a draft; undo is in-session. A rejected or stale save
-keeps your draft so you can reload or reapply. Dragging a rack on the plan
-does not change which site it belongs to.
+**Infrastructure → Floor plans** are drawings of a site.
 
-From a rack on the plan, open its elevation.
+1. Create a plan, or rename one, from the list.
+2. Edit, then drag racks onto the room.
+3. Racks snap to the grid and rotate in 90° steps.
+4. Save or Cancel keeps a draft. Undo is in-session.
+5. A rejected or stale save keeps the draft so you can reload or reapply.
+
+Dragging a rack on the plan does not change which site it belongs to. From a rack on the plan, open its elevation.
 
 ## Connections
 
-**Infrastructure → Connections** has two views of **direct
-interface-to-interface cables**. It is not end-to-end tracing through
-patch panels, power, or services.
+**Infrastructure → Connections** shows **direct interface-to-interface cables**. It does not trace through patch panels, power, or services.
 
-**Between devices** is the editor. It opens on one device column and lists
-that device's connected physical interfaces (virtual ports and LAGs stay
-hidden, and ports with no cable are hidden). **Add device** appends another
-column. Each device sits in its own box. Cables between neighbouring
-columns are drawn as lines. Point at a port circle to see the device and
-interface it connects to. Click a circle to open that device in the next
-column. Drag from one device onto another to create a cable. A dialog lists
-each device's interfaces; pick one free interface on each side and save.
-Click a cable line to change the label or endpoints, or use the trash
-control to remove the cable. If both ports already exist in NetBox, Factum
-creates (and later changes or removes) the cable there too. Factum-only
-devices keep the cable local. A port that is already cabled cannot take a
-second cable.
+**Between devices** is the editor. It opens on one device column.
 
-**Graph** is the neighbourhood map. Filter by site or rack. Cables that
-leave the selected scope appear as labelled stubs. Rearranging nodes only
-stores your layout; it never creates or edits cables.
+- Connected physical interfaces are listed. Virtual ports, LAGs, and ports with no cable stay hidden.
+- **Add device** appends another column. Each device sits in its own box.
+- Cables between neighbouring columns are lines.
+- Point at a port circle to see the device and interface it connects to.
+- Click a circle to open that device in the next column.
+- Drag from one device onto another to create a cable. Pick one free interface on each side.
+- Click a cable line to change the label or the endpoints, or use the trash control to remove it.
+- If both ports already exist in NetBox, Factum creates, changes, or removes the cable there too.
+- Factum-only devices keep the cable local.
+- A port that is already cabled cannot take a second cable.
+
+**Graph** is the neighbourhood map.
+
+- Filter by site or rack.
+- Cables that leave the selected scope appear as labelled stubs.
+- Rearranging nodes stores the layout only. It does not create or edit cables.
 
 ## Device types
 
-Local device types can set height in U, whether the chassis is full
-depth, and whether the type is a VM. Height and depth drive occupancy.
-Leave height blank when you do not know it — Factum will not assume 1U.
-A VM device is not placed in a rack.
+Local device types can set:
+
+- Height in U
+- Whether the chassis is full depth
+- Whether the type is a VM
+
+Height and depth drive occupancy. Leave height blank when you do not know it. Factum does not assume 1U. A VM is not placed in a rack.

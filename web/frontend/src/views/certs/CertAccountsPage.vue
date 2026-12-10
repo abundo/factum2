@@ -140,8 +140,14 @@ watch(
   <div class="card">
     <div class="flex items-center justify-between mb-4">
       <div>
-        <div class="font-semibold text-lg">ACME accounts</div>
-        <p class="text-muted-color text-sm">Let’s Encrypt (or other ACME) accounts used by lego.</p>
+        <div class="flex items-center gap-1">
+          <div class="font-semibold text-lg">ACME accounts</div>
+          <InfoPopover label="About ACME accounts">
+            <ul>
+              <li>Let's Encrypt, or another ACME account, used by lego.</li>
+            </ul>
+          </InfoPopover>
+        </div>
       </div>
       <UButton
         v-if="authStore.canWrite"

@@ -49,6 +49,7 @@ nav:
       - Datacenter: user/datacenter.md
       - Services: user/services.md
       - Config: user/config.md
+      - Peering: user/peering.md
       - Jobs: user/jobs.md
       - DNS: user/dns.md
       - Certificates: user/certs.md
@@ -71,6 +72,8 @@ exclude_docs: |
   cfgmgmt-tree-objects.md
   cfgmgmt-service-definitions.md
   wdm-roadm-optical-model.md
+  ssh-session-service.md
+  factum2-datacenter-implementation-plan.md
   generated/**
   generated/sbom.md
 

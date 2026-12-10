@@ -21,7 +21,13 @@ const { settings, loading, saving, forbidden, loadError, save } = useSettings()
     <UAlert color="error" variant="subtle" title="Failed to load settings." />
   </div>
   <div v-else class="card">
-    <PageFormBar page :title="title">
+    <PageFormBar page>
+      <template #title>
+        <span class="inline-flex items-center gap-1">
+          {{ title }}
+          <slot name="info" />
+        </span>
+      </template>
       <UButton
         label="Save"
         icon="i-lucide-check"

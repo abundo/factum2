@@ -4,17 +4,25 @@ import SettingsFormPage from '@/components/SettingsFormPage.vue'
 </script>
 
 <template>
-  <SettingsFormPage v-slot="{ settings }" title="Common">
-    <p class="text-muted-color -mt-2">
-      Default lists for DNS, Icinga, LibreNMS, Oxidized, and Prometheus. A destination uses its own
-      list when that list has an entry, and this list when its own is empty. Ignore devices, models,
-      platforms, and manufacturers are one name per line. Ignore interfaces is one regular expression
-      per line, matched against the whole interface name. DNS omits that interface's records. Icinga
-      omits its interface check. Prometheus drops matching samples. LibreNMS turns alerting off.
-      Roles enabled is one regular expression per line. DNS, Icinga, Oxidized, and Prometheus include
-      a device when its role matches, and include every role when the list is empty. LibreNMS turns
-      alerting on for an interface whose role matches.
-    </p>
-    <DestinationFilterFields :settings="settings" prefix="common" />
+  <SettingsFormPage title="Common">
+    <template #info>
+      <InfoPopover label="About common lists">
+        <ul>
+          <li>Defaults for DNS, Icinga, LibreNMS, Oxidized, and Prometheus.</li>
+          <li>A destination uses its own list when that list has an entry.</li>
+          <li>An empty destination list uses this one.</li>
+          <li>Devices, models, platforms, and manufacturers: one name per line.</li>
+          <li>Interfaces and roles: one regular expression per line, matched whole.</li>
+          <li>A matching interface is omitted from DNS, Icinga, and Prometheus.</li>
+          <li>LibreNMS turns alerting off for a matching interface.</li>
+          <li>Roles include a device for DNS, Icinga, Oxidized, and Prometheus.</li>
+          <li>An empty role list includes every role.</li>
+          <li>LibreNMS uses the role list to turn interface alerting on.</li>
+        </ul>
+      </InfoPopover>
+    </template>
+    <template #default="{ settings }">
+      <DestinationFilterFields :settings="settings" prefix="common" />
+    </template>
   </SettingsFormPage>
 </template>

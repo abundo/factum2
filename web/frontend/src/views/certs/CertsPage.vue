@@ -22,7 +22,8 @@ const tabs = [
 ]
 
 const tab = computed({
-  get: () => (tabs.some((item) => item.value === route.query.tab) ? route.query.tab : 'certificates'),
+  get: () =>
+    tabs.some((item) => item.value === route.query.tab) ? route.query.tab : 'certificates',
   set: (value) =>
     router.replace({
       query: { ...route.query, tab: value === 'certificates' ? undefined : value },
@@ -99,7 +100,11 @@ async function submitImport() {
       color: 'success',
     })
     if (result.skipped?.length) {
-      toast.add({ title: 'Some entries were skipped', description: result.skipped.join(' '), color: 'warning' })
+      toast.add({
+        title: 'Some entries were skipped',
+        description: result.skipped.join(' '),
+        color: 'warning',
+      })
     }
   } catch (err) {
     toast.add({ title: err.response?.data?.error ?? 'Failed to import .lego.yaml', color: 'error' })
@@ -112,7 +117,13 @@ async function submitImport() {
 <template>
   <div>
     <div v-if="authStore.canWrite" class="mb-3 flex justify-end">
-      <UButton icon="i-lucide-upload" color="neutral" variant="outline" label="Import .lego.yaml" @click="openImport" />
+      <UButton
+        icon="i-lucide-upload"
+        color="neutral"
+        variant="outline"
+        label="Import .lego.yaml"
+        @click="openImport"
+      />
     </div>
     <UTabs v-model="tab" :items="tabs" :unmount-on-hide="false">
       <template #certificates>
@@ -135,10 +146,13 @@ async function submitImport() {
     <UModal v-model:open="importOpen" title="Import .lego.yaml" :dismissible="false">
       <template #body>
         <div :key="importKey" class="space-y-3">
-          <p class="text-muted-color text-sm">
-            Adds or updates accounts, challenges, and certificates by name. Rows that are not in
-            the file are left as they are. Only RFC2136 DNS-01 challenges are imported.
-          </p>
+          <InfoPopover label="About import">
+            <ul>
+              <li>Adds or updates accounts, challenges, and certificates by name.</li>
+              <li>Rows that are not in the file stay as they are.</li>
+              <li>Only RFC2136 DNS-01 challenges are imported.</li>
+            </ul>
+          </InfoPopover>
           <UFormField label=".lego.yaml" required>
             <input
               type="file"
@@ -147,20 +161,40 @@ async function submitImport() {
               @change="onYamlFile"
             />
           </UFormField>
-          <UFormField
-            label=".env (optional)"
-            help="RFC2136 credentials. Applied to every imported challenge. Without this file, credentials already stored are left as they are."
-          >
-            <input type="file" accept=".env,text/plain" class="block w-full text-sm" @change="onEnvFile" />
+          <UFormField>
+            <template #label>
+              .env (optional)
+              <InfoPopover label="About the env file">
+                <ul>
+                  <li>RFC2136 credentials.</li>
+                  <li>Applied to every imported challenge.</li>
+                  <li>Without this file, stored credentials stay as they are.</li>
+                </ul>
+              </InfoPopover>
+            </template>
+            <input
+              type="file"
+              accept=".env,text/plain"
+              class="block w-full text-sm"
+              @change="onEnvFile"
+            />
           </UFormField>
         </div>
       </template>
       <template #footer>
         <div class="flex w-full gap-2">
-          <UButton class="ms-auto" color="neutral" variant="ghost" type="button" @click="importOpen = false">
+          <UButton
+            class="ms-auto"
+            color="neutral"
+            variant="ghost"
+            type="button"
+            @click="importOpen = false"
+          >
             Cancel
           </UButton>
-          <UButton type="button" :loading="importing" :disabled="!yamlFile" @click="submitImport">Import</UButton>
+          <UButton type="button" :loading="importing" :disabled="!yamlFile" @click="submitImport"
+            >Import</UButton
+          >
         </div>
       </template>
     </UModal>

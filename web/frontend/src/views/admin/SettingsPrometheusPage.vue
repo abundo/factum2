@@ -4,79 +4,99 @@ import SettingsFormPage from '@/components/SettingsFormPage.vue'
 </script>
 
 <template>
-  <SettingsFormPage v-slot="{ settings }" title="Prometheus">
-    <div class="flex items-center gap-2">
-      <USwitch v-model="settings.prometheus_enabled" id="prometheus_enabled" />
-      <label for="prometheus_enabled" class="font-bold">Enabled</label>
-    </div>
-    <p class="text-muted-color -mt-3">
-      Writes a Prometheus file_sd JSON of SNMP targets for snmp_exporter. Devices with the NetBox
-      custom field
-      <span class="font-mono">monitor_grafana</span>
-      (and a primary IPv4) are included. The Prometheus scrape job that points at snmp_exporter is
-      not generated — only the target list.
-    </p>
-    <div>
-      <label for="prometheus_dest_file" class="block font-bold mb-3">Destination file</label>
-      <UInput
-        id="prometheus_dest_file"
-        v-model="settings.prometheus_dest_file"
-        placeholder="prometheus_dest_file"
-        class="w-full"
-      />
-      <p class="text-muted-color mt-1">
-        worker.paths key. The file_sd JSON path is set only in each worker's factum2-worker.yaml.
-        Leave blank to use prometheus_dest_file.
-      </p>
-    </div>
-    <div>
-      <label for="prometheus_reload_url" class="block font-bold mb-3">Reload URL</label>
-      <UInput
-        id="prometheus_reload_url"
-        v-model="settings.prometheus_reload_url"
-        placeholder="http://127.0.0.1:9090/-/reload"
-        class="w-full"
-      />
-      <p class="text-muted-color mt-1">
-        Optional. POSTed when the target file changes. Requires Prometheus
-        <span class="font-mono">--web.enable-lifecycle</span>. Leave empty to rely on file_sd's
-        refresh interval.
-      </p>
-    </div>
-    <div>
-      <label for="prometheus_module" class="block font-bold mb-3">snmp_exporter module</label>
-      <UInput
-        id="prometheus_module"
-        v-model="settings.prometheus_module"
-        placeholder="if_mib"
-        class="w-full"
-      />
-    </div>
-    <div>
-      <label for="prometheus_auth" class="block font-bold mb-3">snmp_exporter auth</label>
-      <UInput
-        id="prometheus_auth"
-        v-model="settings.prometheus_auth"
-        placeholder="public_v2"
-        class="w-full"
-      />
-      <p class="text-muted-color mt-1">
-        Name of an <span class="font-mono">auths:</span> entry used when a device has no NetBox
-        <span class="font-mono">snmp.community_ro</span>. A device community is written as its own
-        auth name on that target. The community string goes to
-        <span class="font-mono">worker.paths.prometheus_auths_file</span>, not into Prometheus.
-      </p>
-    </div>
-    <DestinationFilterFields :settings="settings" prefix="prometheus">
-      <template #ignore-interfaces>
-        <p class="text-muted-color mt-1">
-          A sample is dropped when its ifName, ifDescr, or ifAlias matches the whole expression.
-          <span class="font-mono">Vlan.*</span>
-          drops Vlan10. It is not stored or alerted. The next Prometheus sync rewrites the
-          <span class="font-mono">factum-if-ignore</span>
-          block in the scrape config.
-        </p>
-      </template>
-    </DestinationFilterFields>
+  <SettingsFormPage title="Prometheus">
+    <template #info>
+      <InfoPopover label="About Prometheus">
+        <ul>
+          <li>Writes a file_sd JSON of SNMP targets for snmp_exporter.</li>
+          <li>Includes devices with NetBox <code>monitor_grafana</code> and a primary IPv4.</li>
+          <li>The scrape job itself is not generated. Only the target list is.</li>
+          <li>File fields are <code>worker.paths</code> names, set in the worker YAML.</li>
+        </ul>
+      </InfoPopover>
+    </template>
+    <template #default="{ settings }">
+      <div class="flex items-center gap-2">
+        <USwitch v-model="settings.prometheus_enabled" id="prometheus_enabled" />
+        <label for="prometheus_enabled" class="font-bold">Enabled</label>
+      </div>
+      <div>
+        <LabelInfo label="Destination file" for-id="prometheus_dest_file">
+          <ul>
+            <li>Blank uses <code>prometheus_dest_file</code>.</li>
+          </ul>
+        </LabelInfo>
+        <UInput
+          id="prometheus_dest_file"
+          v-model="settings.prometheus_dest_file"
+          placeholder="prometheus_dest_file"
+          class="w-full"
+        />
+      </div>
+      <div>
+        <LabelInfo label="Reload URL" for-id="prometheus_reload_url">
+          <ul>
+            <li>Optional. POSTed when the target file changes.</li>
+            <li>Needs Prometheus <code>--web.enable-lifecycle</code>.</li>
+            <li>Leave empty to wait for the file_sd refresh interval.</li>
+          </ul>
+        </LabelInfo>
+        <UInput
+          id="prometheus_reload_url"
+          v-model="settings.prometheus_reload_url"
+          placeholder="http://127.0.0.1:9090/-/reload"
+          class="w-full"
+        />
+      </div>
+      <div>
+        <label for="prometheus_module" class="block font-bold mb-3">snmp_exporter module</label>
+        <UInput
+          id="prometheus_module"
+          v-model="settings.prometheus_module"
+          placeholder="if_mib"
+          class="w-full"
+        />
+      </div>
+      <div>
+        <LabelInfo label="snmp_exporter auth" for-id="prometheus_auth">
+          <ul>
+            <li>
+              Name of an <code>auths:</code> entry used when a device has no NetBox
+              <code>snmp.community_ro</code>.
+            </li>
+            <li>A device community is written as its own auth name on that target.</li>
+            <li>
+              The community string goes to <code>worker.paths.prometheus_auths_file</code>, not into
+              Prometheus.
+            </li>
+          </ul>
+        </LabelInfo>
+        <UInput
+          id="prometheus_auth"
+          v-model="settings.prometheus_auth"
+          placeholder="public_v2"
+          class="w-full"
+        />
+      </div>
+      <DestinationFilterFields :settings="settings" prefix="prometheus">
+        <template #ignore-interfaces>
+          <div class="mt-1">
+            <InfoPopover label="About ignored interfaces">
+              <ul>
+                <li>
+                  A sample is dropped when ifName, ifDescr, or ifAlias matches the whole expression.
+                </li>
+                <li><code>Vlan.*</code> drops Vlan10.</li>
+                <li>It is not stored or alerted.</li>
+                <li>
+                  The next sync rewrites the <code>factum-if-ignore</code> block in the scrape
+                  config.
+                </li>
+              </ul>
+            </InfoPopover>
+          </div>
+        </template>
+      </DestinationFilterFields>
+    </template>
   </SettingsFormPage>
 </template>

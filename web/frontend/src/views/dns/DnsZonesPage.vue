@@ -95,10 +95,15 @@ onMounted(load)
   <div class="card">
     <div class="flex items-center justify-between mb-4">
       <div>
-        <div class="font-semibold text-lg">Zones</div>
-        <p class="text-muted-color text-sm">
-          Add, update and delete DNS zones. SOA and NS come from the DNS template.
-        </p>
+        <div class="flex items-center gap-1">
+          <div class="font-semibold text-lg">Zones</div>
+          <InfoPopover label="About zones">
+            <ul>
+              <li>Add, update, and delete DNS zones.</li>
+              <li>SOA and NS come from the DNS template.</li>
+            </ul>
+          </InfoPopover>
+        </div>
       </div>
       <UButton
         v-if="authStore.canWrite"

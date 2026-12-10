@@ -124,9 +124,14 @@ onMounted(load)
       </div>
       <SearchInput v-model="search" />
     </div>
-    <p class="text-muted text-sm mb-3">
-      Floor drawings are stored in Factum. Moving a rack on a plan does not change its site.
-    </p>
+    <div class="mb-3">
+      <InfoPopover label="About floor plans">
+        <ul>
+          <li>Drawings are stored in Factum.</li>
+          <li>Moving a rack on a plan does not change its site.</li>
+        </ul>
+      </InfoPopover>
+    </div>
     <div v-if="error" class="text-error">{{ error }}</div>
     <div v-else-if="loading" class="text-muted">Loading…</div>
     <ul v-else class="flex flex-col gap-2 overflow-auto">

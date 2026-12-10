@@ -138,10 +138,12 @@ watch(
     <template #body>
       <div class="flex flex-col gap-2 min-w-0">
         <div class="flex items-center justify-between gap-2">
-          <p class="text-muted text-sm">
-            Current IPv4 and IPv6 leases from Kea. Selecting a row copies its MAC onto the DNS
-            record.
-          </p>
+          <InfoPopover label="About DHCP leases">
+            <ul>
+              <li>Current IPv4 and IPv6 leases from Kea.</li>
+              <li>Selecting a row copies its MAC onto the DNS record.</li>
+            </ul>
+          </InfoPopover>
           <SearchInput v-model="filter" size="sm" class="w-56 shrink-0" />
         </div>
         <UTable

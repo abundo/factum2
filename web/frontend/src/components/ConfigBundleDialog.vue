@@ -284,12 +284,16 @@ async function doImport() {
   >
     <template #body>
       <div v-if="mode === 'export'" class="flex flex-col gap-4">
-        <p class="text-muted-color text-sm m-0">
-          Download service definitions, CLI objects, macros, and parameter objects as one JSON file.
-          Check a definition such as ELINE and leave related objects on to include its translation
-          CLI, the macros those templates include, and the parameter objects that assign variables
-          the templates read. Variable definitions travel with that selection.
-        </p>
+        <InfoPopover label="About export">
+          <ul>
+            <li>One JSON file of definitions, CLI objects, macros, and parameter objects.</li>
+            <li>Check a definition and leave related objects on to include its translation CLI.</li>
+            <li>
+              That also includes macros the templates use, and the parameter objects they read.
+            </li>
+            <li>Variable definitions travel with that selection.</li>
+          </ul>
+        </InfoPopover>
         <label class="flex items-start gap-2 text-sm">
           <UCheckbox v-model="related" />
           <span>Include related objects</span>
@@ -404,12 +408,17 @@ async function doImport() {
       </div>
 
       <div v-else class="flex flex-col gap-3">
-        <p class="text-muted-color text-sm m-0">
-          Objects with the same name or path are updated. CLI features, connection types, and
-          parameter assignments in the file replace what is stored on those objects. Nothing else is
-          deleted. Missing folders on a path are created. A device or service named in the path must
-          already be in the tree.
-        </p>
+        <InfoPopover label="About import">
+          <ul>
+            <li>Objects with the same name or path are updated.</li>
+            <li>
+              CLI features, connection types, and assignments in the file replace what is stored.
+            </li>
+            <li>Nothing else is deleted.</li>
+            <li>Missing folders on a path are created.</li>
+            <li>A device or service named in the path must already be in the tree.</li>
+          </ul>
+        </InfoPopover>
         <div>
           <input
             ref="fileInput"

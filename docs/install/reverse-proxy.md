@@ -6,8 +6,7 @@ process binds to loopback (`web.bind` in `/etc/factum2/factum2.yaml`;
 the example uses `127.0.0.1:8091`) so browsers and NetBox never reach it
 directly.
 
-Production login cookies set `Secure` (except `APP_ENV=development`).
-Without HTTPS in front, a browser on plain HTTP will not send them back.
+The login cookie is `Secure`. The browser sends it only over HTTPS.
 
 Operators and NetBox's webhook (`POST /api/netbox-webhook`) are the
 callers that need this HTTPS port. Worker hosts reach the API through
@@ -55,7 +54,7 @@ factum.example.com {
 
 Replace the hostname, certificate paths, and backend port to match this
 host. The certificate file must include any intermediate certs. A Let's
-Encrypt *fullchain* is that bundle:
+Encrypt _fullchain_ is that bundle:
 
 ```
 tls /etc/letsencrypt/live/factum.example.com/fullchain.pem /etc/letsencrypt/live/factum.example.com/privkey.pem

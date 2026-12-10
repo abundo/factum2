@@ -275,8 +275,11 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
       <div class="flex items-center gap-1">
         <h4 class="m-0">Sites</h4>
         <InfoPopover label="About sites">
-          Regions, sites and locations synced from NetBox appear as one site tree. You can add
-          Factum sites under any node. Right-click to add a child. NetBox-synced rows are read-only.
+          <ul>
+            <li>NetBox regions, sites, and locations appear as one site tree.</li>
+            <li>Add a Factum site under any node. Right-click to add a child.</li>
+            <li>NetBox-synced rows are read-only.</li>
+          </ul>
         </InfoPopover>
       </div>
       <div class="flex flex-wrap gap-2 items-center">

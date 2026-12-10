@@ -37,12 +37,16 @@ function copyCommit() {
 
 <template>
   <div class="card max-w-2xl">
-    <div class="font-semibold text-xl mb-2">About Factum</div>
-    <p class="text-muted-color mb-6">
-      Factum tracks network infrastructure (devices, customers, services) and syncs it with external
-      systems of record. NetBox and Lime CRM sync data into Factum; DNS, Icinga, LibreNMS, Oxidized
-      and Prometheus are synced from Factum.
-    </p>
+    <div class="mb-6 flex items-center gap-1">
+      <div class="font-semibold text-xl">About Factum</div>
+      <InfoPopover label="About Factum">
+        <ul>
+          <li>Inventory of devices, customers, and services.</li>
+          <li>NetBox and Lime sync into Factum.</li>
+          <li>DNS, Icinga, LibreNMS, Oxidized, and Prometheus are written from Factum.</li>
+        </ul>
+      </InfoPopover>
+    </div>
 
     <dl v-if="info" class="grid grid-cols-[8rem_1fr] gap-x-4 gap-y-3 text-sm items-center">
       <dt class="text-muted">Version</dt>

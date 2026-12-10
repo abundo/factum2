@@ -214,11 +214,14 @@ onMounted(() => {
       />
     </PageFormBar>
     <div class="card mb-6">
-      <div class="font-semibold text-lg mb-3">Default role</div>
-      <p class="text-muted-color mb-4">
-        Role granted to an LDAP/AD-authenticated user whose group memberships don't match any
-        mapping below.
-      </p>
+      <div class="mb-4 flex items-center gap-1">
+        <div class="font-semibold text-lg">Default role</div>
+        <InfoPopover label="About the default role">
+          <ul>
+            <li>Used when an LDAP or AD user matches no group mapping below.</li>
+          </ul>
+        </InfoPopover>
+      </div>
       <div class="w-64">
         <USelect
           id="ldap_default_role_id"

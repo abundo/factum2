@@ -550,7 +550,32 @@ onBeforeUnmount(() => {
     <UAlert color="error" variant="subtle" title="Failed to load settings." />
   </div>
   <div v-else class="card">
-    <PageFormBar page title="RADIUS">
+    <PageFormBar page>
+      <template #title>
+        <span class="inline-flex items-center gap-1">
+          RADIUS
+          <InfoPopover label="About RADIUS">
+            <ul>
+              <li>Switches use PAP and send Message-Authenticator.</li>
+              <li>
+                A user is accepted when the password binds and an LDAP group is allowed for that
+                device's NetBox role.
+              </li>
+              <li>
+                An unknown address, a disabled device, or a role with no matching group is rejected.
+              </li>
+              <li>
+                Add a <code>radius</code> entry under <code>worker.commands</code>. The command is
+                not run.
+              </li>
+              <li>Point each switch at that host, UDP 1812.</li>
+              <li>
+                The worker keeps the last policy on disk and keeps answering while Factum is down.
+              </li>
+            </ul>
+          </InfoPopover>
+        </span>
+      </template>
       <UButton
         label="Save"
         icon="i-lucide-check"
@@ -571,12 +596,6 @@ onBeforeUnmount(() => {
               />
               <label for="radius_enabled" class="font-bold">RADIUS login</label>
             </div>
-            <small class="text-muted-color -mt-4">
-              Workers with a <code>radius</code> command listen for switch and router logins and
-              bind to the OpenLDAP or Active Directory servers under Directory. factum2 is not on
-              that path: each worker keeps the last policy on disk and keeps answering while this
-              server is down.
-            </small>
             <div>
               <label for="radius_listen" class="block font-bold mb-3">Listen address</label>
               <UInput
@@ -591,9 +610,14 @@ onBeforeUnmount(() => {
               >
             </div>
             <div>
-              <label for="radius_machine_account" class="block font-bold mb-3"
-                >AD computer account</label
-              >
+              <LabelInfo label="AD computer account" for-id="radius_machine_account">
+                <ul>
+                  <li>Used only for MikroTik MS-CHAPv2.</li>
+                  <li>Create a computer account in Active Directory. Keep the trailing $.</li>
+                  <li>Empty refuses MS-CHAPv2.</li>
+                  <li>PAP logins do not use it. OpenLDAP cannot check MS-CHAPv2.</li>
+                </ul>
+              </LabelInfo>
               <UInput
                 id="radius_machine_account"
                 v-model="settings.radius_machine_account"
@@ -601,11 +625,6 @@ onBeforeUnmount(() => {
                 class="w-full"
                 :disabled="loading"
               />
-              <small class="text-muted-color">
-                Used only for MikroTik MS-CHAPv2. Create a computer account in Active Directory and
-                put its name here, with the trailing $. Leave empty to refuse MS-CHAPv2. PAP logins
-                do not use it. OpenLDAP cannot check MS-CHAPv2.
-              </small>
             </div>
             <div>
               <label for="radius_machine_password" class="block font-bold mb-3"
@@ -618,7 +637,12 @@ onBeforeUnmount(() => {
               />
             </div>
             <div>
-              <label for="radius_machine_domain" class="block font-bold mb-3">AD domain</label>
+              <LabelInfo label="AD domain" for-id="radius_machine_domain">
+                <ul>
+                  <li>NetBIOS domain of the computer account.</li>
+                  <li>Empty uses the DNS domain from the LDAP base DN.</li>
+                </ul>
+              </LabelInfo>
               <UInput
                 id="radius_machine_domain"
                 v-model="settings.radius_machine_domain"
@@ -626,15 +650,24 @@ onBeforeUnmount(() => {
                 class="w-full"
                 :disabled="loading"
               />
-              <small class="text-muted-color">
-                NetBIOS domain of the computer account. Empty uses the DNS domain from the LDAP base
-                DN.
-              </small>
             </div>
           </div>
           <div>
             <div class="flex flex-wrap items-center gap-2 mb-3">
-              <span class="font-bold">Accept attributes</span>
+              <LabelInfo label="Accept attributes" inline>
+                <ul>
+                  <li>Added to every Access-Accept.</li>
+                  <li>A switch uses the attributes it knows and ignores the rest.</li>
+                  <li>Turn off Send to keep a row without sending it.</li>
+                  <li>Comments are stored and are not sent. A comment row has no attribute.</li>
+                  <li>Repeat a name to send it twice.</li>
+                  <li>
+                    <code>26.&lt;vendor&gt;.&lt;type&gt;</code> sends an attribute that is not in
+                    the built-in list.
+                  </li>
+                  <li>Remove every row and save to send none.</li>
+                </ul>
+              </LabelInfo>
               <UButton
                 label="Add attribute"
                 icon="i-lucide-plus"
@@ -753,25 +786,6 @@ onBeforeUnmount(() => {
                 </template>
               </UTable>
             </div>
-            <small class="text-muted-color">
-              Added to every Access-Accept. A switch uses the attributes it knows and ignores the
-              rest. Turn off Send to keep a row without sending it. Comments are stored with the row
-              and are not sent. A comment row has no attribute. Repeat a name to send it twice.
-              <code>26.&lt;vendor&gt;.&lt;type&gt;</code> sends an attribute that is not in the
-              built-in list. Remove every row and save to send none.
-            </small>
-          </div>
-          <div class="text-sm text-muted-color flex flex-col gap-2">
-            <p>
-              Switches must use PAP and send Message-Authenticator. A user is accepted only when the
-              password binds and one of their LDAP groups is allowed for that device's NetBox role.
-              An unknown address, a disabled device, or a role with no matching group is rejected.
-            </p>
-            <p>
-              On the worker, add a <code>radius</code> entry under <code>worker.commands</code>. The
-              command itself is not run; it marks the host as a RADIUS listener. Point each switch
-              at that host, port 1812.
-            </p>
           </div>
         </div>
       </template>
@@ -786,10 +800,12 @@ onBeforeUnmount(() => {
               size="sm"
               @click="openClient"
             />
-            <small class="text-muted-color">
-              The address is the IP the switch sends from. It must also be an address on that device
-              in NetBox.
-            </small>
+            <InfoPopover label="About RADIUS clients">
+              <ul>
+                <li>The address is the IP the switch sends from.</li>
+                <li>It must also be an address on that device in NetBox.</li>
+              </ul>
+            </InfoPopover>
           </div>
           <UAlert
             v-if="clientsError"

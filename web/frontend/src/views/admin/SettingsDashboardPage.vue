@@ -178,14 +178,17 @@ onMounted(loadLinks)
       <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
         <div class="flex items-center gap-2">
           <h4 class="m-0 font-semibold text-lg">Dashboard links</h4>
+          <InfoPopover label="About dashboard links">
+            <ul>
+              <li>Shortcuts on the home page.</li>
+              <li>Grouped by the Group field.</li>
+              <li>Drag the handle to reorder.</li>
+            </ul>
+          </InfoPopover>
           <UButton label="New" icon="i-lucide-plus" color="neutral" @click="openNew" />
         </div>
         <SearchInput v-model="search" class="w-64" />
       </div>
-      <p class="text-muted-color mb-4">
-        Shortcuts shown on the dashboard, grouped by "Group". Drag the handle to reorder.
-      </p>
-
       <div v-if="loading" class="text-muted-color py-4">Loading...</div>
       <div v-else-if="error" class="text-muted-color py-4">{{ error }}</div>
       <div v-else-if="!links.length" class="text-muted-color py-4">No links found.</div>
@@ -212,11 +215,7 @@ onMounted(loadLinks)
               />
             </div>
             <div class="table-cell align-middle py-5 pr-10">
-              <img
-                v-if="element.icon"
-                :src="element.icon"
-                class="size-15 rounded object-contain"
-              />
+              <img v-if="element.icon" :src="element.icon" class="size-15 rounded object-contain" />
               <UIcon v-else name="i-lucide-link" class="size-15 text-muted-color" />
             </div>
             <div class="table-cell align-middle py-3 pr-3">
@@ -263,7 +262,9 @@ onMounted(loadLinks)
           <datalist id="link-group-options">
             <option v-for="g in groupOptions" :key="g" :value="g" />
           </datalist>
-          <small v-if="submitted && !link.group?.trim()" class="text-red-500">Group is required.</small>
+          <small v-if="submitted && !link.group?.trim()" class="text-red-500"
+            >Group is required.</small
+          >
         </UFormField>
         <UFormField label="Name">
           <UInput
@@ -272,7 +273,9 @@ onMounted(loadLinks)
             :highlight="submitted && !link.name?.trim()"
             class="w-full"
           />
-          <small v-if="submitted && !link.name?.trim()" class="text-red-500">Name is required.</small>
+          <small v-if="submitted && !link.name?.trim()" class="text-red-500"
+            >Name is required.</small
+          >
         </UFormField>
         <UFormField label="URL">
           <UInput

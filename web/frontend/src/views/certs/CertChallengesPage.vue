@@ -136,11 +136,15 @@ watch(
   <div class="card">
     <div class="flex items-center justify-between mb-4">
       <div>
-        <div class="font-semibold text-lg">DNS-01 challenges</div>
-        <p class="text-muted-color text-sm">
-          RFC2136 dynamic updates for Let’s Encrypt DNS-01. Credentials go into the lego .env on
-          sync.
-        </p>
+        <div class="flex items-center gap-1">
+          <div class="font-semibold text-lg">DNS-01 challenges</div>
+          <InfoPopover label="About DNS-01 challenges">
+            <ul>
+              <li>RFC2136 dynamic updates for DNS-01.</li>
+              <li>Credentials are written to the lego .env on sync.</li>
+            </ul>
+          </InfoPopover>
+        </div>
       </div>
       <UButton
         v-if="authStore.canWrite"

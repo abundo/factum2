@@ -141,51 +141,66 @@ function testEmail() {
               id="organization_enabled"
               @update:model-value="settings.organization_enabled = $event"
             />
-            <label for="organization_enabled" class="font-bold">Organization</label>
+            <LabelInfo label="Organization" for-id="organization_enabled" inline>
+              <ul>
+                <li>Customers, contacts, and sites.</li>
+                <li>Off by default.</li>
+                <li>Turning it off hides the menu. Data stays.</li>
+              </ul>
+            </LabelInfo>
           </div>
-          <small class="text-muted-color -mt-4"
-            >Customers, contacts and sites. Off by default. Turning this off hides those menu
-            entries; it does not delete any data.</small
-          >
           <div class="flex items-center gap-2">
             <USwitch
               :model-value="!!settings.optical_enabled"
               id="optical_enabled"
               @update:model-value="settings.optical_enabled = $event"
             />
-            <label for="optical_enabled" class="font-bold">Optical / WDM modeling</label>
+            <LabelInfo label="Optical / WDM modeling" for-id="optical_enabled" inline>
+              <ul>
+                <li>
+                  ROADM and transponder inventory, wavelength and dark-fiber paths, maintenance
+                  impact.
+                </li>
+                <li>Off by default. Packet-only sites never see those screens.</li>
+              </ul>
+            </LabelInfo>
           </div>
-          <small class="text-muted-color -mt-4"
-            >ROADM, transponder/muxponder, wavelength and dark-fiber paths, maintenance impact. Off
-            by default — packet-only deployments never see those screens.</small
-          >
           <div class="flex items-center gap-2">
             <USwitch
               :model-value="!!settings.ipam_enabled"
               id="ipam_enabled"
               @update:model-value="settings.ipam_enabled = $event"
             />
-            <label for="ipam_enabled" class="font-bold">IP address management</label>
+            <LabelInfo label="IP address management" for-id="ipam_enabled" inline>
+              <ul>
+                <li>Namespaces, VRFs, and prefix allocation.</li>
+                <li>Off by default.</li>
+                <li>Turning it off hides the UI. IPAM data stays.</li>
+              </ul>
+            </LabelInfo>
           </div>
-          <small class="text-muted-color -mt-4"
-            >Namespaces, VRFs and prefix allocation. Off by default. Turning this off hides the UI;
-            it does not delete any IPAM data.</small
-          >
           <div class="flex items-center gap-2">
             <USwitch
               :model-value="!!settings.dns_zones_enabled"
               id="dns_zones_enabled"
               @update:model-value="settings.dns_zones_enabled = $event"
             />
-            <label for="dns_zones_enabled" class="font-bold">DNS zone editor</label>
+            <LabelInfo label="DNS zone editor" for-id="dns_zones_enabled" inline>
+              <ul>
+                <li>Zones, DNS templates, SOA templates, and DNSSEC policies.</li>
+                <li>Off by default.</li>
+                <li>Turning it off hides the UI. DNS data stays.</li>
+                <li>Device-record sync stays on Destinations → DNS.</li>
+              </ul>
+            </LabelInfo>
           </div>
-          <small class="text-muted-color -mt-4"
-            >Zones, DNS templates, SOA templates and DNSSEC policies. Off by default. Turning this
-            off hides the UI; it does not delete any DNS data. Device-record sync stays on
-            Destinations → DNS.</small
-          >
           <div>
-            <label class="block font-bold mb-3">Header logo</label>
+            <LabelInfo label="Header logo">
+              <ul>
+                <li>Shown to the right of the Factum wordmark.</li>
+                <li>Optional. Max 300 KB.</li>
+              </ul>
+            </LabelInfo>
             <div class="flex items-center gap-3">
               <img
                 v-if="settings.brand_logo"
@@ -211,12 +226,14 @@ function testEmail() {
                 @click="removeLogo"
               />
             </div>
-            <small class="text-muted-color"
-              >Shown to the right of the Factum wordmark in the header. Optional. Max 300 KB.</small
-            >
           </div>
           <div>
-            <label for="brand_text" class="block font-bold mb-3">Header text</label>
+            <LabelInfo label="Header text" for-id="brand_text">
+              <ul>
+                <li>Optional label next to the header logo.</li>
+                <li>AbundoPortal can show the same branding.</li>
+              </ul>
+            </LabelInfo>
             <UInput
               id="brand_text"
               v-model="settings.brand_text"
@@ -224,10 +241,6 @@ function testEmail() {
               placeholder="e.g. Acme Energy"
               class="w-full"
             />
-            <small class="text-muted-color"
-              >Optional label next to the header logo. AbundoPortal can show the same
-              branding.</small
-            >
           </div>
           <div>
             <label for="factum_api_token" class="block font-bold mb-3">API token</label>
@@ -238,20 +251,31 @@ function testEmail() {
             <UInput id="default_domain" v-model="settings.default_domain" class="w-full" />
           </div>
           <div>
-            <label for="public_base_url" class="block font-bold mb-3">Public URL</label>
+            <LabelInfo label="Public URL" for-id="public_base_url">
+              <ul>
+                <li>Used for absolute links in mail, such as password reset.</li>
+                <li>Blank uses the host of the incoming request.</li>
+                <li>Set the HTTPS address when the GUI is behind a reverse proxy.</li>
+              </ul>
+            </LabelInfo>
             <UInput
               id="public_base_url"
               v-model="settings.public_base_url"
               placeholder="https://factum.example.com"
               class="w-full"
             />
-            <small class="text-muted-color"
-              >Used to build absolute links in outgoing email, e.g. the password-reset link. If left
-              blank, the incoming request's host is used instead.</small
-            >
           </div>
           <div>
-            <label for="job_history_keep" class="block font-bold mb-3">Job history to keep</label>
+            <LabelInfo label="Job history to keep" for-id="job_history_keep">
+              <ul>
+                <li>
+                  Newest finished jobs kept when housekeeping runs, including their log lines.
+                </li>
+                <li>0 means 50, the same as the job history list.</li>
+                <li>Unfinished jobs are never deleted.</li>
+                <li>Housekeeping does not run by itself. Schedule it on the Scheduler page.</li>
+              </ul>
+            </LabelInfo>
             <UInputNumber
               id="job_history_keep"
               v-model="settings.job_history_keep"
@@ -259,11 +283,6 @@ function testEmail() {
               :format-options="{ useGrouping: false }"
               class="w-full"
             />
-            <small class="text-muted-color"
-              >Newest finished jobs retained when the housekeeping task runs (and their per-line
-              events). 0 means 50, matching the job history list. Unfinished jobs are never deleted.
-              Housekeeping does not run on its own — schedule it on the Scheduler page.</small
-            >
           </div>
         </div>
       </template>
@@ -276,38 +295,41 @@ function testEmail() {
               id="storage_enabled"
               @update:model-value="onStorageToggle"
             />
-            <label for="storage_enabled" class="font-bold">Software repository</label>
+            <LabelInfo label="Software repository" for-id="storage_enabled" inline>
+              <ul>
+                <li>Images for routers and switches. Off by default.</li>
+                <li>Files live on the factum2-storage host, this primary or a worker.</li>
+                <li>Turning it off hides the UI. Files stay.</li>
+              </ul>
+            </LabelInfo>
           </div>
-          <small class="text-muted-color -mt-4"
-            >Images for routers and switches. Off by default. Files live on the
-            <code>factum2-storage</code> host (this primary, or a worker). Turning this off hides
-            the UI; it does not delete files.</small
-          >
           <div>
-            <label for="storage_root" class="block font-bold mb-3">Repository directory</label>
+            <LabelInfo label="Repository directory" for-id="storage_root">
+              <ul>
+                <li><code>worker.paths</code> name. Blank uses <code>storage_root</code>.</li>
+                <li>The directory is only in the storage host's worker YAML.</li>
+              </ul>
+            </LabelInfo>
             <UInput
               id="storage_root"
               v-model="settings.storage_root"
               placeholder="storage_root"
               class="w-full"
             />
-            <small class="text-muted-color"
-              >worker.paths key. The directory is set only in the storage host's
-              factum2-worker.yaml. Leave blank to use storage_root.</small
-            >
           </div>
           <div>
-            <label for="storage_http_listen" class="block font-bold mb-3">HTTP listen</label>
+            <LabelInfo label="HTTP listen" for-id="storage_http_listen">
+              <ul>
+                <li>Device-facing HTTP. Empty disables it.</li>
+                <li>Devices must be able to reach this address.</li>
+              </ul>
+            </LabelInfo>
             <UInput
               id="storage_http_listen"
               v-model="settings.storage_http_listen"
               placeholder=":8088"
               class="w-full"
             />
-            <small class="text-muted-color"
-              >Device-facing HTTP. Empty disables it. Devices must be able to reach this
-              address.</small
-            >
           </div>
           <div>
             <label for="storage_http_url" class="block font-bold mb-3">HTTP URL (devices)</label>

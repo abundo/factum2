@@ -35,7 +35,9 @@ function load() {
   error.value = null
   listPeeringChanges()
     .then((data) => {
-      items.value = (data ?? []).filter((row) => row.state === 'pending' || row.state === 'accepted')
+      items.value = (data ?? []).filter(
+        (row) => row.state === 'pending' || row.state === 'accepted',
+      )
     })
     .catch(() => {
       error.value = 'Failed to load changes.'
@@ -70,10 +72,14 @@ useReloadWhenActive(() => props.active, load)
     <div class="flex flex-wrap gap-2 items-center mb-4 shrink-0">
       <h4 class="m-0">Pending IRR changes</h4>
       <InfoPopover label="About IRR changes">
-        A fetch writes a pending change when the candidate set differs. Accept copies that set
-        onto the prefix list. An empty candidate cannot be accepted. Nothing is pushed to a router
-        from this tab. Mail shows skipped when there is nowhere to send the notice. After accept,
-        Devices is how many routers have that change pushed.
+        <ul>
+          <li>A fetch writes a pending change when the candidate set differs.</li>
+          <li>Accept copies that set onto the prefix list.</li>
+          <li>An empty candidate cannot be accepted.</li>
+          <li>Nothing is pushed to a router from this tab.</li>
+          <li>Mail shows skipped when there is nowhere to send the notice.</li>
+          <li>After accept, Devices is how many routers have that change pushed.</li>
+        </ul>
       </InfoPopover>
     </div>
     <UTable

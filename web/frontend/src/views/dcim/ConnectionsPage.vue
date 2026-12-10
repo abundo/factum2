@@ -217,7 +217,10 @@ onMounted(() => {
     racks.value = r ?? []
     devices.value = d ?? []
   })
-  if (view.value === 'graph' && (filters.value.site_id || filters.value.rack_id || filters.value.device_id)) {
+  if (
+    view.value === 'graph' &&
+    (filters.value.site_id || filters.value.rack_id || filters.value.device_id)
+  ) {
     load()
   } else {
     loading.value = false
@@ -264,72 +267,77 @@ watch(
     </div>
 
     <template v-else>
-    <div class="flex flex-wrap items-end gap-3 shrink-0">
-      <UFormField label="Site">
-        <USelect v-model="filters.site_id" :items="siteItems" class="w-48" />
-      </UFormField>
-      <UFormField label="Rack">
-        <USelect v-model="filters.rack_id" :items="rackItems" class="w-48" />
-      </UFormField>
-      <UFormField label="Neighbour depth">
-        <UInput v-model="filters.depth" type="number" class="w-24" />
-      </UFormField>
-      <UButton label="Load" size="sm" @click="load" />
-      <UButton
-        label="Fit"
-        size="sm"
-        variant="outline"
-        color="neutral"
-        @click="flowRef?.fitView?.()"
-      />
-    </div>
-    <p class="text-muted text-sm shrink-0">
-      Direct interface-to-interface cables only. This is not end-to-end tracing through patch panels
-      or power. Rearranging nodes never changes inventory.
-    </p>
-    <div v-if="error" class="text-error text-sm">{{ error }}</div>
-    <div class="min-h-0 flex-1 rounded border border-default overflow-hidden relative">
-      <VueFlow
-        ref="flowRef"
-        v-model:nodes="nodes"
-        v-model:edges="edges"
-        :node-types="nodeTypes"
-        :nodes-connectable="false"
-        :edges-updatable="false"
-        fit-view-on-init
-        @nodes-change="onNodesChange"
-        @edge-click="onEdgeClick"
+      <div class="flex flex-wrap items-end gap-3 shrink-0">
+        <UFormField label="Site">
+          <USelect v-model="filters.site_id" :items="siteItems" class="w-48" />
+        </UFormField>
+        <UFormField label="Rack">
+          <USelect v-model="filters.rack_id" :items="rackItems" class="w-48" />
+        </UFormField>
+        <UFormField label="Neighbour depth">
+          <UInput v-model="filters.depth" type="number" class="w-24" />
+        </UFormField>
+        <UButton label="Load" size="sm" @click="load" />
+        <UButton
+          label="Fit"
+          size="sm"
+          variant="outline"
+          color="neutral"
+          @click="flowRef?.fitView?.()"
+        />
+      </div>
+      <div class="shrink-0">
+        <InfoPopover label="About connections">
+          <ul>
+            <li>Direct interface-to-interface cables only.</li>
+            <li>This is not a trace through patch panels or power.</li>
+            <li>Moving nodes on the graph does not change inventory.</li>
+          </ul>
+        </InfoPopover>
+      </div>
+      <div v-if="error" class="text-error text-sm">{{ error }}</div>
+      <div class="min-h-0 flex-1 rounded border border-default overflow-hidden relative">
+        <VueFlow
+          ref="flowRef"
+          v-model:nodes="nodes"
+          v-model:edges="edges"
+          :node-types="nodeTypes"
+          :nodes-connectable="false"
+          :edges-updatable="false"
+          fit-view-on-init
+          @nodes-change="onNodesChange"
+          @edge-click="onEdgeClick"
+        >
+          <Background />
+          <Controls />
+        </VueFlow>
+        <div v-if="loading" class="absolute inset-0 flex items-center justify-center bg-default/60">
+          Loading…
+        </div>
+      </div>
+      <USlideover
+        :open="!!selectedEdge"
+        title="Cable"
+        @update:open="(v) => !v && (selectedEdge = null)"
       >
-        <Background />
-        <Controls />
-      </VueFlow>
-      <div v-if="loading" class="absolute inset-0 flex items-center justify-center bg-default/60">
-        Loading…
-      </div>
-    </div>
-    <USlideover
-      :open="!!selectedEdge"
-      title="Cable"
-      @update:open="(v) => !v && (selectedEdge = null)"
-    >
-      <div v-if="selectedEdge" class="flex flex-col gap-3 p-4 text-sm">
-        <div>{{ selectedEdge.label || 'Cable' }}</div>
-        <div>Factum connection {{ selectedEdge.id }}</div>
-        <UButton
-          size="sm"
-          variant="outline"
-          label="Device A"
-          @click="router.push({ path: '/device', query: { id: selectedEdge.device_a_id } })"
-        />
-        <UButton
-          size="sm"
-          variant="outline"
-          label="Device B"
-          @click="router.push({ path: '/device', query: { id: selectedEdge.device_b_id } })"
-        />
-        <p class="text-muted">Cables are read-only here. Change them in NetBox and sync.</p>
-      </div>
-    </USlideover>
+        <div v-if="selectedEdge" class="flex flex-col gap-3 p-4 text-sm">
+          <div>{{ selectedEdge.label || 'Cable' }}</div>
+          <div>Factum connection {{ selectedEdge.id }}</div>
+          <UButton
+            size="sm"
+            variant="outline"
+            label="Device A"
+            @click="router.push({ path: '/device', query: { id: selectedEdge.device_a_id } })"
+          />
+          <UButton
+            size="sm"
+            variant="outline"
+            label="Device B"
+            @click="router.push({ path: '/device', query: { id: selectedEdge.device_b_id } })"
+          />
+          <p class="text-muted">Cables are read-only here. Change them in NetBox and sync.</p>
+        </div>
+      </USlideover>
     </template>
   </div>
 </template>

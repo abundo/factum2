@@ -39,6 +39,7 @@ declare module 'vue' {
     IpamForestTree: typeof import('./src/components/IpamForestTree.vue')['default']
     IpamPrefixForm: typeof import('./src/components/IpamPrefixForm.vue')['default']
     IpamPrefixTree: typeof import('./src/components/IpamPrefixTree.vue')['default']
+    LabelInfo: typeof import('./src/components/LabelInfo.vue')['default']
     LdapTreeBrowser: typeof import('./src/components/LdapTreeBrowser.vue')['default']
     OxidizedNodeDialog: typeof import('./src/components/OxidizedNodeDialog.vue')['default']
     OxidizedNodePanel: typeof import('./src/components/OxidizedNodePanel.vue')['default']

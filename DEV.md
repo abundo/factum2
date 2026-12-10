@@ -6,9 +6,22 @@ that's either served from disk (dev) or embedded into the `factum2-web`
 binary (release build).
 
 Operator Markdown lives in `docs/user/` (GUI `/doc`, via `docs.List` /
-`docs.Get`) and `docs/install/` (GitHub Pages only). `DEV.md`,
-`AGENTS.md`, and `docs/architecture.md` stay developer-only. Preview the public site with
+`docs.Get`) and `docs/install/` (GitHub Pages only). Developer notes stay
+out of those pages. Preview the public site with
 `pip install -r requirements-docs.txt && mkdocs serve` (`mkdocs.yml`).
+
+Design notes, not operator docs:
+
+- [AGENTS.md](AGENTS.md) — standing rules for agents
+- [docs/architecture.md](docs/architecture.md)
+- [docs/cfgmgmt-service-design.md](docs/cfgmgmt-service-design.md)
+- [docs/cfgmgmt-service-definitions.md](docs/cfgmgmt-service-definitions.md)
+- [docs/cfgmgmt-tree-objects.md](docs/cfgmgmt-tree-objects.md)
+- [docs/ssh-session-service.md](docs/ssh-session-service.md)
+- [docs/factum2-datacenter-implementation-plan.md](docs/factum2-datacenter-implementation-plan.md)
+- [docs/wdm-roadm-optical-model.md](docs/wdm-roadm-optical-model.md)
+
+The laptop lab is [dev/README.md](dev/README.md).
 
 ## Prerequisites
 

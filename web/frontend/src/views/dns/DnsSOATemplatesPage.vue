@@ -119,10 +119,15 @@ onMounted(load)
   <div class="card">
     <div class="flex items-center justify-between mb-4">
       <div>
-        <div class="font-semibold text-lg">SOA templates</div>
-        <p class="text-muted-color text-sm">
-          Used when dnsmgr2 writes zone files. Serial is calculated on sync.
-        </p>
+        <div class="flex items-center gap-1">
+          <div class="font-semibold text-lg">SOA templates</div>
+          <InfoPopover label="About SOA templates">
+            <ul>
+              <li>Used when dnsmgr2 writes zone files.</li>
+              <li>Serial is calculated on sync.</li>
+            </ul>
+          </InfoPopover>
+        </div>
       </div>
       <UButton
         v-if="authStore.canWrite"
@@ -160,11 +165,7 @@ onMounted(load)
           <UInput v-model="form.name" class="w-full" required />
         </UFormField>
         <UFormField label="Primary nameserver (MNAME)">
-          <UInput
-            v-model="form.mname"
-            class="w-full font-mono"
-            placeholder="ns1.example.com."
-          />
+          <UInput v-model="form.mname" class="w-full font-mono" placeholder="ns1.example.com." />
         </UFormField>
         <UFormField label="Email (RNAME)">
           <UInput
@@ -199,12 +200,7 @@ onMounted(load)
           :loading="deleting"
           @click="remove"
         />
-        <UButton
-          class="ms-auto"
-          color="neutral"
-          variant="ghost"
-          type="button"
-          @click="close"
+        <UButton class="ms-auto" color="neutral" variant="ghost" type="button" @click="close"
           >Cancel</UButton
         >
         <UButton type="submit" form="soa-template-form" :loading="saving">Save</UButton>

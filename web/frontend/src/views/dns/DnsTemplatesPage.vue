@@ -171,11 +171,16 @@ onMounted(load)
   <div class="card">
     <div class="flex items-center justify-between mb-4">
       <div>
-        <div class="font-semibold text-lg">DNS templates</div>
-        <p class="text-muted-color text-sm">
-          SOA, default TTL, nameservers with an optional address, and an optional DNSSEC policy.
-          Sync writes this template into the zone include.
-        </p>
+        <div class="flex items-center gap-1">
+          <div class="font-semibold text-lg">DNS templates</div>
+          <InfoPopover label="About DNS templates">
+            <ul>
+              <li>SOA, default TTL, nameservers, and an optional DNSSEC policy.</li>
+              <li>A nameserver can have an address. Add another row for another address.</li>
+              <li>Sync writes the template into the zone include.</li>
+            </ul>
+          </InfoPopover>
+        </div>
       </div>
       <UButton
         v-if="authStore.canWrite"
@@ -215,69 +220,69 @@ onMounted(load)
   >
     <template #body>
       <form id="dns-template-form" class="space-y-3" @submit.prevent="save">
-          <UFormField label="Name">
-            <UInput v-model="form.name" class="w-full" required />
-          </UFormField>
-          <UFormField label="SOA template">
-            <USelect v-model="form.soa_template_id" :items="soaItems" class="w-full" />
-          </UFormField>
-          <UFormField label="Default TTL">
-            <UInput v-model.number="form.default_ttl" type="number" class="w-full" />
-          </UFormField>
-          <UFormField label="DNSSEC policy">
-            <USelect v-model="form.dnssec_policy_id" :items="policyItems" class="w-full" />
-          </UFormField>
-          <UFormField
-            label="Nameservers (NS)"
-            description="One IPv4 or IPv6 address per row. Add another row with the same name for another address."
-          >
-            <div class="space-y-2">
-              <div
-                class="hidden sm:grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2rem] gap-2 text-xs text-muted-color"
-              >
-                <span>Name</span>
-                <span>Address</span>
-                <span></span>
-              </div>
-              <div
-                v-for="(ns, i) in form.nameservers"
-                :key="i"
-                class="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
-              >
-                <UInput
-                  v-model="form.nameservers[i].hostname"
-                  class="w-full font-mono"
-                  placeholder="ns1.example.com."
-                  aria-label="Nameserver name"
-                />
-                <UInput
-                  v-model="form.nameservers[i].address"
-                  class="w-full font-mono"
-                  placeholder="192.0.2.53"
-                  aria-label="Nameserver address"
-                />
-                <UButton
-                  type="button"
-                  size="xs"
-                  color="error"
-                  variant="ghost"
-                  icon="i-lucide-trash"
-                  :disabled="form.nameservers.length < 2"
-                  @click="form.nameservers.splice(i, 1)"
-                />
-              </div>
+        <UFormField label="Name">
+          <UInput v-model="form.name" class="w-full" required />
+        </UFormField>
+        <UFormField label="SOA template">
+          <USelect v-model="form.soa_template_id" :items="soaItems" class="w-full" />
+        </UFormField>
+        <UFormField label="Default TTL">
+          <UInput v-model.number="form.default_ttl" type="number" class="w-full" />
+        </UFormField>
+        <UFormField label="DNSSEC policy">
+          <USelect v-model="form.dnssec_policy_id" :items="policyItems" class="w-full" />
+        </UFormField>
+        <UFormField
+          label="Nameservers (NS)"
+          description="One IPv4 or IPv6 address per row. Add another row with the same name for another address."
+        >
+          <div class="space-y-2">
+            <div
+              class="hidden sm:grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2rem] gap-2 text-xs text-muted-color"
+            >
+              <span>Name</span>
+              <span>Address</span>
+              <span></span>
+            </div>
+            <div
+              v-for="(ns, i) in form.nameservers"
+              :key="i"
+              class="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+            >
+              <UInput
+                v-model="form.nameservers[i].hostname"
+                class="w-full font-mono"
+                placeholder="ns1.example.com."
+                aria-label="Nameserver name"
+              />
+              <UInput
+                v-model="form.nameservers[i].address"
+                class="w-full font-mono"
+                placeholder="192.0.2.53"
+                aria-label="Nameserver address"
+              />
               <UButton
                 type="button"
                 size="xs"
-                color="neutral"
-                variant="outline"
-                icon="i-lucide-plus"
-                @click="form.nameservers.push(emptyNameserver())"
-              >
-                Add
-              </UButton>
+                color="error"
+                variant="ghost"
+                icon="i-lucide-trash"
+                :disabled="form.nameservers.length < 2"
+                @click="form.nameservers.splice(i, 1)"
+              />
             </div>
-          </UFormField>
+            <UButton
+              type="button"
+              size="xs"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-plus"
+              @click="form.nameservers.push(emptyNameserver())"
+            >
+              Add
+            </UButton>
+          </div>
+        </UFormField>
       </form>
     </template>
     <template #footer="{ close }">

@@ -47,17 +47,29 @@ const serviceSources = [
   {
     id: 'eline',
     label: 'ELINE',
-    help: 'Syncs on-device ELINE services into NetBox as L2VPNs. The NetBox type comes from the ELINE service type, or EVPL when that mapping is missing. Off skips new writes and leaves existing NetBox objects in place.',
+    points: [
+      'Syncs on-device ELINE services into NetBox as L2VPNs.',
+      'The NetBox type comes from the ELINE service type, or EVPL when that mapping is missing.',
+      'Off skips new writes. Existing NetBox objects stay.',
+    ],
   },
   {
     id: 'elan',
     label: 'ELAN',
-    help: "Syncs on-device ELAN services into NetBox as L2VPNs. Uses the ELAN service type's NetBox type, usually VPLS. Off skips new writes and leaves existing NetBox objects in place.",
+    points: [
+      'Syncs on-device ELAN services into NetBox as L2VPNs.',
+      "Uses the ELAN service type's NetBox type, usually VPLS.",
+      'Off skips new writes. Existing NetBox objects stay.',
+    ],
   },
   {
     id: 'l3vpn',
     label: 'L3VPN',
-    help: 'Syncs on-device L3VPN services into NetBox as VRFs. Requires the L3VPN service type to map sync source l3vpn to NetBox type vrf. Off skips new writes and leaves existing NetBox objects in place.',
+    points: [
+      'Syncs on-device L3VPN services into NetBox as VRFs.',
+      'The L3VPN service type must map sync source l3vpn to NetBox type vrf.',
+      'Off skips new writes. Existing NetBox objects stay.',
+    ],
   },
 ]
 
@@ -228,7 +240,20 @@ onMounted(loadDeviceSyncAuths)
     />
   </div>
   <template v-else>
-    <PageFormBar page title="Device sync">
+    <PageFormBar page>
+      <template #title>
+        <span class="inline-flex items-center gap-1">
+          Device sync
+          <InfoPopover label="About device sync">
+            <ul>
+              <li>Reads interfaces, addresses, and connections into NetBox.</li>
+              <li>NetBox connection settings are shared with Sources → Netbox.</li>
+              <li>Per-device logins are the credentials below.</li>
+              <li>The same logins are used for service push, config rebind, and VLAN push.</li>
+            </ul>
+          </InfoPopover>
+        </span>
+      </template>
       <UButton
         label="Save"
         icon="i-lucide-check"
@@ -243,16 +268,22 @@ onMounted(loadDeviceSyncAuths)
       </div>
 
       <div v-else class="flex flex-col gap-6">
-        <UFormField
-          label="Enabled"
-          help="Syncs device interfaces/addresses/connections into Netbox. Netbox connection settings are shared with the Netbox tab under Sources settings; per-device login credentials are managed below."
-        >
+        <UFormField label="Enabled">
           <USwitch v-model="settings.device_sync_enabled" />
         </UFormField>
-        <UFormField
-          label="Parallel workers"
-          help="How many devices are handled at once while connecting and during each NetBox phase. A phase still finishes for every device before the next phase starts. A blank or invalid value is saved as 8."
-        >
+        <UFormField>
+          <template #label>
+            Parallel workers
+            <InfoPopover label="About parallel workers">
+              <ul>
+                <li>
+                  How many devices are handled at once while connecting and in each NetBox phase.
+                </li>
+                <li>A phase finishes for every device before the next phase starts.</li>
+                <li>Blank or invalid is saved as 8.</li>
+              </ul>
+            </InfoPopover>
+          </template>
           <UInputNumber
             v-model="settings.device_sync_workers"
             :min="1"
@@ -261,7 +292,15 @@ onMounted(loadDeviceSyncAuths)
             class="w-32"
           />
         </UFormField>
-        <UFormField v-for="svc in serviceSources" :key="svc.id" :label="svc.label" :help="svc.help">
+        <UFormField v-for="svc in serviceSources" :key="svc.id">
+          <template #label>
+            {{ svc.label }}
+            <InfoPopover :label="`About ${svc.label}`">
+              <ul>
+                <li v-for="point in svc.points" :key="point">{{ point }}</li>
+              </ul>
+            </InfoPopover>
+          </template>
           <USwitch
             :model-value="serviceEnabled(svc.id)"
             @update:model-value="setServiceEnabled(svc.id, $event)"
@@ -275,10 +314,17 @@ onMounted(loadDeviceSyncAuths)
             class="w-full"
           />
         </UFormField>
-        <UFormField
-          label="Netbox device states to sync"
-          help="One status per line. Active matches the NetBox status active. Leave empty to sync every status."
-        >
+        <UFormField>
+          <template #label>
+            Netbox device states to sync
+            <InfoPopover label="About device states">
+              <ul>
+                <li>One status per line.</li>
+                <li>Active matches the NetBox status active.</li>
+                <li>Empty syncs every status.</li>
+              </ul>
+            </InfoPopover>
+          </template>
           <UTextarea
             v-model="settings.device_sync_device_states"
             :rows="4"
@@ -294,10 +340,17 @@ onMounted(loadDeviceSyncAuths)
             class="w-full"
           />
         </UFormField>
-        <UFormField
-          label="Netbox VLAN group"
-          help="Single global Netbox VLAN Group every synced VLAN is created in, along with each interface's untagged/tagged VLAN assignment. Leave empty to disable VLAN sync."
-        >
+        <UFormField>
+          <template #label>
+            Netbox VLAN group
+            <InfoPopover label="About the VLAN group">
+              <ul>
+                <li>One global NetBox VLAN group for every synced VLAN.</li>
+                <li>Also used for each interface's untagged and tagged VLANs.</li>
+                <li>Empty disables VLAN sync.</li>
+              </ul>
+            </InfoPopover>
+          </template>
           <UInput
             v-model="settings.device_sync_vlan_group_name"
             placeholder="e.g. Global VLANs"
@@ -311,17 +364,18 @@ onMounted(loadDeviceSyncAuths)
       <div class="flex flex-wrap gap-2 items-center justify-between mb-4">
         <div class="flex items-center gap-2">
           <h4 class="m-0">Credentials</h4>
+          <InfoPopover label="About credentials">
+            <ul>
+              <li>Used for device sync, service push, config rebind, and interface refresh.</li>
+              <li>Name is a device name, or <code>default</code> for every other device.</li>
+              <li>SNMP community is for LLDP neighbors.</li>
+              <li>EOS uses its REST API and ignores the community.</li>
+            </ul>
+          </InfoPopover>
           <UButton label="New" icon="i-lucide-plus" color="neutral" size="sm" @click="openNew" />
         </div>
         <SearchInput v-model="search" />
       </div>
-      <p class="text-muted-color text-sm mb-4">
-        Login credentials used to connect directly to devices: device-sync, service
-        push/delete/unrealize, Config-tree rebind, and GUI interface refresh/VLAN push. Name is
-        either a device name (an override for that one device) or the literal <code>default</code>,
-        used for any device without its own entry. The SNMP community is what device-sync uses to
-        read LLDP neighbors. EOS keeps using its REST API and ignores the community.
-      </p>
 
       <UTable
         v-model:sorting="sorting"
@@ -382,10 +436,17 @@ onMounted(loadDeviceSyncAuths)
             >Leave blank to keep the current password.</small
           >
         </UFormField>
-        <UFormField
-          label="SNMP community"
-          help="SNMPv2c community for IEEE LLDP-MIB neighbor reads on VRP, IOS-XR, SR OS, and Cisco SMB. Leave empty to skip neighbor sync for devices that use this row. EOS does not use it."
-        >
+        <UFormField>
+          <template #label>
+            SNMP community
+            <InfoPopover label="About the SNMP community">
+              <ul>
+                <li>SNMPv2c community for LLDP neighbors on VRP, IOS-XR, SR OS, and Cisco SMB.</li>
+                <li>Empty skips neighbor sync for devices that use this row.</li>
+                <li>EOS does not use it.</li>
+              </ul>
+            </InfoPopover>
+          </template>
           <UInput v-model="auth.snmp_community" class="w-full" />
         </UFormField>
       </div>

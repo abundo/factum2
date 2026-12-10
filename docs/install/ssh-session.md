@@ -20,9 +20,8 @@ sudo systemctl enable --now factum2-driver
 That runs `/opt/factum2/factum2-driver -f /etc/factum2/factum2-worker.yaml start`
 and binds `/run/factum2-driver/session.sock` (`0660`, group `factum`).
 Existing worker YAML is enough. Callers probe that path with no extra
-config (`driver.socket` omitted). If the daemon is down, each `Run` falls
-back to the in-process pool (connect failure only; HTTP 502 is not
-replayed).
+config (`driver.socket` omitted). If the daemon is down, each command
+opens its own SSH session.
 
 Relocate both listen and probe with `driver.socket` or
 `FACTUM_DRIVER_SESSION_SOCKET`. `socket: none` disables unix.
@@ -53,7 +52,7 @@ Point **each caller** at the daemon (`session_url` skips the unix probe):
 driver:
   session_url: https://jump.example:8092
   session_token: <same secret>
-  tls_ca: /etc/factum2/driver-ca.crt   # optional; system CAs otherwise
+  tls_ca: /etc/factum2/driver-ca.crt # optional; system CAs otherwise
 ```
 
 The session client always verifies TLS (`tls_ca` optional). It never sets

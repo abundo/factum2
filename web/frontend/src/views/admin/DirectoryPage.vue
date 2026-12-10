@@ -187,13 +187,6 @@ function emailAttr(serverId) {
   return (serverOf(serverId)?.attr_email || '').trim() || 'mail'
 }
 
-const intro = computed(() => {
-  if (!servers.value.length) {
-    return 'People and roles in this directory are served to RADIUS, NetBox, LibreNMS, and Icinga. Right-click to add an OpenLDAP or Active Directory server.'
-  }
-  return 'Login tries each enabled server in order. If none accepts the password, the client is denied. OpenLDAP entries can be changed with ldap_writeback, or with the server bind account. Active Directory is browse-only.'
-})
-
 const menuItems = computed(() => {
   if (!menu.value.open) return []
   const node = menu.value.node
@@ -1721,10 +1714,24 @@ onBeforeUnmount(() => {
       <div class="card flex min-h-0 flex-1 flex-col">
         <PageFormBar>
           <template #title>
-            <div>
-              <div>Directory</div>
-              <small class="font-normal text-muted-color">{{ intro }}</small>
-            </div>
+            <span class="inline-flex items-center gap-1">
+              Directory
+              <InfoPopover label="About the directory">
+                <ul v-if="!servers.length">
+                  <li>People and roles are served to RADIUS, NetBox, LibreNMS, and Icinga.</li>
+                  <li>Right-click to add an OpenLDAP or Active Directory server.</li>
+                </ul>
+                <ul v-else>
+                  <li>Login tries each enabled server in order.</li>
+                  <li>If none accepts the password, the client is denied.</li>
+                  <li>
+                    OpenLDAP entries can be changed with ldap_writeback, or with the server bind
+                    account.
+                  </li>
+                  <li>Active Directory is browse-only.</li>
+                </ul>
+              </InfoPopover>
+            </span>
           </template>
           <UButton
             label="New organizationalUnit"
@@ -1788,10 +1795,16 @@ onBeforeUnmount(() => {
             <p v-if="loading" class="mt-2 shrink-0 text-sm text-muted-color">Loading…</p>
           </div>
           <div class="min-h-0 min-w-0 flex-1 overflow-auto">
-            <p v-if="!panel" class="text-sm text-muted-color">
-              Select an entry. Drag a user, role, or folder onto a folder. Drag an LDAP or Active
-              Directory server to change the login order. The local directory stays first.
-              Right-click a row to add, change, or remove it.
+            <p v-if="!panel" class="inline-flex items-center gap-1 text-sm text-muted-color">
+              Select an entry.
+              <InfoPopover label="About the directory tree">
+                <ul>
+                  <li>Drag a user, role, or folder onto a folder to move it.</li>
+                  <li>Drag an LDAP or Active Directory server to change the login order.</li>
+                  <li>The local directory stays first.</li>
+                  <li>Right-click a row to add, change, or remove it.</li>
+                </ul>
+              </InfoPopover>
             </p>
             <form
               v-else-if="panel === 'server'"
@@ -1800,10 +1813,6 @@ onBeforeUnmount(() => {
               @submit.prevent="saveServer"
             >
               <h5 class="m-0">{{ serverForm.id ? serverTitle(serverForm) : 'New LDAP server' }}</h5>
-              <p class="text-sm text-muted-color">
-                Login tries enabled servers from lowest order to highest. A server that is down or
-                rejects the password is skipped. If none accepts the client, access is denied.
-              </p>
               <UCheckbox v-model="serverForm.enabled" label="Enabled" />
               <UFormField label="Name">
                 <UInput v-model="serverForm.name" placeholder="dc1" class="w-full" />
@@ -1811,17 +1820,23 @@ onBeforeUnmount(() => {
                   >Shown in the tree. The host is used when this is empty.</small
                 >
               </UFormField>
-              <UFormField label="Order">
+              <UFormField>
+                <template #label>
+                  <LabelInfo label="Order" inline>
+                    <ul>
+                      <li>Lower numbers are tried first.</li>
+                      <li>Drag the server in the tree to change this.</li>
+                      <li>The local directory stays first.</li>
+                      <li>Empty puts a new server last.</li>
+                    </ul>
+                  </LabelInfo>
+                </template>
                 <UInputNumber
                   v-model="serverForm.position"
                   :min="1"
                   :format-options="{ useGrouping: false }"
                   class="w-full"
                 />
-                <small class="text-muted-color"
-                  >Lower numbers are tried first. Drag the server in the tree to change this. The
-                  local directory stays first. Empty puts a new server last.</small
-                >
               </UFormField>
               <UFormField label="Server type">
                 <URadioGroup v-model="serverForm.server_type" :items="serverTypeOptions" />
@@ -1919,15 +1934,20 @@ onBeforeUnmount(() => {
               <UFormField label="Groups attribute">
                 <UInput v-model="serverForm.attr_groups" placeholder="memberOf" class="w-full" />
               </UFormField>
-              <UCheckbox
-                v-model="serverForm.allow_password_change"
-                label="Allow password changes to be written back"
-              />
-              <p class="text-sm text-muted-color">
-                Password changes use ldap_writeback in the config file. OpenLDAP people and groups
-                use that account when it is set, and otherwise this server's bind account. Active
-                Directory stays browse-only.
-              </p>
+              <div class="flex items-center gap-1">
+                <UCheckbox
+                  v-model="serverForm.allow_password_change"
+                  label="Allow password changes to be written back"
+                />
+                <InfoPopover label="About password write-back">
+                  <ul>
+                    <li>Password changes use ldap_writeback in the config file.</li>
+                    <li>OpenLDAP people and groups use that account when it is set.</li>
+                    <li>Otherwise they use this server's bind account.</li>
+                    <li>Active Directory stays browse-only.</li>
+                  </ul>
+                </InfoPopover>
+              </div>
               <div class="flex gap-2">
                 <UButton
                   label="Test connection"
@@ -1956,12 +1976,20 @@ onBeforeUnmount(() => {
               class="flex flex-col gap-4"
               @submit.prevent="saveInternal"
             >
-              <h5 class="m-0">Internal directory</h5>
-              <p class="text-sm text-muted-color">
-                Workers with an <span class="font-mono">ldap</span> command serve this directory.
-                Put people and roles in folders. A role can contain other roles; membership is
-                expanded the way Active Directory expands nested groups.
-              </p>
+              <h5 class="m-0 inline-flex items-center gap-1">
+                Internal directory
+                <InfoPopover label="About the internal directory">
+                  <ul>
+                    <li>
+                      Workers with an <span class="font-mono">ldap</span> command serve this
+                      directory.
+                    </li>
+                    <li>Put people and roles in folders.</li>
+                    <li>A role can contain other roles.</li>
+                    <li>Membership is expanded the way Active Directory expands nested groups.</li>
+                  </ul>
+                </InfoPopover>
+              </h5>
               <UCheckbox v-model="internalForm.enabled" label="Enable" />
               <UFormField label="Listen">
                 <UInput v-model="internalForm.listen" placeholder=":389" class="w-full" />
@@ -1971,7 +1999,16 @@ onBeforeUnmount(() => {
                 <UInput v-model="internalForm.tls_listen" placeholder=":636" class="w-full" />
                 <small class="text-muted-color">Optional. host:port. Empty leaves LDAPS off.</small>
               </UFormField>
-              <UFormField label="LDAPS certificate">
+              <UFormField>
+                <template #label>
+                  <LabelInfo label="LDAPS certificate" inline>
+                    <ul>
+                      <li>Pick a certificate from Services → Certificates.</li>
+                      <li>The worker reads it from lego storage.</li>
+                      <li>Worker hub certificate uses the hub TLS pair.</li>
+                    </ul>
+                  </LabelInfo>
+                </template>
                 <USelectMenu
                   v-model="internalForm.tls_certificate_id"
                   :items="ldapsCertItems"
@@ -1979,10 +2016,6 @@ onBeforeUnmount(() => {
                   label-key="label"
                   class="w-full"
                 />
-                <small class="text-muted-color">
-                  A certificate from Services → Certificates. The worker reads it from lego storage.
-                  Worker hub certificate uses the hub TLS pair.
-                </small>
               </UFormField>
               <UFormField label="Base DN">
                 <UInput
@@ -2011,15 +2044,22 @@ onBeforeUnmount(() => {
                   class="w-full font-mono"
                 />
               </UFormField>
-              <UCheckbox
-                v-model="internalForm.radius_use_internal"
-                label="RADIUS on the same worker uses this directory"
-              />
-              <p class="text-sm text-muted-color">
-                RADIUS binds to 127.0.0.1 on the plain listen port. That worker needs both
-                <span class="font-mono">radius</span> and <span class="font-mono">ldap</span>.
-                MikroTik MS-CHAPv2 still needs Active Directory.
-              </p>
+              <div class="flex items-center gap-1">
+                <UCheckbox
+                  v-model="internalForm.radius_use_internal"
+                  label="RADIUS on the same worker uses this directory"
+                />
+                <InfoPopover label="About RADIUS on this directory">
+                  <ul>
+                    <li>RADIUS binds to 127.0.0.1 on the plain listen port.</li>
+                    <li>
+                      That worker needs both <span class="font-mono">radius</span> and
+                      <span class="font-mono">ldap</span>.
+                    </li>
+                    <li>MikroTik MS-CHAPv2 still needs Active Directory.</li>
+                  </ul>
+                </InfoPopover>
+              </div>
             </form>
 
             <form

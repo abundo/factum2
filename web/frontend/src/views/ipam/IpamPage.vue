@@ -297,17 +297,26 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
       <div class="flex items-center gap-1">
         <h4 class="m-0">IPAM</h4>
         <InfoPopover label="About prefixes">
-          Right-click empty space to add a prefix or VRF at the root (no namespace needed).
-          Right-click a namespace for prefixes and extra VRFs in that space. VRF names are unique
-          across all namespaces. Select a namespace, VRF, or prefix and use Delete in its details. A
-          default VRF, a NetBox VRF, and a VRF that still has prefixes cannot be removed. A prefix
-          you add in Factum cannot overlap another VRF in that namespace. The Netbox namespace
-          follows NetBox: the same prefix may exist in the global table and in a VRF, and in more
-          than one VRF. Unique IP Space still keeps one exact prefix inside that VRF. Editing a VRF
-          or prefix there updates NetBox, including the route distinguisher and import and export
-          targets. Delete still happens in NetBox. Click a row to see details. A prefix lists its IP
-          addresses under the form, with the device and interface when the address is connected.
-          Click [+] / [−] to expand or collapse.
+          <ul>
+            <li>Right-click empty space to add a prefix or VRF at the root.</li>
+            <li>Right-click a namespace to add prefixes and VRFs in that space.</li>
+            <li>VRF names are unique across namespaces.</li>
+            <li>Delete a namespace, VRF, or prefix from its details.</li>
+            <li>
+              A default VRF, a NetBox VRF, and a VRF that still has prefixes cannot be removed.
+            </li>
+            <li>A Factum prefix cannot overlap another VRF in that namespace.</li>
+            <li>
+              In the NetBox namespace the same prefix may exist in the global table and in a VRF.
+            </li>
+            <li>
+              Editing a VRF or prefix there updates NetBox, including the route distinguisher and
+              route targets.
+            </li>
+            <li>Delete still happens in NetBox.</li>
+            <li>A prefix lists its addresses under the form.</li>
+            <li>Click [+] / [−] to expand or collapse.</li>
+          </ul>
         </InfoPopover>
       </div>
       <div class="flex flex-wrap gap-2 items-center">

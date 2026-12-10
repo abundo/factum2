@@ -186,9 +186,7 @@ function save() {
   }
   saving.value = true
   const body = payload()
-  const req = editingId.value
-    ? updatePrefixList(editingId.value, body)
-    : createPrefixList(body)
+  const req = editingId.value ? updatePrefixList(editingId.value, body) : createPrefixList(body)
   req
     .then((row) => {
       const id = editingId.value || row.id
@@ -281,7 +279,8 @@ async function withdraw() {
   const yes = await ask({
     title: 'Withdraw prefix list',
     message: `Remove ${form.value.name} from every router that has it?`,
-    detail: 'The list must not be attached to a session, route map, policy, or exchange. Nothing is removed while it is still referenced.',
+    detail:
+      'The list must not be attached to a session, route map, policy, or exchange. Nothing is removed while it is still referenced.',
   })
   if (!yes) return
   withdrawing.value = true
@@ -337,10 +336,13 @@ function refreshOpen() {
     .catch(() => {})
 }
 
-useReloadWhenActive(() => props.active, () => {
-  load()
-  refreshOpen()
-})
+useReloadWhenActive(
+  () => props.active,
+  () => {
+    load()
+    refreshOpen()
+  },
+)
 </script>
 
 <template>
@@ -349,9 +351,11 @@ useReloadWhenActive(() => props.active, () => {
       <div class="flex items-center gap-2">
         <h4 class="m-0">Prefix lists</h4>
         <InfoPopover label="About prefix lists">
-          Manual and RPKI lists are typed here. An IRR list is filled from a fetch, which leaves a
-          pending change until you accept it. bogon-v4 and bogon-v6 are built in and are not
-          attached to a session.
+          <ul>
+            <li>Manual and RPKI lists are typed here.</li>
+            <li>An IRR list is filled from a fetch. Accept the pending change to apply it.</li>
+            <li>bogon-v4 and bogon-v6 are built in and are not attached to a session.</li>
+          </ul>
         </InfoPopover>
         <UButton
           v-if="canWrite"
@@ -370,12 +374,19 @@ useReloadWhenActive(() => props.active, () => {
       :data="filtered"
       :columns="columns"
       :loading="loading"
-      :empty="error || (search && items.length ? 'Nothing matches the search.' : 'No prefix lists.')"
+      :empty="
+        error || (search && items.length ? 'Nothing matches the search.' : 'No prefix lists.')
+      "
       sticky
       class="min-h-0 flex-1"
     >
       <template #actions-cell="{ row }">
-        <UButton icon="i-lucide-pencil" variant="outline" size="sm" @click="openEdit(row.original)" />
+        <UButton
+          icon="i-lucide-pencil"
+          variant="outline"
+          size="sm"
+          @click="openEdit(row.original)"
+        />
       </template>
     </UTable>
   </div>
@@ -387,15 +398,29 @@ useReloadWhenActive(() => props.active, () => {
           <UInput v-model="form.name" class="w-full font-mono" autofocus />
         </UFormField>
         <UFormField label="Family" :ui="inlineField" required>
-          <USelect v-model="form.family" :items="familyItems" class="w-full" :disabled="!!editingId" />
+          <USelect
+            v-model="form.family"
+            :items="familyItems"
+            class="w-full"
+            :disabled="!!editingId"
+          />
         </UFormField>
         <UFormField label="Origin" :ui="inlineField" required>
           <USelect v-model="form.origin" :items="originItems" class="w-full" />
         </UFormField>
-        <UFormField label="AS-SET" :ui="inlineField" :required="irr" help="Required for an IRR list.">
+        <UFormField
+          label="AS-SET"
+          :ui="inlineField"
+          :required="irr"
+          help="Required for an IRR list."
+        >
           <UInput v-model="form.as_set" class="w-full font-mono" />
         </UFormField>
-        <UFormField label="Max length" :ui="inlineField" help="Empty uses 24 for IPv4 and 48 for IPv6.">
+        <UFormField
+          label="Max length"
+          :ui="inlineField"
+          help="Empty uses 24 for IPv4 and 48 for IPv6."
+        >
           <UInput v-model="form.max_len" class="w-full" />
         </UFormField>
         <UFormField
@@ -417,16 +442,24 @@ useReloadWhenActive(() => props.active, () => {
         <div v-if="pendingDiff" class="grid gap-4 sm:grid-cols-2">
           <div>
             <p class="m-0 text-sm font-medium">Added</p>
-            <p class="m-0 text-xs text-muted">Pending IRR change. Accept it on the Changes tab. This does not push a router.</p>
-            <p v-if="!pendingDiff.added.length" class="m-0 mt-2 font-mono text-sm text-muted">None</p>
+            <p class="m-0 text-xs text-muted">
+              Pending IRR change. Accept it on the Changes tab. This does not push a router.
+            </p>
+            <p v-if="!pendingDiff.added.length" class="m-0 mt-2 font-mono text-sm text-muted">
+              None
+            </p>
             <ul v-else class="m-0 mt-2 list-none p-0 font-mono text-sm">
               <li v-for="line in pendingDiff.added" :key="line">{{ line }}</li>
             </ul>
           </div>
           <div>
             <p class="m-0 text-sm font-medium">Removed</p>
-            <p class="m-0 text-xs text-muted">Prefixes in this list that the pending change drops.</p>
-            <p v-if="!pendingDiff.removed.length" class="m-0 mt-2 font-mono text-sm text-muted">None</p>
+            <p class="m-0 text-xs text-muted">
+              Prefixes in this list that the pending change drops.
+            </p>
+            <p v-if="!pendingDiff.removed.length" class="m-0 mt-2 font-mono text-sm text-muted">
+              None
+            </p>
             <ul v-else class="m-0 mt-2 list-none p-0 font-mono text-sm">
               <li v-for="line in pendingDiff.removed" :key="line">{{ line }}</li>
             </ul>
@@ -443,16 +476,30 @@ useReloadWhenActive(() => props.active, () => {
         <div v-if="driftReport" class="grid gap-4 sm:grid-cols-2">
           <div>
             <p class="m-0 text-sm font-medium">Announced, not in this list</p>
-            <p class="m-0 text-xs text-muted">Exact prefixes only. This observation does not change the list.</p>
-            <p v-if="!driftReport.announced_not_in_irr.length" class="m-0 mt-2 font-mono text-sm text-muted">None</p>
+            <p class="m-0 text-xs text-muted">
+              Exact prefixes only. This observation does not change the list.
+            </p>
+            <p
+              v-if="!driftReport.announced_not_in_irr.length"
+              class="m-0 mt-2 font-mono text-sm text-muted"
+            >
+              None
+            </p>
             <ul v-else class="m-0 mt-2 list-none p-0 font-mono text-sm">
               <li v-for="prefix in driftReport.announced_not_in_irr" :key="prefix">{{ prefix }}</li>
             </ul>
           </div>
           <div>
             <p class="m-0 text-sm font-medium">In this list, not announced</p>
-            <p class="m-0 text-xs text-muted">Exact prefixes only. This observation does not change the list.</p>
-            <p v-if="!driftReport.irr_not_announced.length" class="m-0 mt-2 font-mono text-sm text-muted">None</p>
+            <p class="m-0 text-xs text-muted">
+              Exact prefixes only. This observation does not change the list.
+            </p>
+            <p
+              v-if="!driftReport.irr_not_announced.length"
+              class="m-0 mt-2 font-mono text-sm text-muted"
+            >
+              None
+            </p>
             <ul v-else class="m-0 mt-2 list-none p-0 font-mono text-sm">
               <li v-for="prefix in driftReport.irr_not_announced" :key="prefix">{{ prefix }}</li>
             </ul>
@@ -496,7 +543,13 @@ useReloadWhenActive(() => props.active, () => {
           @click="fetchNow"
         />
         <UButton class="ms-auto" label="Cancel" icon="i-lucide-x" variant="ghost" @click="close" />
-        <UButton v-if="canWrite" label="Save" icon="i-lucide-check" :loading="saving" @click="save" />
+        <UButton
+          v-if="canWrite"
+          label="Save"
+          icon="i-lucide-check"
+          :loading="saving"
+          @click="save"
+        />
       </div>
     </template>
   </FormModal>

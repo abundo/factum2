@@ -297,6 +297,14 @@ onUnmounted(() => {
     <div class="flex flex-wrap gap-2 items-center justify-between mb-4">
       <div class="flex items-center gap-2">
         <h4 class="m-0">Scheduler</h4>
+        <InfoPopover label="About the scheduler">
+          <ul>
+            <li>Each row runs the jobs you pick, one at a time.</li>
+            <li>All jobs is every enabled source, then every destination. Same as Sync all.</li>
+            <li>Housekeeping trims old job history. It is not part of All jobs.</li>
+            <li>Times are Europe/Stockholm.</li>
+          </ul>
+        </InfoPopover>
         <UButton
           v-if="canWrite"
           label="New"
@@ -309,18 +317,14 @@ onUnmounted(() => {
       <SearchInput v-model="search" />
     </div>
 
-    <p class="text-muted-color mb-4">
-      Periodic jobs that trigger the jobs you pick, one at a time. All jobs runs every enabled
-      source then destination, same as Sync all. Housekeeping trims old job history and is not part
-      of All jobs. Times are Europe/Stockholm.
-    </p>
-
     <UTable
       v-model:sorting="sorting"
       :data="filtered"
       :columns="columns"
       :loading="loading"
-      :empty="error || (search && schedules.length ? 'Nothing matches the search.' : 'No schedules yet.')"
+      :empty="
+        error || (search && schedules.length ? 'Nothing matches the search.' : 'No schedules yet.')
+      "
       :virtualize="{ estimateSize: 46 }"
       class="max-h-[calc(100vh-380px)]"
     >
@@ -393,12 +397,21 @@ onUnmounted(() => {
             autofocus
             class="w-full"
           />
-          <small v-if="submitted && !form.name?.trim()" class="text-red-500">Name is required.</small>
+          <small v-if="submitted && !form.name?.trim()" class="text-red-500"
+            >Name is required.</small
+          >
         </UFormField>
-        <UFormField
-          label="Jobs"
-          hint="Pick one or more. They run one at a time, sources before destinations. All jobs is every enabled sync and is not combined with other jobs. Housekeeping and Peering IRR are not included in All jobs."
-        >
+        <UFormField>
+          <template #label>
+            Jobs
+            <InfoPopover label="About scheduled jobs">
+              <ul>
+                <li>Pick one or more. They run one at a time, sources before destinations.</li>
+                <li>All jobs is every enabled sync. Do not combine it with other jobs.</li>
+                <li>Housekeeping and Peering IRR are not in All jobs.</li>
+              </ul>
+            </InfoPopover>
+          </template>
           <USelectMenu
             :model-value="form.targets"
             :items="targetItems"
@@ -422,10 +435,16 @@ onUnmounted(() => {
             class="w-full"
           />
         </UFormField>
-        <UFormField
-          label="Cron expression"
-          hint="Five fields: minute hour day-of-month month day-of-week. Descriptors like @hourly and @every 15m also work."
-        >
+        <UFormField>
+          <template #label>
+            Cron expression
+            <InfoPopover label="About cron">
+              <ul>
+                <li>Five fields: minute, hour, day of month, month, day of week.</li>
+                <li><code>@hourly</code> and <code>@every 15m</code> also work.</li>
+              </ul>
+            </InfoPopover>
+          </template>
           <UInput
             v-model.trim="form.cron"
             :disabled="cronPreset !== 'custom'"

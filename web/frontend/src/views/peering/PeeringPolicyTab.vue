@@ -1,7 +1,12 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { useToast } from '@nuxt/ui/composables'
-import { listPrefixLists, listRelationshipPolicies, listRouteMaps, putRelationshipPolicies } from '@/api/peering'
+import {
+  listPrefixLists,
+  listRelationshipPolicies,
+  listRouteMaps,
+  putRelationshipPolicies,
+} from '@/api/peering'
 import InfoPopover from '@/components/InfoPopover.vue'
 import PageFormBar from '@/components/PageFormBar.vue'
 import { usePageForm } from '@/composables/useFormGuard'
@@ -69,7 +74,11 @@ function labelFor(cell) {
 }
 
 function showAck(cell) {
-  return cell.relationship === 'transit' && cell.direction === 'in' && String(cell.object).startsWith('prefix_list:')
+  return (
+    cell.relationship === 'transit' &&
+    cell.direction === 'in' &&
+    String(cell.object).startsWith('prefix_list:')
+  )
 }
 
 function load() {
@@ -82,11 +91,16 @@ function load() {
       const next = blankCells()
       for (const policy of policies ?? []) {
         const cell = next.find(
-          (item) => item.relationship === policy.relationship && item.direction === policy.direction,
+          (item) =>
+            item.relationship === policy.relationship && item.direction === policy.direction,
         )
         if (!cell) continue
         cell.object = `${policy.object_kind}:${policy.object_id}`
-        if (policy.relationship === 'transit' && policy.direction === 'in' && policy.object_kind === 'prefix_list') {
+        if (
+          policy.relationship === 'transit' &&
+          policy.direction === 'in' &&
+          policy.object_kind === 'prefix_list'
+        ) {
           cell.acknowledge = true
         }
       }
@@ -142,10 +156,15 @@ useReloadWhenActive(
         <span class="inline-flex items-center gap-2">
           Relationship policies
           <InfoPopover label="About relationship policies">
-            Each relationship and direction stores one prefix list or one route map. A cell left
-            empty is cleared. Transit inbound is a route map that ends in permit all, unless you
-            acknowledge a prefix list. A saved transit prefix list does not ask again when its
-            entries change.
+            <ul>
+              <li>Each relationship and direction stores one prefix list or one route map.</li>
+              <li>A cell left empty is cleared.</li>
+              <li>
+                Transit inbound is a route map that ends in permit all, unless you accept a prefix
+                list.
+              </li>
+              <li>A saved transit prefix list does not ask again when its entries change.</li>
+            </ul>
           </InfoPopover>
         </span>
       </template>
@@ -161,9 +180,18 @@ useReloadWhenActive(
 
     <p v-if="error" class="text-sm text-error">{{ error }}</p>
     <div v-else class="flex max-w-3xl flex-col gap-4">
-      <div v-for="cell in cells" :key="cell.relationship + cell.direction" class="flex flex-col gap-2">
+      <div
+        v-for="cell in cells"
+        :key="cell.relationship + cell.direction"
+        class="flex flex-col gap-2"
+      >
         <div class="text-sm font-medium">{{ labelFor(cell) }}</div>
-        <USelect v-model="cell.object" :items="options" :disabled="!canWrite || loading" class="w-full" />
+        <USelect
+          v-model="cell.object"
+          :items="options"
+          :disabled="!canWrite || loading"
+          class="w-full"
+        />
         <UCheckbox
           v-if="showAck(cell)"
           v-model="cell.acknowledge"

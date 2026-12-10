@@ -85,14 +85,24 @@ onMounted(load)
 
 <template>
   <div v-if="forbidden" class="card">
-    <UAlert color="error" variant="subtle" title="You need administrator permissions to view settings." />
+    <UAlert
+      color="error"
+      variant="subtle"
+      title="You need administrator permissions to view settings."
+    />
   </div>
   <div v-else-if="loadError" class="card">
     <UAlert color="error" variant="subtle" title="Failed to load peering settings." />
   </div>
   <div v-else class="card">
     <PageFormBar page title="Peering">
-      <UButton label="Save" icon="i-lucide-check" :loading="saving" :disabled="loading" @click="save" />
+      <UButton
+        label="Save"
+        icon="i-lucide-check"
+        :loading="saving"
+        :disabled="loading"
+        @click="save"
+      />
     </PageFormBar>
     <div v-if="loading" class="flex justify-center p-4">
       <UIcon name="i-lucide-loader-2" class="size-8 animate-spin" />
@@ -116,10 +126,15 @@ onMounted(load)
         <UTextarea id="peering_notify_to" v-model="form.notify" class="w-full" :rows="4" />
       </UFormField>
       <div class="flex flex-col gap-2">
-        <p class="m-0 text-sm font-medium">IRR registries</p>
-        <p class="m-0 text-sm text-muted">
-          A prefix-list fetch queries the enabled registries, in this order. The address of each registry is fixed.
-        </p>
+        <div class="flex items-center gap-1">
+          <p class="m-0 text-sm font-medium">IRR registries</p>
+          <InfoPopover label="About IRR registries">
+            <ul>
+              <li>A prefix-list fetch queries the enabled registries, in this order.</li>
+              <li>The address of each registry is fixed.</li>
+            </ul>
+          </InfoPopover>
+        </div>
         <UCheckbox
           v-for="row in form.sources"
           :key="row.kind"

@@ -676,11 +676,20 @@ onBeforeUnmount(() => {
   <div class="card">
     <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
       <div>
-        <div class="font-semibold text-lg">Software</div>
-        <small class="text-muted-color"
-          >Router and switch images. HTTP and TFTP are pulled by the device; SCP and SFTP are pushed
-          from the storage host.</small
-        >
+        <div class="flex items-center gap-1">
+          <div class="font-semibold text-lg">Software</div>
+          <InfoPopover label="About the software repository">
+            <ul>
+              <li>Router and switch images.</li>
+              <li>HTTP and TFTP are pulled by the device.</li>
+              <li>SCP and SFTP are pushed from the storage host.</li>
+              <li>Click + or − to expand or collapse a folder.</li>
+              <li>Right-click a row for folder and file actions.</li>
+              <li>Double-click a file to view it.</li>
+              <li v-if="canWrite">Drag a row onto a folder to move it.</li>
+            </ul>
+          </InfoPopover>
+        </div>
       </div>
       <div class="flex flex-wrap gap-2">
         <UButton
@@ -738,14 +747,9 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <p class="text-sm text-muted-color mb-3">
-      Click + or − to expand or collapse a folder. Right-click a row for folder and file actions.
-      Double-click a file to view it.
-      <template v-if="canWrite">
-        New folder and upload go into
-        <span class="font-mono">{{ targetDir() }}</span
-        >. Drag a row onto a folder to move it.
-      </template>
+    <p v-if="canWrite" class="mb-3 text-sm text-muted-color">
+      New folder and upload:
+      <span class="font-mono">{{ targetDir() }}</span>
     </p>
 
     <div v-if="error" class="mb-4">

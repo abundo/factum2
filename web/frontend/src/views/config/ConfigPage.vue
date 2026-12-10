@@ -38,6 +38,7 @@ import {
   updateServiceType as updateServiceRowType,
 } from '@/api/services'
 import ConfigBundleDialog from '@/components/ConfigBundleDialog.vue'
+import InfoPopover from '@/components/InfoPopover.vue'
 import DeviceCreateWizard from '@/components/DeviceCreateWizard.vue'
 import DeviceDetailDialog from '@/components/DeviceDetailDialog.vue'
 import ConfigNodeInspector from '@/components/ConfigNodeInspector.vue'
@@ -2035,6 +2036,14 @@ onBeforeUnmount(() => {
                 class="w-56"
                 @update:model-value="applyFilter"
               />
+              <InfoPopover label="About the config tree">
+                <ul>
+                  <li>Add parameter objects, baseline CLI, and services from the context menu.</li>
+                  <li>
+                    Service-translation CLI, variables, definitions, and macros are in Catalog.
+                  </li>
+                </ul>
+              </InfoPopover>
               <UButton
                 icon="i-lucide-unfold-vertical"
                 variant="outline"
@@ -2052,11 +2061,6 @@ onBeforeUnmount(() => {
                 @click="treeRef?.collapseAll()"
               />
             </div>
-            <p class="text-muted-color text-sm mb-2 shrink-0">
-              The tree is the editor: add parameter objects, baseline CLI, and services from the
-              context menu. Service-translation CLI, variables, definitions, and macros are in
-              Catalog.
-            </p>
             <ConfigScopeTree
               ref="treeRef"
               :reload-key="reloadKey"
@@ -2095,11 +2099,15 @@ onBeforeUnmount(() => {
               @delete-service="openDeleteService"
             />
             <div class="shrink-0 border-t border-default pt-3 mt-3 flex flex-col gap-2">
-              <h5 class="m-0">Preview</h5>
-              <p class="text-muted-color text-sm m-0">
-                Desired CLI for a device (baseline CLI objects + terminating services). Does not
-                contact the device.
-              </p>
+              <div class="flex items-center gap-1">
+                <h5 class="m-0">Preview</h5>
+                <InfoPopover label="About preview">
+                  <ul>
+                    <li>Desired CLI for a device: baseline CLI plus terminating services.</li>
+                    <li>Does not contact the device.</li>
+                  </ul>
+                </InfoPopover>
+              </div>
               <div class="flex flex-wrap gap-2 items-end">
                 <div class="min-w-0 flex-1">
                   <label class="block font-bold mb-1">Device</label>
@@ -2126,11 +2134,14 @@ onBeforeUnmount(() => {
 
       <template #matrix>
         <div class="flex h-full min-h-0 flex-col gap-3 overflow-auto py-3">
-          <p class="text-muted-color text-sm">
-            Select a tree node first, then a variable. Rows are interfaces under that folder or
-            device (or the nearest such ancestor if you selected a parameter, CLI object, or
-            service). Source is the parameter object when the winning assignment lives there.
-          </p>
+          <InfoPopover label="About the matrix">
+            <ul>
+              <li>Select a tree node, then a variable.</li>
+              <li>Rows are interfaces under that folder or device.</li>
+              <li>A parameter, CLI object, or service uses the nearest such ancestor.</li>
+              <li>Source is the parameter object when the winning assignment lives there.</li>
+            </ul>
+          </InfoPopover>
           <div class="flex flex-wrap gap-2 items-end">
             <div>
               <label class="block font-bold mb-1">Variable</label>
@@ -2187,10 +2198,14 @@ onBeforeUnmount(() => {
     }"
   >
     <template #body>
-      <p class="text-muted-color text-sm m-0 mb-3 shrink-0">
-        Definitions, service-translation CLI, and peering templates. Baseline CLI stays on the
-        tree, where its parent decides which devices it applies to.
-      </p>
+      <div class="mb-3 shrink-0">
+        <InfoPopover label="About the catalog">
+          <ul>
+            <li>Definitions, service-translation CLI, and peering templates.</li>
+            <li>Baseline CLI stays on the tree. Its parent decides which devices it applies to.</li>
+          </ul>
+        </InfoPopover>
+      </div>
       <UTabs
         v-model="catalogTab"
         :items="catalogTabItems"
@@ -2203,9 +2218,12 @@ onBeforeUnmount(() => {
       >
         <template #variables>
           <div class="flex h-full flex-col gap-3 overflow-auto py-3">
-            <p class="text-muted-color text-sm m-0">
-              Typed knobs. Assign values on a parameter object in the tree.
-            </p>
+            <InfoPopover label="About variables">
+              <ul>
+                <li>Typed knobs.</li>
+                <li>Assign values on a parameter object in the tree.</li>
+              </ul>
+            </InfoPopover>
             <div class="flex justify-end gap-2">
               <SearchInput v-model="variableSearch" class="w-56" />
               <UButton
@@ -2242,10 +2260,13 @@ onBeforeUnmount(() => {
         </template>
         <template #types>
           <div class="flex h-full flex-col gap-3 overflow-auto py-3">
-            <p class="text-muted-color text-sm m-0">
-              What a service consists of (bandwidth, interfaces, VLAN, prefixes, …). This does not
-              create a customer service. CLI for a definition is under CLI objects.
-            </p>
+            <InfoPopover label="About service definitions">
+              <ul>
+                <li>What a service consists of: bandwidth, interfaces, VLAN, prefixes.</li>
+                <li>This does not create a customer service.</li>
+                <li>CLI for a definition is under CLI objects.</li>
+              </ul>
+            </InfoPopover>
             <div class="flex justify-end gap-2">
               <SearchInput v-model="typeSearch" class="w-56" />
               <UButton
@@ -2280,12 +2301,20 @@ onBeforeUnmount(() => {
         <template #cli>
           <div class="flex h-full min-h-0 flex-col gap-3 overflow-hidden py-3 lg:flex-row">
             <div class="flex min-h-0 w-full shrink-0 flex-col gap-3 overflow-auto lg:w-96">
-              <p class="text-muted-color text-sm m-0">
-                One object per service type and platform. A push looks up the definition and the
-                device platform. These are not children of a device or an interface. Peering
-                templates for prefix lists, route-maps, edge ACLs, and BGP are listed here too.
-                They are not service definitions. Saving one does not attach a service type.
-              </p>
+              <InfoPopover label="About CLI objects">
+                <ul>
+                  <li>One object per service type and platform.</li>
+                  <li>A push looks up the definition and the device platform.</li>
+                  <li>These are not children of a device or an interface.</li>
+                  <li>
+                    Peering templates for prefix lists, route maps, edge ACLs, and BGP are listed
+                    here too.
+                  </li>
+                  <li>
+                    Those are not service definitions. Saving one does not attach a service type.
+                  </li>
+                </ul>
+              </InfoPopover>
               <div class="flex justify-end gap-2">
                 <SearchInput v-model="cliSearch" class="w-56" />
                 <UButton
@@ -2340,11 +2369,15 @@ onBeforeUnmount(() => {
         </template>
         <template #macros>
           <div class="flex h-full flex-col gap-3 overflow-auto py-3">
-            <p class="text-muted-color text-sm m-0">
-              Reusable snippets inserted with
-              <code v-pre>{{ include "name" }}</code>
-              from a CLI feature.
-            </p>
+            <InfoPopover label="About macros">
+              <ul>
+                <li>Reusable snippets.</li>
+                <li>
+                  Insert one from a CLI feature with <code v-pre>{{ include "name" }}</code
+                  >.
+                </li>
+              </ul>
+            </InfoPopover>
             <div class="flex justify-end gap-2">
               <SearchInput v-model="macroSearch" class="w-56" />
               <UButton
@@ -2509,15 +2542,21 @@ onBeforeUnmount(() => {
             placeholder="Service type"
             class="w-full"
           />
-          <p class="text-muted-color text-sm mt-2 m-0">
-            Looked up by this type and the platform when a service is pushed.
-          </p>
+          <div class="mt-2">
+            <InfoPopover label="About this CLI object">
+              <ul>
+                <li>Looked up by this type and the platform when a service is pushed.</li>
+              </ul>
+            </InfoPopover>
+          </div>
         </div>
         <div v-else>
-          <p class="text-muted-color text-sm m-0">
-            Baseline CLI. It applies to devices under this node. Service translation CLI is added in
-            Catalog.
-          </p>
+          <InfoPopover label="About baseline CLI">
+            <ul>
+              <li>Applies to devices under this node.</li>
+              <li>Service translation CLI is added in Catalog.</li>
+            </ul>
+          </InfoPopover>
         </div>
         <div>
           <label class="block font-bold mb-2">Name</label>
@@ -2576,9 +2615,12 @@ onBeforeUnmount(() => {
   >
     <template #body>
       <div v-if="createStep === 'pick'" class="flex flex-col gap-3">
-        <p class="text-muted-color text-sm m-0">
-          Pick a definition. Commercial inventory stays on Services.
-        </p>
+        <InfoPopover label="About creating a service">
+          <ul>
+            <li>Pick a definition.</li>
+            <li>Commercial inventory stays on Services.</li>
+          </ul>
+        </InfoPopover>
         <p v-if="!serviceTypes.length" class="text-muted-color text-sm m-0">
           No definitions yet. Add them under Catalog → Service definitions.
         </p>
@@ -2640,10 +2682,12 @@ onBeforeUnmount(() => {
             />
           </div>
         </div>
-        <p class="text-muted-color text-sm m-0">
-          Pick a commercial ServiceID on the form to realize that row; otherwise a new technical row
-          is created.
-        </p>
+        <InfoPopover label="About the service row">
+          <ul>
+            <li>Pick a commercial service ID to realize that row.</li>
+            <li>Otherwise a new technical row is created.</li>
+          </ul>
+        </InfoPopover>
         <p v-if="form.from_interface" class="text-muted-color text-sm m-0">
           The first interface is pre-filled from the selected tree node.
         </p>

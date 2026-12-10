@@ -180,9 +180,12 @@ useReloadWhenActive(() => props.active, load)
       <div class="flex items-center gap-2">
         <h4 class="m-0">PeeringDB candidates</h4>
         <InfoPopover label="About PeeringDB candidates">
-          A refresh writes suggestions. Accept creates a disabled session on an existing exchange
-          attachment and does not copy prefixes. The max-prefix numbers are a PeeringDB suggestion,
-          not a filter.
+          <ul>
+            <li>Refresh writes suggestions.</li>
+            <li>Accept creates a disabled session on an existing exchange attachment.</li>
+            <li>Prefixes are not copied.</li>
+            <li>The max-prefix numbers are a PeeringDB suggestion, not a filter.</li>
+          </ul>
         </InfoPopover>
         <UButton
           v-if="canWrite"
@@ -225,11 +228,16 @@ useReloadWhenActive(() => props.active, load)
   <FormModal v-model:open="dialog" :source="form" title="Accept candidate">
     <template #body>
       <div class="flex flex-col gap-4">
-        <p class="text-sm text-muted">
-          Creates a disabled session for each address on this candidate. The local address comes
-          from an attachment that already exists. PeeringDB suggestion, not a filter:
-          {{ selected ? suggestion(selected) : '' }}
-        </p>
+        <div class="flex items-center gap-1 text-sm">
+          <span v-if="selected">PeeringDB suggestion: {{ suggestion(selected) }}</span>
+          <InfoPopover label="About accepting a candidate">
+            <ul>
+              <li>Creates a disabled session for each address on this candidate.</li>
+              <li>The local address comes from an attachment that already exists.</li>
+              <li>The PeeringDB figure is a suggestion. It is not a filter.</li>
+            </ul>
+          </InfoPopover>
+        </div>
         <UFormField label="Device" :ui="inlineField" required>
           <USelect v-model="form.device_id" :items="deviceItems" class="w-full" />
         </UFormField>
@@ -244,7 +252,13 @@ useReloadWhenActive(() => props.active, load)
     <template #footer="{ close }">
       <div class="flex w-full gap-2">
         <UButton class="ms-auto" label="Cancel" icon="i-lucide-x" variant="ghost" @click="close" />
-        <UButton v-if="canWrite" label="Accept" icon="i-lucide-check" :loading="saving" @click="accept" />
+        <UButton
+          v-if="canWrite"
+          label="Accept"
+          icon="i-lucide-check"
+          :loading="saving"
+          @click="accept"
+        />
       </div>
     </template>
   </FormModal>

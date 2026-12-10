@@ -361,10 +361,18 @@ async function remove() {
           </template>
           <template #records>
             <div class="pt-4">
-              <p class="text-muted-color text-sm mb-3">
-                Leave TTL empty to use the template default. SOA, apex NS, and in-zone nameserver
-                addresses come from the DNS template. SOA and apex NS are skipped on import.
-              </p>
+              <div class="mb-3 inline-flex items-center gap-1 text-sm font-medium">
+                Records
+                <InfoPopover label="About zone records">
+                  <ul>
+                    <li>Leave TTL empty to use the template default.</li>
+                    <li>
+                      SOA, apex NS, and in-zone nameserver addresses come from the DNS template.
+                    </li>
+                    <li>SOA and apex NS are skipped on import.</li>
+                  </ul>
+                </InfoPopover>
+              </div>
               <ZoneRecordsTable v-model="form.records" :disabled="!canWrite">
                 <template #actions>
                   <UButton

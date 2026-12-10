@@ -107,12 +107,19 @@ onMounted(load)
 
 <template>
   <div class="card">
-    <div class="font-semibold text-lg mb-3">Optical kind maps</div>
-    <p class="text-muted-color mb-4">
-      Map a NetBox device role display name to a Factum chassis kind. Prefer the NetBox
-      <code>optical_role</code> custom field (on device and interface) when you have it — this table
-      is the fallback. Cables Factum walks must be interface↔interface (not Front/Rear ports).
-    </p>
+    <div class="mb-3 flex items-center gap-1">
+      <div class="font-semibold text-lg">Optical kind maps</div>
+      <InfoPopover label="About optical kind maps">
+        <ul>
+          <li>Maps a NetBox device role name to a Factum chassis kind.</li>
+          <li>
+            Prefer the NetBox <code>optical_role</code> field on the device and the interface.
+          </li>
+          <li>This table is the fallback.</li>
+          <li>Cables must be interface to interface, not front or rear ports.</li>
+        </ul>
+      </InfoPopover>
+    </div>
     <div class="flex flex-wrap gap-3 mb-6">
       <UInput v-model="roleName" placeholder="NetBox role name" class="w-64" />
       <USelect

@@ -65,8 +65,9 @@ Start from `examples/factum2-worker.yaml` on the worker host:
 - `worker.listen` — bind address for `/hub`, e.g. `:8443`
 - `worker.token` — shared secret; same value as **Worker nodes** → Token
   in the GUI
-- `worker.tls_cert` / `worker.tls_key` — required. SAN must match the
-  hostname or IP in Address (Go ignores CN)
+- `worker.tls_cert` / `worker.tls_key` — required. The certificate must
+  list the hostname or IP from Address as a SAN. The common name is not
+  enough
 - `worker.paths` — files and the lego binary this host will write or
   run, plus `storage_root` on a host that runs `factum2-storage`. The GUI
   stores the key (`icinga_hosts_file`, `storage_root`), and this block
@@ -119,9 +120,6 @@ To store NOS images on this host, enable
 [`factum2-storage`](storage.md) and add a `worker.commands.storage` entry
 that runs `/opt/factum2/factum2-storage` (no args). Do not put
 `factum2-storage start` in `worker.commands`.
-
-The unix-socket ACL and `FACTUM_WORKER_API_SOCKET` are described in
-[DEV.md](https://github.com/abundo/factum2/blob/main/DEV.md#worker-hub-transport).
 
 ## RADIUS
 

@@ -301,13 +301,17 @@ function drag(key, event) {
       </div>
     </form>
 
-    <p v-if="!auth.canWrite" class="text-sm text-muted">
-      Starting a capture mirrors the interface on the device. That takes an operator.
-    </p>
-    <p v-else class="text-sm text-muted">
-      The interface is mirrored to the switch CPU for this capture. The mirror is removed when the
-      capture stops.
-    </p>
+    <InfoPopover label="About packet capture">
+      <ul>
+        <li v-if="!auth.canWrite">
+          Starting a capture mirrors the interface. That takes an operator.
+        </li>
+        <template v-else>
+          <li>The interface is mirrored to the switch CPU for this capture.</li>
+          <li>The mirror is removed when the capture stops.</li>
+        </template>
+      </ul>
+    </InfoPopover>
 
     <UAlert v-if="fatal" color="error" variant="subtle" :title="fatal" />
     <div v-else-if="!ready" class="text-sm text-muted">

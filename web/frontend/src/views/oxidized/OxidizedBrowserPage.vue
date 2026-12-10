@@ -5,13 +5,7 @@ import { getOxidizedNodes } from '@/api/oxidized'
 import OxidizedNodeDialog from '@/components/OxidizedNodeDialog.vue'
 import SearchInput from '@/components/SearchInput.vue'
 import SortableColumnHeader from '@/components/SortableColumnHeader.vue'
-import {
-  apiError,
-  formatOxidizedTime,
-  nodeKey,
-  nodeMatches,
-  statusColor,
-} from '@/utils/oxidized'
+import { apiError, formatOxidizedTime, nodeKey, nodeMatches, statusColor } from '@/utils/oxidized'
 import { useSearch, valuesText } from '@/utils/search'
 
 defineOptions({ name: 'OxidizedBrowserPage' })
@@ -104,7 +98,17 @@ watch(
 <template>
   <div class="card">
     <div class="flex flex-wrap gap-2 items-center justify-between mb-4">
-      <h4 class="m-0">Oxidized</h4>
+      <div class="flex items-center gap-1">
+        <h4 class="m-0">Oxidized</h4>
+        <InfoPopover label="About Oxidized">
+          <ul>
+            <li>Configurations stored by Oxidized, with history and diffs.</li>
+            <li>The API lists only devices currently in router.db.</li>
+            <li>Removed devices stay in git unless clean_obsolete_nodes is on.</li>
+            <li>Those older nodes cannot be opened here.</li>
+          </ul>
+        </InfoPopover>
+      </div>
       <div class="flex gap-2 items-center">
         <UButton
           icon="i-lucide-refresh-cw"
@@ -118,14 +122,6 @@ watch(
       </div>
     </div>
 
-    <p class="text-muted-color mb-4">
-      Device configurations stored by Oxidized, including version history and diffs. Oxidized's API
-      only lists devices currently in its source (router.db); configs of removed devices stay in git
-      unless
-      <span class="font-mono">clean_obsolete_nodes</span>
-      is enabled, but they cannot be browsed here.
-    </p>
-
     <UAlert v-if="error" color="error" variant="subtle" :title="error" class="mb-4" />
 
     <UTable
@@ -134,7 +130,8 @@ watch(
       :columns="columns"
       :loading="loading"
       :empty="
-        error || (search && nodes.length ? 'Nothing matches the search.' : 'No devices in Oxidized.')
+        error ||
+        (search && nodes.length ? 'Nothing matches the search.' : 'No devices in Oxidized.')
       "
       :virtualize="{ estimateSize: 46 }"
       class="max-h-[calc(100vh-320px)]"
