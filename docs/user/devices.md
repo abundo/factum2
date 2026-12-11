@@ -142,6 +142,18 @@ The tree on the left is every context in the running configuration.
 
 Login uses the same device-sync credentials. Commit needs write permission.
 
+## NETCONF port
+
+The port is a NetBox config context, not a Factum setting. Put it on the device type when every chassis of that model listens on the same port. A context on one device, a role, or a platform works the same way.
+
+```json
+{ "netconf": { "port": 2022 } }
+```
+
+NetBox sync stores the whole rendered context on the device, and reads `netconf.port` out of it. Open ROADM, EOS, IOS-XR, and SR OS dial that port. A device with no `netconf.port` stays on 830. A shelf controller that listens on 2022 needs the context on its device type. The Open ROADM platform stays shared. A context on the device itself replaces the type.
+
+A Jet template reads the same object as `.Device.ConfigContext`. `{{ .Device.ConfigContext.netconf.port }}` is 2022. A missing key is empty.
+
 ## Oxidized
 
 When Oxidized is enabled:

@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/abundo/factum2/internal/netboxtool"
 	"github.com/abundo/factum2/internal/optical"
 	"github.com/abundo/factum2/models"
-	"github.com/abundo/factum2/internal/netboxtool"
 )
 
 func loadORFixture(t *testing.T, name string) *orDevice {

@@ -389,6 +389,44 @@ func SNMPCommunityFromContext(raw json.RawMessage) string {
 	return ""
 }
 
+// NetconfPortFromContext returns netconf.port from a rendered NetBox
+// config context. The value may be a number or a string. 0 means unset
+// or not a TCP port.
+func NetconfPortFromContext(raw json.RawMessage) int {
+	if len(bytes.TrimSpace(raw)) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		return 0
+	}
+	var ctx map[string]any
+	if err := json.Unmarshal(raw, &ctx); err != nil {
+		return 0
+	}
+	nc, _ := ctx["netconf"].(map[string]any)
+	if nc == nil {
+		return 0
+	}
+	return netconfPortValue(nc["port"])
+}
+
+func netconfPortValue(v any) int {
+	var p int
+	switch n := v.(type) {
+	case float64:
+		p = int(n)
+	case string:
+		parsed, err := strconv.Atoi(strings.TrimSpace(n))
+		if err != nil {
+			return 0
+		}
+		p = parsed
+	default:
+		return 0
+	}
+	if p < 1 || p > 65535 {
+		return 0
+	}
+	return p
+}
+
 // parseDevices parses device or virtual machine rows, including their
 // nested interfaces and ip addresses.
 func (nb *NetboxClient) parseDevices(devices []JSONDevice, vm bool) ([]*NBDevice, error) {
@@ -472,6 +510,8 @@ func (nb *NetboxClient) parseDevices(devices []JSONDevice, vm bool) ([]*NBDevice
 		dbdevice.CustomFields = device.CF.All
 		dbdevice.LibrenmsID = LibrenmsDeviceID(device.CF.All)
 		dbdevice.SNMPCommunity = SNMPCommunityFromContext(device.ConfigContext)
+		dbdevice.NetconfPort = NetconfPortFromContext(device.ConfigContext)
+		dbdevice.ConfigContext = device.ConfigContext
 		dbdevice.Tags = netboxTagsToNBTags(device.Tags)
 		if vm {
 			dbdevice.StartOnBoot = device.StartOnBoot

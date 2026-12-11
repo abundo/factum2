@@ -9,9 +9,9 @@ import (
 	"github.com/abundo/factum2/internal/drivers"
 	"github.com/abundo/factum2/internal/jobevent"
 	"github.com/abundo/factum2/internal/netbox"
+	"github.com/abundo/factum2/internal/netboxtool"
 	"github.com/abundo/factum2/internal/util"
 	"github.com/abundo/factum2/models"
-	"github.com/abundo/factum2/internal/netboxtool"
 	"github.com/labstack/echo/v5"
 	"gorm.io/gorm"
 )
@@ -80,6 +80,7 @@ func (ctrl *Controller) newDriverForDevice(device *models.Device, creds deviceCr
 	}
 	p := drivers.DriverParam{
 		Name:     drivers.DeviceFQDN(device.Name, settings.DefaultDomain),
+		Port:     drivers.NetconfDialPort(device.Platform, device.NetconfPort),
 		Platform: strings.ToLower(device.Platform),
 		Username: creds.Username,
 		Password: creds.Password,

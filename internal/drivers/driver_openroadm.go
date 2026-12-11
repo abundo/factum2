@@ -9,18 +9,19 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/abundo/factum2/internal/netboxtool"
 	"github.com/abundo/factum2/internal/optical"
 	"github.com/abundo/factum2/models"
-	"github.com/abundo/factum2/internal/netboxtool"
 )
 
-// OpenROADMDriver talks NETCONF (RFC 6241 over SSH 830) to an Open ROADM
-// MSA device. It is read-only: inventory, interface status, neighbors and
-// the YANG tree are fetched with <get>; every write method returns an
-// error. The YANG namespace (http://org/openroadm/device) has been stable
-// from MSA 1.2 through current device-model revisions; leaf names used
-// here exist across that range. Frequency lives on later-model NMC-CTP /
-// OCH / OTSi augment containers and is simply absent on 1.2/2.2 replies.
+// OpenROADMDriver talks NETCONF (RFC 6241 over SSH) to an Open ROADM
+// MSA device. An empty DriverParam.Port dials 830. It is read-only:
+// inventory, interface status, neighbors and the YANG tree are fetched
+// with <get>; every write method returns an error. The YANG namespace
+// (http://org/openroadm/device) has been stable from MSA 1.2 through
+// current device-model revisions; leaf names used here exist across that
+// range. Frequency lives on later-model NMC-CTP / OCH / OTSi augment
+// containers and is simply absent on 1.2/2.2 replies.
 type OpenROADMDriver struct {
 	DriverClient
 	p DriverParam

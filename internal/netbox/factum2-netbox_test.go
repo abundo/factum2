@@ -32,6 +32,45 @@ func TestSyncDevicePreservesOpticalKindWithoutCF(t *testing.T) {
 	}
 }
 
+func TestSyncDeviceNetconfPort(t *testing.T) {
+	db := newImportTestDB(t)
+	id, _ := seedDeviceWithIfaces(t, db, "ab1-sowdm-sc1", 55, nil)
+	if err := db.Model(&models.Device{}).Where("id = ?", id).Update("netconf_port", 830).Error; err != nil {
+		t.Fatal(err)
+	}
+	ctx := []byte(`{"netconf":{"port":2022},"snmp":{"community_ro":"lab"}}`)
+	if _, err := syncDevice(db, &netboxtool.NBDevice{
+		NetboxID: 55, Name: "ab1-sowdm-sc1", Role: "Shelf controller", Status: "active",
+		NetconfPort: 2022, ConfigContext: ctx,
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	var d models.Device
+	if err := db.First(&d, id).Error; err != nil {
+		t.Fatal(err)
+	}
+	if d.NetconfPort != 2022 {
+		t.Fatalf("netconf_port = %d, want 2022", d.NetconfPort)
+	}
+	if string(d.ConfigContext) != string(ctx) {
+		t.Fatalf("config_context = %s", d.ConfigContext)
+	}
+	if _, err := syncDevice(db, &netboxtool.NBDevice{
+		NetboxID: 55, Name: "ab1-sowdm-sc1", Role: "Shelf controller", Status: "active",
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.First(&d, id).Error; err != nil {
+		t.Fatal(err)
+	}
+	if d.NetconfPort != 0 {
+		t.Fatalf("cleared netconf_port = %d, want 0", d.NetconfPort)
+	}
+	if string(d.ConfigContext) != "{}" {
+		t.Fatalf("cleared config_context = %s", d.ConfigContext)
+	}
+}
+
 func TestUpsertOpticalPortRole_CreatesAndPreservesFreq(t *testing.T) {
 	db := newImportTestDB(t)
 	_, ifaceIDs := seedDeviceWithIfaces(t, db, "roadm1", 1, []models.Interface{

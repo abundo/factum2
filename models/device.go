@@ -1,6 +1,8 @@
 package models
 
 import (
+	"bytes"
+	"encoding/json"
 	"regexp"
 	"strings"
 
@@ -90,6 +92,17 @@ type Device struct {
 	// (Prometheus auth public_v2, or the Icinga and LibreNMS community
 	// lists). A device-local context replaces the inherited list.
 	SNMPCommunity string `json:"snmp_community" gorm:"type:text"`
+
+	// NetconfPort is netconf.port from the same rendered config context.
+	// 0 means unset; a NETCONF driver then dials 830. Always assigned on
+	// the NetBox upsert so UpdateAll clears a port that disappeared.
+	NetconfPort int `json:"netconf_port"`
+
+	// ConfigContext is the rendered NetBox config context (device type,
+	// role, platform, site, and the device's own data, already merged).
+	// {} when NetBox has none. Jet templates read it as
+	// .Device.ConfigContext.
+	ConfigContext json.RawMessage `json:"config_context" gorm:"type:jsonb;serializer:json"`
 
 	// Custom fields
 	CfAlarmTimeperiod  string      `json:"cf_alarm_timeperiod" gorm:"type:varchar(255)"`
@@ -510,6 +523,21 @@ type PlatformDTO struct {
 	Slug           string `json:"slug"`
 	ManufacturerID uint   `json:"manufacturer_id"`
 	Netbox         bool   `json:"netbox"`
+}
+
+// NormalizeConfigContext returns a JSON object. Empty, null, and
+// anything that is not an object become {}.
+func NormalizeConfigContext(raw json.RawMessage) json.RawMessage {
+	b := bytes.TrimSpace(raw)
+	if len(b) == 0 || !json.Valid(b) || b[0] != '{' {
+		return json.RawMessage(`{}`)
+	}
+	return append(json.RawMessage(nil), b...)
+}
+
+func (d *Device) BeforeCreate(tx *gorm.DB) error {
+	d.ConfigContext = NormalizeConfigContext(d.ConfigContext)
+	return nil
 }
 
 func (p *Platform) BeforeCreate(tx *gorm.DB) error {
