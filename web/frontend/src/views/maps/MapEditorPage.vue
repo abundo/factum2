@@ -1,5 +1,5 @@
 <script setup>
-import { computed, markRaw, onMounted, ref, watch } from 'vue'
+import { computed, markRaw, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useToast } from '@nuxt/ui/composables'
 import { VueFlow, MarkerType } from '@vue-flow/core'
@@ -9,10 +9,12 @@ import '@vue-flow/core/dist/style.css'
 import '@vue-flow/core/dist/theme-default.css'
 import { getInterfaces } from '@/api/dcim'
 import { getDevices } from '@/api/devices'
-import { getMap, saveMap } from '@/api/maps'
+import { getMap, getMapState, saveMap } from '@/api/maps'
 import BidirectionalLinkEdge from '@/components/maps/BidirectionalLinkEdge.vue'
 import MapDeviceNode from '@/components/maps/MapDeviceNode.vue'
 import { useAuthStore } from '@/stores/auth'
+
+const LIVE_POLL_MS = 5000
 
 defineOptions({ name: 'MapEditorPage' })
 
@@ -35,6 +37,10 @@ const nodes = ref([])
 const edges = ref([])
 const dirty = ref(false)
 const flowRef = ref(null)
+const liveState = ref(null)
+const liveError = ref(null)
+const liveProviders = ref(null)
+let liveTimer = null
 
 const devices = ref([])
 const interfaces = ref([])
@@ -87,6 +93,7 @@ function applyDocument(doc) {
       label: n.data?.deviceName || n.label || n.id,
       deviceId: n.resource?.id || n.data?.deviceId || 0,
       resource: n.resource,
+      live: liveState.value?.nodes?.[n.id] || null,
     },
   }))
   edges.value = (doc.edges || []).map((e) => ({
@@ -106,9 +113,63 @@ function applyDocument(doc) {
       bindings: e.bindings,
       capacityBps: e.capacityBps,
       capacityMode: e.capacityMode,
+      live: liveState.value?.edges?.[e.id] || null,
     },
   }))
 }
+
+function applyLiveOverlay(state) {
+  liveState.value = state
+  liveProviders.value = state?.providers || null
+  const nodeLive = state?.nodes || {}
+  const edgeLive = state?.edges || {}
+  nodes.value = nodes.value.map((n) => ({
+    ...n,
+    data: { ...n.data, live: nodeLive[n.id] || null },
+  }))
+  edges.value = edges.value.map((e) => ({
+    ...e,
+    data: { ...e.data, live: edgeLive[e.id] || null },
+  }))
+}
+
+function refreshLive() {
+  if (!mapId.value) return
+  getMapState(mapId.value)
+    .then((state) => {
+      liveError.value = null
+      applyLiveOverlay(state)
+    })
+    .catch((err) => {
+      liveError.value = errMsg(err, 'Live state unavailable')
+    })
+}
+
+function startLivePoll() {
+  stopLivePoll()
+  refreshLive()
+  liveTimer = window.setInterval(refreshLive, LIVE_POLL_MS)
+}
+
+function stopLivePoll() {
+  if (liveTimer != null) {
+    clearInterval(liveTimer)
+    liveTimer = null
+  }
+}
+
+const providerBanner = computed(() => {
+  const p = liveProviders.value
+  if (!p) return null
+  const bits = []
+  if (p.prometheus && !p.prometheus.ok) {
+    bits.push(p.prometheus.skipped ? 'Prometheus not configured' : `Prometheus: ${p.prometheus.error || 'error'}`)
+  }
+  if (p.icinga && !p.icinga.ok && !p.icinga.skipped) {
+    bits.push(`Icinga: ${p.icinga.error || 'error'}`)
+  }
+  return bits.length ? bits.join(' · ') : null
+})
 
 function buildDocument() {
   return {
@@ -153,6 +214,7 @@ function load() {
       revision.value = row.current_revision
       applyDocument(row.document || {})
       dirty.value = false
+      refreshLive()
     })
     .catch(() => {
       error.value = 'Failed to load map.'
@@ -300,6 +362,11 @@ onMounted(() => {
     })
     .catch(() => {})
   load()
+  startLivePoll()
+})
+
+onUnmounted(() => {
+  stopLivePoll()
 })
 </script>
 
@@ -367,9 +434,14 @@ onMounted(() => {
         <ul>
           <li>View mode is read-only. Edit mode needs operator or admin.</li>
           <li>Dragging nodes and saving layout never changes cables.</li>
-          <li>Interface bindings are metadata for later live metrics (M2).</li>
+          <li>Live rates come from Prometheus (poll); status from Icinga. Stale is not down.</li>
+          <li>Provider failure shows as error/gray — never as zero traffic.</li>
         </ul>
       </InfoPopover>
+    </div>
+
+    <div v-if="providerBanner || liveError" class="text-sm text-warning shrink-0">
+      {{ liveError || providerBanner }}
     </div>
 
     <div
