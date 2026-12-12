@@ -1,0 +1,254 @@
+package maps
+
+import (
+	"encoding/json"
+	"math"
+	"net/http"
+	"strings"
+)
+
+// CurrentDocumentSchemaVersion is the schemaVersion written for new maps.
+const CurrentDocumentSchemaVersion = 1
+
+// Document is the schemaVersioned weathermap layout (RFC §10.3).
+// Never store live measurements here.
+type Document struct {
+	SchemaVersion int             `json:"schemaVersion"`
+	Name          string          `json:"name,omitempty"`
+	Nodes         []Node          `json:"nodes"`
+	Edges         []Edge          `json:"edges"`
+	Layers        []Layer         `json:"layers,omitempty"`
+	Viewport      *Viewport       `json:"viewport,omitempty"`
+	Extra         json.RawMessage `json:"-"`
+}
+
+type Node struct {
+	ID       string     `json:"id"`
+	Kind     string     `json:"kind"`
+	Resource *Resource  `json:"resource,omitempty"`
+	Position Position   `json:"position"`
+	Label    string     `json:"label,omitempty"`
+	Data     NodeData   `json:"data,omitempty"`
+}
+
+type NodeData struct {
+	DeviceID    uint   `json:"deviceId,omitempty"`
+	DeviceName  string `json:"deviceName,omitempty"`
+	InterfaceID uint   `json:"interfaceId,omitempty"`
+}
+
+type Edge struct {
+	ID          string       `json:"id"`
+	Source      string       `json:"source"`
+	Target      string       `json:"target"`
+	Kind        string       `json:"kind"`
+	TopologyRef string       `json:"topologyRef,omitempty"`
+	Bindings    *EdgeBindSet `json:"bindings,omitempty"`
+	CapacityBps int64        `json:"capacityBps,omitempty"`
+	CapacityMode string      `json:"capacityMode,omitempty"`
+	Label       string       `json:"label,omitempty"`
+}
+
+type EdgeBindSet struct {
+	SourceToTarget *MetricBinding `json:"sourceToTarget,omitempty"`
+	TargetToSource *MetricBinding `json:"targetToSource,omitempty"`
+}
+
+type MetricBinding struct {
+	ResourceID uint   `json:"resourceId"`
+	Metric     string `json:"metric"`
+}
+
+type Layer struct {
+	ID      string `json:"id"`
+	Kind    string `json:"kind"`
+	Enabled bool   `json:"enabled"`
+}
+
+type Viewport struct {
+	X    float64 `json:"x"`
+	Y    float64 `json:"y"`
+	Zoom float64 `json:"zoom"`
+}
+
+type Position struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
+
+type Resource struct {
+	Kind string `json:"kind"`
+	ID   uint   `json:"id"`
+}
+
+// EmptyDocument returns a valid schemaVersion 1 document.
+func EmptyDocument(name string) Document {
+	return Document{
+		SchemaVersion: CurrentDocumentSchemaVersion,
+		Name:          name,
+		Nodes:         []Node{},
+		Edges:         []Edge{},
+		Layers: []Layer{
+			{ID: "traffic", Kind: "utilization", Enabled: true},
+		},
+		Viewport: &Viewport{X: 0, Y: 0, Zoom: 1},
+	}
+}
+
+func normalizeDocument(doc *Document, fallbackName string) error {
+	if doc == nil {
+		return errf(http.StatusBadRequest, ReasonInvalid, "document is required")
+	}
+	if doc.SchemaVersion == 0 {
+		doc.SchemaVersion = CurrentDocumentSchemaVersion
+	}
+	if doc.SchemaVersion != CurrentDocumentSchemaVersion {
+		return errf(http.StatusBadRequest, ReasonInvalid, "unsupported schemaVersion %d", doc.SchemaVersion)
+	}
+	if strings.TrimSpace(doc.Name) == "" {
+		doc.Name = fallbackName
+	}
+	if doc.Nodes == nil {
+		doc.Nodes = []Node{}
+	}
+	if doc.Edges == nil {
+		doc.Edges = []Edge{}
+	}
+	seenNodes := map[string]struct{}{}
+	for i := range doc.Nodes {
+		n := &doc.Nodes[i]
+		n.ID = strings.TrimSpace(n.ID)
+		if n.ID == "" {
+			return errf(http.StatusBadRequest, ReasonInvalid, "node id is required")
+		}
+		if _, ok := seenNodes[n.ID]; ok {
+			return errf(http.StatusBadRequest, ReasonInvalid, "duplicate node id %q", n.ID)
+		}
+		seenNodes[n.ID] = struct{}{}
+		if n.Kind == "" {
+			n.Kind = "device"
+		}
+		if !finiteFloat(n.Position.X) || !finiteFloat(n.Position.Y) {
+			return errf(http.StatusBadRequest, ReasonInvalid, "node %q coordinates must be finite", n.ID)
+		}
+		if n.Resource != nil {
+			n.Resource.Kind = strings.TrimSpace(n.Resource.Kind)
+			if n.Resource.Kind == "" || n.Resource.ID == 0 {
+				return errf(http.StatusBadRequest, ReasonInvalid, "node %q resource kind and id are required", n.ID)
+			}
+		}
+	}
+	seenEdges := map[string]struct{}{}
+	for i := range doc.Edges {
+		e := &doc.Edges[i]
+		e.ID = strings.TrimSpace(e.ID)
+		if e.ID == "" {
+			return errf(http.StatusBadRequest, ReasonInvalid, "edge id is required")
+		}
+		if _, ok := seenEdges[e.ID]; ok {
+			return errf(http.StatusBadRequest, ReasonInvalid, "duplicate edge id %q", e.ID)
+		}
+		seenEdges[e.ID] = struct{}{}
+		e.Source = strings.TrimSpace(e.Source)
+		e.Target = strings.TrimSpace(e.Target)
+		if e.Source == "" || e.Target == "" {
+			return errf(http.StatusBadRequest, ReasonInvalid, "edge %q source and target are required", e.ID)
+		}
+		if _, ok := seenNodes[e.Source]; !ok {
+			return errf(http.StatusBadRequest, ReasonInvalid, "edge %q source %q is unknown", e.ID, e.Source)
+		}
+		if _, ok := seenNodes[e.Target]; !ok {
+			return errf(http.StatusBadRequest, ReasonInvalid, "edge %q target %q is unknown", e.ID, e.Target)
+		}
+		if e.Kind == "" {
+			e.Kind = "bidirectional-link"
+		}
+		if e.Bindings != nil {
+			if err := validateMetricBinding(e.ID, "sourceToTarget", e.Bindings.SourceToTarget); err != nil {
+				return err
+			}
+			if err := validateMetricBinding(e.ID, "targetToSource", e.Bindings.TargetToSource); err != nil {
+				return err
+			}
+		}
+	}
+	if doc.Viewport != nil {
+		if !finiteFloat(doc.Viewport.X) || !finiteFloat(doc.Viewport.Y) || !finiteFloat(doc.Viewport.Zoom) {
+			return errf(http.StatusBadRequest, ReasonInvalid, "viewport values must be finite")
+		}
+		if doc.Viewport.Zoom <= 0 {
+			return errf(http.StatusBadRequest, ReasonInvalid, "viewport zoom must be positive")
+		}
+	}
+	return nil
+}
+
+func validateMetricBinding(edgeID, side string, b *MetricBinding) error {
+	if b == nil {
+		return nil
+	}
+	if b.ResourceID == 0 {
+		return errf(http.StatusBadRequest, ReasonInvalid, "edge %q %s.resourceId is required", edgeID, side)
+	}
+	b.Metric = strings.TrimSpace(b.Metric)
+	return nil
+}
+
+func finiteFloat(v float64) bool {
+	return !math.IsNaN(v) && !math.IsInf(v, 0) && v <= 1e15 && v >= -1e15
+}
+
+// extractBindings derives relational MapBinding rows from a document.
+func extractBindings(mapID uint, revision int, doc Document) []bindingRow {
+	var out []bindingRow
+	for _, n := range doc.Nodes {
+		if n.Resource == nil || n.Resource.ID == 0 {
+			continue
+		}
+		out = append(out, bindingRow{
+			MapID:          mapID,
+			Revision:       revision,
+			VisualObjectID: n.ID,
+			ResourceKind:   n.Resource.Kind,
+			ResourceID:     n.Resource.ID,
+		})
+	}
+	for _, e := range doc.Edges {
+		if e.Bindings == nil {
+			continue
+		}
+		if b := e.Bindings.SourceToTarget; b != nil && b.ResourceID != 0 {
+			out = append(out, bindingRow{
+				MapID:          mapID,
+				Revision:       revision,
+				VisualObjectID: e.ID,
+				ResourceKind:   "interface",
+				ResourceID:     b.ResourceID,
+				MetricKey:      b.Metric,
+				Direction:      "sourceToTarget",
+			})
+		}
+		if b := e.Bindings.TargetToSource; b != nil && b.ResourceID != 0 {
+			out = append(out, bindingRow{
+				MapID:          mapID,
+				Revision:       revision,
+				VisualObjectID: e.ID,
+				ResourceKind:   "interface",
+				ResourceID:     b.ResourceID,
+				MetricKey:      b.Metric,
+				Direction:      "targetToSource",
+			})
+		}
+	}
+	return out
+}
+
+type bindingRow struct {
+	MapID          uint
+	Revision       int
+	VisualObjectID string
+	ResourceKind   string
+	ResourceID     uint
+	MetricKey      string
+	Direction      string
+}

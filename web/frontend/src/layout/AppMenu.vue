@@ -133,6 +133,7 @@ const groups = computed(() => {
       ]),
       section('Infrastructure', [
         { label: 'Network map', icon: 'i-lucide-globe', to: '/network-map' },
+        { label: 'Weathermaps', icon: 'i-lucide-waypoints', to: '/maps' },
         { label: 'Racks', icon: 'i-lucide-rows-3', to: '/dcim/racks' },
         { label: 'Floor plans', icon: 'i-lucide-layout-panel-left', to: '/dcim/floor-plans' },
         { label: 'Connections', icon: 'i-lucide-share-2', to: '/dcim/connections' },

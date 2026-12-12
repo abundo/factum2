@@ -1,0 +1,160 @@
+package maps
+
+import (
+	"testing"
+
+	"github.com/abundo/factum2/internal/util"
+	"github.com/abundo/factum2/models"
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+)
+
+func newTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open("file::memory:?cache=shared"), &gorm.Config{
+		Logger: logger.Default.LogMode(logger.Silent),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB.SetMaxOpenConns(1)
+	if err := util.MigrateDatabase(db); err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
+
+func TestCreateGetSaveAndConflict(t *testing.T) {
+	db := newTestDB(t)
+
+	created, err := Create(db, 7, CreateInput{Name: " Backbone "})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.ID == 0 || created.Name != "Backbone" || created.CurrentRevision != 1 {
+		t.Fatalf("created %+v", created)
+	}
+	if created.Document.SchemaVersion != CurrentDocumentSchemaVersion {
+		t.Fatalf("schema %d", created.Document.SchemaVersion)
+	}
+	if len(created.Document.Nodes) != 0 || len(created.Document.Edges) != 0 {
+		t.Fatalf("empty doc expected %+v", created.Document)
+	}
+
+	got, err := Get(db, created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.CurrentRevision != 1 || got.Name != "Backbone" {
+		t.Fatalf("get %+v", got)
+	}
+
+	doc := EmptyDocument("Backbone")
+	doc.Nodes = []Node{
+		{
+			ID:       "n1",
+			Kind:     "device",
+			Resource: &Resource{Kind: "device", ID: 11},
+			Position: Position{X: 10, Y: 20},
+			Data:     NodeData{DeviceID: 11, DeviceName: "r1"},
+		},
+		{
+			ID:       "n2",
+			Kind:     "device",
+			Resource: &Resource{Kind: "device", ID: 12},
+			Position: Position{X: 200, Y: 20},
+			Data:     NodeData{DeviceID: 12, DeviceName: "r2"},
+		},
+	}
+	doc.Edges = []Edge{{
+		ID:     "e1",
+		Source: "n1",
+		Target: "n2",
+		Kind:   "bidirectional-link",
+		Bindings: &EdgeBindSet{
+			SourceToTarget: &MetricBinding{ResourceID: 101, Metric: "interface_tx_bps"},
+			TargetToSource: &MetricBinding{ResourceID: 102, Metric: "interface_rx_bps"},
+		},
+	}}
+
+	cableBefore := models.Connection{DeviceAID: 11, InterfaceAID: 101, DeviceBID: 12, InterfaceBID: 102}
+	if err := db.Create(&cableBefore).Error; err != nil {
+		t.Fatal(err)
+	}
+	var cableCount int64
+	if err := db.Model(&models.Connection{}).Count(&cableCount).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	saved, err := Save(db, created.ID, 7, SaveInput{Revision: 1, Name: "Backbone", Document: doc})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.CurrentRevision != 2 {
+		t.Fatalf("revision = %d", saved.CurrentRevision)
+	}
+	if len(saved.Document.Nodes) != 2 || len(saved.Document.Edges) != 1 {
+		t.Fatalf("document %+v", saved.Document)
+	}
+
+	var bindings []models.MapBinding
+	if err := db.Where("map_id = ? AND revision = ?", created.ID, 2).Find(&bindings).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(bindings) != 4 { // 2 nodes + 2 edge directions
+		t.Fatalf("bindings = %d %+v", len(bindings), bindings)
+	}
+
+	var cableCountAfter int64
+	if err := db.Model(&models.Connection{}).Count(&cableCountAfter).Error; err != nil {
+		t.Fatal(err)
+	}
+	if cableCountAfter != cableCount {
+		t.Fatalf("layout save mutated cables: before=%d after=%d", cableCount, cableCountAfter)
+	}
+	var cable models.Connection
+	if err := db.Take(&cable, cableBefore.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if cable.DeviceAID != 11 || cable.InterfaceAID != 101 {
+		t.Fatalf("cable mutated %+v", cable)
+	}
+
+	_, err = Save(db, created.ID, 8, SaveInput{Revision: 1, Document: doc})
+	if err == nil || !Is(err, ReasonStaleVersion) {
+		t.Fatalf("expected stale_version, got %v", err)
+	}
+	if StatusOf(err) != 409 {
+		t.Fatalf("status = %d", StatusOf(err))
+	}
+
+	reloaded, err := Get(db, created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.CurrentRevision != 2 || len(reloaded.Document.Nodes) != 2 {
+		t.Fatalf("reload %+v", reloaded)
+	}
+}
+
+func TestViewerStyleListDoesNotRequireOwner(t *testing.T) {
+	db := newTestDB(t)
+	if _, err := Create(db, 1, CreateInput{Name: "A"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Create(db, 2, CreateInput{Name: "B"}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := List(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("list = %d", len(rows))
+	}
+}
