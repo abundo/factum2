@@ -68,3 +68,54 @@ func TestApiMonitoringChecksAndStatus(t *testing.T) {
 		t.Fatalf("%+v", st)
 	}
 }
+
+func TestApiMonitoringIncidentAckAndSilence(t *testing.T) {
+	db := newTestDB(t)
+	ctrl := &Controller{DB: db}
+	now := time.Now().UTC()
+	inc := models.MonitorIncident{
+		Fingerprint: "c1|icmp|device|1|local", CheckID: 1, CheckType: "icmp",
+		ResourceKind: "device", ResourceID: 1, PerspectiveID: "local",
+		Severity: "critical", Status: models.IncidentOpen, OpenedAt: now, Message: "down",
+		NotificationOwner: models.NotificationOwnerNative,
+	}
+	if err := ctrl.DB.Create(&inc).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	body := map[string]any{"reason": "investigating"}
+	c, rec := jsonRequest(t, http.MethodPost, "/api/monitoring/incidents/"+strconv.FormatUint(uint64(inc.ID), 10)+"/ack", body, []string{"id"}, []string{strconv.FormatUint(uint64(inc.ID), 10)})
+	c.Set("user", models.User{Username: "ops", Name: "Ops User"})
+	if err := ctrl.ApiMonitoringIncidentAck(c); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusOK {
+		t.Fatalf("code %d %s", rec.Code, rec.Body.String())
+	}
+	var got struct {
+		Incident models.MonitorIncident `json:"incident"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Incident.Status != models.IncidentAcked || got.Incident.AckReason != "investigating" {
+		t.Fatalf("%+v", got.Incident)
+	}
+
+	silBody := map[string]any{
+		"scope_kind":    "resource",
+		"resource_kind": "device",
+		"resource_id":   1,
+		"starts_at":     now.Add(-time.Hour).Format(time.RFC3339),
+		"ends_at":       now.Add(time.Hour).Format(time.RFC3339),
+		"reason":        "lab window",
+	}
+	c, rec = jsonRequest(t, http.MethodPost, "/api/monitoring/silences", silBody, nil, nil)
+	c.Set("user", models.User{Username: "ops", Name: "Ops User"})
+	if err := ctrl.ApiMonitoringSilencesCreate(c); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("code %d %s", rec.Code, rec.Body.String())
+	}
+}

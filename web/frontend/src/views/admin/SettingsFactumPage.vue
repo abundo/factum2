@@ -264,6 +264,94 @@ function testEmail() {
               class="w-full"
             />
           </UFormField>
+          <div v-if="settings.native_monitor_enabled" class="flex items-center gap-2">
+            <USwitch
+              :model-value="!!settings.native_alerts_enabled"
+              id="native_alerts_enabled"
+              @update:model-value="settings.native_alerts_enabled = $event"
+            />
+            <LabelInfo label="Native alerts (lab)" for-id="native_alerts_enabled" inline>
+              <ul>
+                <li>Soft/hard hysteresis → incidents. Off by default.</li>
+                <li>Shows Incidents in the menu when on. Lab only.</li>
+              </ul>
+            </LabelInfo>
+          </div>
+          <div
+            v-if="settings.native_monitor_enabled && settings.native_alerts_enabled"
+            class="flex items-center gap-2"
+          >
+            <USwitch
+              :model-value="!!settings.native_notifications_enabled"
+              id="native_notifications_enabled"
+              @update:model-value="settings.native_notifications_enabled = $event"
+            />
+            <LabelInfo label="Native notifications (lab)" for-id="native_notifications_enabled" inline>
+              <ul>
+                <li>Outbox email/webhook delivery. Off by default.</li>
+                <li>Dual-run: only cutover sites (or owner=native) may notify.</li>
+                <li>Never enable alongside Icinga for the same fingerprint.</li>
+              </ul>
+            </LabelInfo>
+          </div>
+          <UFormField
+            v-if="settings.native_monitor_enabled && settings.native_alerts_enabled"
+            label="Hard after (soft count)"
+            help="Consecutive non-OK soft observations before hard PROBLEM. Default 3."
+            class="w-full max-w-xs"
+          >
+            <UInput
+              id="alert_hard_after"
+              v-model.number="settings.alert_hard_after"
+              type="number"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField
+            v-if="settings.native_monitor_enabled && settings.native_alerts_enabled"
+            label="OK hard after"
+            help="Consecutive OK soft observations before hard recovery. Default 1."
+            class="w-full max-w-xs"
+          >
+            <UInput
+              id="alert_ok_hard_after"
+              v-model.number="settings.alert_ok_hard_after"
+              type="number"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField
+            v-if="settings.native_monitor_enabled && settings.native_alerts_enabled"
+            label="Notification owner"
+            help="Dual-run default: icinga | native | none. Cutover sites below override to native."
+            class="w-full max-w-xs"
+          >
+            <UInput id="notification_owner" v-model="settings.notification_owner" class="w-full" />
+          </UFormField>
+          <UFormField
+            v-if="settings.native_monitor_enabled && settings.native_alerts_enabled"
+            label="Cutover sites / hostgroups"
+            help="Comma or newline list. When non-empty, native owns notifications only for matching Factum sites or Icinga hostgroups."
+            class="w-full max-w-xl"
+          >
+            <UTextarea id="notification_cutover_sites" v-model="settings.notification_cutover_sites" class="w-full" :rows="2" />
+          </UFormField>
+          <UFormField
+            v-if="settings.native_monitor_enabled && settings.native_notifications_enabled"
+            label="Notification email to"
+            help="Recipients for native PROBLEM/RECOVERY/ACK (comma or newline). Uses Factum SMTP settings."
+            class="w-full max-w-xl"
+          >
+            <UTextarea id="notification_email_to" v-model="settings.notification_email_to" class="w-full" :rows="2" />
+          </UFormField>
+          <UFormField
+            v-if="settings.native_monitor_enabled && settings.native_notifications_enabled"
+            label="Notification webhook URL"
+            help="POST JSON payloads. Receivers should dedupe on X-Factum-Delivery-Key (at-least-once)."
+            class="w-full max-w-xl"
+          >
+            <UInput id="notification_webhook_url" v-model="settings.notification_webhook_url" class="w-full" />
+          </UFormField>
           <div>
             <LabelInfo label="Header logo">
               <ul>

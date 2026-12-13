@@ -139,3 +139,163 @@ func (c *MonitorCollector) BeforeCreate(tx *gorm.DB) error {
 	}
 	return nil
 }
+
+// Incident status values (monitor_incidents.status).
+const (
+	IncidentOpen     = "open"
+	IncidentAcked    = "acked"
+	IncidentResolved = "resolved"
+)
+
+// Outbox status / channel values.
+const (
+	OutboxPending = "pending"
+	OutboxLeased  = "leased"
+	OutboxSent    = "sent"
+	OutboxDead    = "dead"
+
+	OutboxChannelEmail   = "email"
+	OutboxChannelWebhook = "webhook"
+
+	OutboxEventProblem  = "problem"
+	OutboxEventRecovery = "recovery"
+	OutboxEventAck      = "ack"
+
+	NotificationOwnerIcinga = "icinga"
+	NotificationOwnerNative = "native"
+	NotificationOwnerNone   = "none"
+
+	SilenceScopeResource    = "resource"
+	SilenceScopeCheck       = "check"
+	SilenceScopeFingerprint = "fingerprint"
+	SilenceScopeGlobal      = "global"
+)
+
+// MonitorIncident is one active or historical alert for a fingerprint.
+// At most one row with status open|acked per fingerprint (partial unique index).
+type MonitorIncident struct {
+	FactumModel
+	Fingerprint        string     `json:"fingerprint" gorm:"type:varchar(512);not null;index"`
+	CheckID            uint       `json:"check_id" gorm:"not null;default:0;index"`
+	CheckType          string     `json:"check_type" gorm:"type:varchar(64);not null;default:''"`
+	ResourceKind       string     `json:"resource_kind" gorm:"type:varchar(64);not null;default:device"`
+	ResourceID         uint       `json:"resource_id" gorm:"not null;default:0;index"`
+	PerspectiveID      string     `json:"perspective_id" gorm:"type:varchar(128);not null;default:local"`
+	Severity           string     `json:"severity" gorm:"type:varchar(32);not null;default:critical"`
+	Status             string     `json:"status" gorm:"type:varchar(32);not null;default:open;index"`
+	OpenedAt           time.Time  `json:"opened_at" gorm:"not null"`
+	ResolvedAt         *time.Time `json:"resolved_at"`
+	LastSeen           *time.Time `json:"last_seen"`
+	AckedAt            *time.Time `json:"acked_at"`
+	AckedBy            string     `json:"acked_by" gorm:"type:varchar(255);not null;default:''"`
+	AckReason          string     `json:"ack_reason" gorm:"type:text;not null;default:''"`
+	Message            string     `json:"message" gorm:"type:text;not null;default:''"`
+	Site               string     `json:"site" gorm:"type:varchar(255);not null;default:''"`
+	NotificationOwner  string     `json:"notification_owner" gorm:"type:varchar(32);not null;default:native"`
+}
+
+func (i *MonitorIncident) BeforeCreate(tx *gorm.DB) error {
+	if i.ResourceKind == "" {
+		i.ResourceKind = "device"
+	}
+	if i.PerspectiveID == "" {
+		i.PerspectiveID = "local"
+	}
+	if i.Status == "" {
+		i.Status = IncidentOpen
+	}
+	if i.Severity == "" {
+		i.Severity = "critical"
+	}
+	if i.NotificationOwner == "" {
+		i.NotificationOwner = NotificationOwnerNative
+	}
+	if i.OpenedAt.IsZero() {
+		i.OpenedAt = time.Now().UTC()
+	}
+	return nil
+}
+
+// MonitorIncidentEvent is an audit / lifecycle row for an incident.
+type MonitorIncidentEvent struct {
+	FactumModel
+	IncidentID uint      `json:"incident_id" gorm:"not null;index"`
+	EventTime  time.Time `json:"event_time" gorm:"not null"`
+	Actor      string    `json:"actor" gorm:"type:varchar(255);not null;default:''"`
+	Action     string    `json:"action" gorm:"type:varchar(64);not null"`
+	Details    string    `json:"details" gorm:"type:text;not null;default:''"`
+}
+
+// MonitorSilence suppresses notifications for a scope (not raw health history).
+// Distinct from MaintenanceWindow; MaintenanceWindowID is an optional cross-link.
+type MonitorSilence struct {
+	FactumModel
+	ScopeKind            string    `json:"scope_kind" gorm:"type:varchar(32);not null;default:resource"`
+	ResourceKind         string    `json:"resource_kind" gorm:"type:varchar(64);not null;default:''"`
+	ResourceID           uint      `json:"resource_id" gorm:"not null;default:0;index"`
+	CheckID              uint      `json:"check_id" gorm:"not null;default:0"`
+	Fingerprint          string    `json:"fingerprint" gorm:"type:varchar(512);not null;default:'';index"`
+	StartsAt             time.Time `json:"starts_at" gorm:"not null;index"`
+	EndsAt               time.Time `json:"ends_at" gorm:"not null"`
+	Reason               string    `json:"reason" gorm:"type:text;not null;default:''"`
+	Author               string    `json:"author" gorm:"type:varchar(255);not null;default:''"`
+	MaintenanceWindowID  *uint     `json:"maintenance_window_id"`
+}
+
+func (s *MonitorSilence) BeforeCreate(tx *gorm.DB) error {
+	if s.ScopeKind == "" {
+		s.ScopeKind = SilenceScopeResource
+	}
+	return nil
+}
+
+// MonitorDependency suppresses child notifications while the parent is failing.
+type MonitorDependency struct {
+	FactumModel
+	ParentKind     string `json:"parent_kind" gorm:"type:varchar(64);not null;uniqueIndex:idx_monitor_dependencies_edge"`
+	ParentID       uint   `json:"parent_id" gorm:"not null;uniqueIndex:idx_monitor_dependencies_edge"`
+	ChildKind      string `json:"child_kind" gorm:"type:varchar(64);not null;uniqueIndex:idx_monitor_dependencies_edge;index"`
+	ChildID        uint   `json:"child_id" gorm:"not null;uniqueIndex:idx_monitor_dependencies_edge"`
+	DependencyType string `json:"dependency_type" gorm:"type:varchar(32);not null;default:suppress"`
+}
+
+func (d *MonitorDependency) BeforeCreate(tx *gorm.DB) error {
+	if d.DependencyType == "" {
+		d.DependencyType = "suppress"
+	}
+	return nil
+}
+
+// MonitorOutbox is the transactional notification outbox (lease + retry).
+type MonitorOutbox struct {
+	FactumModel
+	EventType   string     `json:"event_type" gorm:"type:varchar(64);not null"`
+	Channel     string     `json:"channel" gorm:"type:varchar(32);not null;default:email"`
+	IncidentID  uint       `json:"incident_id" gorm:"not null;default:0"`
+	Fingerprint string     `json:"fingerprint" gorm:"type:varchar(512);not null;default:''"`
+	Payload     string     `json:"payload" gorm:"type:text;not null;default:'{}'"`
+	DeliveryKey string     `json:"delivery_key" gorm:"type:varchar(512);not null;uniqueIndex"`
+	AvailableAt time.Time  `json:"available_at" gorm:"not null;index"`
+	Attempts    int        `json:"attempts" gorm:"not null;default:0"`
+	LeasedUntil *time.Time `json:"leased_until"`
+	LeaseOwner  string     `json:"lease_owner" gorm:"type:varchar(128);not null;default:''"`
+	Status      string     `json:"status" gorm:"type:varchar(32);not null;default:pending;index"`
+	LastError   string     `json:"last_error" gorm:"type:text;not null;default:''"`
+	SentAt      *time.Time `json:"sent_at"`
+}
+
+func (o *MonitorOutbox) BeforeCreate(tx *gorm.DB) error {
+	if o.Channel == "" {
+		o.Channel = OutboxChannelEmail
+	}
+	if o.Status == "" {
+		o.Status = OutboxPending
+	}
+	if o.Payload == "" {
+		o.Payload = "{}"
+	}
+	if o.AvailableAt.IsZero() {
+		o.AvailableAt = time.Now().UTC()
+	}
+	return nil
+}

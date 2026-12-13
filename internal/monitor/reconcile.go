@@ -14,6 +14,7 @@ import (
 	"github.com/abundo/factum2/internal/collector"
 	"github.com/abundo/factum2/internal/collector/active"
 	"github.com/abundo/factum2/internal/metrics/vm"
+	"github.com/abundo/factum2/internal/monitor/alert"
 	"github.com/abundo/factum2/internal/util"
 	"github.com/abundo/factum2/models"
 	"gorm.io/gorm"
@@ -382,6 +383,20 @@ func Run(ctx context.Context, p RunParams) error {
 		}
 	}
 
+	runOutbox := func(s *models.Settings) {
+		if s.NativeNotificationsEnabled == nil || !*s.NativeNotificationsEnabled {
+			return
+		}
+		sent, failed, dead, err := alert.ClaimAndDeliver(ctx, p.DB, s, p.CollectorID, 32, nil, time.Now().UTC(), p.Log)
+		if err != nil {
+			p.Log.Warn("monitor outbox", "error", err)
+			return
+		}
+		if sent > 0 || failed > 0 || dead > 0 {
+			p.Log.Info("monitor outbox", "sent", sent, "failed", failed, "dead", dead)
+		}
+	}
+
 	// Refresh settings (flag / URL / budget) on poll tick.
 	refresh := func() {
 		s, err := util.GetOrCreateSettings(p.DB)
@@ -405,6 +420,7 @@ func Run(ctx context.Context, p RunParams) error {
 			p.Log.Warn("monitor poll", "error", err)
 		}
 		runActive(s)
+		runOutbox(s)
 	}
 
 	// First poll if enabled.
@@ -413,6 +429,7 @@ func Run(ctx context.Context, p RunParams) error {
 			p.Log.Warn("monitor initial poll", "error", err)
 		}
 		runActive(settings)
+		runOutbox(settings)
 	}
 
 	for {

@@ -398,7 +398,28 @@ type Settings struct {
 	// ActiveCheckStaleAfterSeconds marks perspective states stale when the
 	// collector heartbeat is older than this. Default 180. Stale ≠ down.
 	ActiveCheckStaleAfterSeconds int `gorm:"column:active_check_stale_after_seconds" form:"active_check_stale_after_seconds" json:"active_check_stale_after_seconds"`
-	DeviceSyncEnabled            *bool `gorm:"column:device_sync_enabled" form:"device_sync_enabled" json:"device_sync_enabled"`
+	// NativeAlertsEnabled gates soft/hard → incident lifecycle (M5). Off by default.
+	NativeAlertsEnabled *bool `gorm:"column:native_alerts_enabled" form:"native_alerts_enabled" json:"native_alerts_enabled"`
+	// NativeNotificationsEnabled gates outbox delivery (email/webhook). Off by default.
+	// Still requires NativeOwnsNotifications for the fingerprint/site (dual-run).
+	NativeNotificationsEnabled *bool `gorm:"column:native_notifications_enabled" form:"native_notifications_enabled" json:"native_notifications_enabled"`
+	// AlertHardAfter is consecutive soft observations before hard PROBLEM (default 3).
+	AlertHardAfter int `gorm:"column:alert_hard_after" form:"alert_hard_after" json:"alert_hard_after"`
+	// AlertOKHardAfter is consecutive OK soft observations before hard recovery (default 1).
+	AlertOKHardAfter int `gorm:"column:alert_ok_hard_after" form:"alert_ok_hard_after" json:"alert_ok_hard_after"`
+	// NotificationOwner is the global dual-run default: icinga | native | none.
+	// Cutover sites override: listed Factum sites (or Icinga hostgroups) use native.
+	NotificationOwner string `gorm:"column:notification_owner;type:varchar(32)" form:"notification_owner" json:"notification_owner"`
+	// NotificationCutoverSites is a comma/newline list of Factum site names or
+	// Icinga hostgroups where native owns notifications during dual-run.
+	NotificationCutoverSites string `gorm:"column:notification_cutover_sites;type:text" form:"notification_cutover_sites" json:"notification_cutover_sites"`
+	// NotificationWebhookURL receives JSON PROBLEM/RECOVERY/ACK payloads when set.
+	NotificationWebhookURL string `gorm:"column:notification_webhook_url;type:varchar(1024)" form:"notification_webhook_url" json:"notification_webhook_url"`
+	// NotificationEmailTo is a recipient list (comma/newline) for native email outbox.
+	NotificationEmailTo string `gorm:"column:notification_email_to;type:text" form:"notification_email_to" json:"notification_email_to"`
+	// OutboxMaxAttempts before dead-letter. Default 8.
+	OutboxMaxAttempts int `gorm:"column:outbox_max_attempts" form:"outbox_max_attempts" json:"outbox_max_attempts"`
+	DeviceSyncEnabled *bool `gorm:"column:device_sync_enabled" form:"device_sync_enabled" json:"device_sync_enabled"`
 	// CertsEnabled gates the Certificates GUI, /api/certs/*, and the
 	// dest "certs" sync (factum2-certs writes .lego.yaml/.env and runs lego).
 	CertsEnabled *bool `gorm:"column:certs_enabled" form:"certs_enabled" json:"certs_enabled"`

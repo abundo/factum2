@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/abundo/factum2/internal/metrics"
+	"github.com/abundo/factum2/internal/monitor/alert"
+	"github.com/abundo/factum2/internal/util"
 	"github.com/abundo/factum2/models"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -144,7 +146,7 @@ func (r *Runner) RunOnce(ctx context.Context) error {
 	var samples []metrics.Sample
 	var firstErr error
 	for o := range out {
-		if err := r.saveState(o.task, o.result); err != nil && firstErr == nil {
+		if err := r.saveState(ctx, o.task, o.result); err != nil && firstErr == nil {
 			firstErr = err
 		}
 		samples = append(samples, probeSamples(o.task, o.result, r.opts.CollectorID)...)
@@ -214,7 +216,7 @@ func (r *Runner) loadTasks(ctx context.Context) ([]activeTask, error) {
 	return out, nil
 }
 
-func (r *Runner) saveState(t activeTask, res Result) error {
+func (r *Runner) saveState(ctx context.Context, t activeTask, res Result) error {
 	now := res.ObservedAt
 	if now.IsZero() {
 		now = r.opts.Now().UTC()
@@ -223,18 +225,29 @@ func (r *Runner) saveState(t activeTask, res Result) error {
 	if res.Perfdata != "" {
 		msg = msg + " | " + res.Perfdata
 	}
-	row := models.MonitorCheckState{
+	settings, err := util.GetOrCreateSettings(r.db)
+	if err != nil {
+		return fmt.Errorf("active: settings: %w", err)
+	}
+	site := ""
+	if t.ResourceID != 0 {
+		var d models.Device
+		if err := r.db.WithContext(ctx).Select("site").First(&d, t.ResourceID).Error; err == nil {
+			site = d.Site
+		}
+	}
+	_, err = alert.ApplyObservation(ctx, r.db, alert.Observation{
 		CheckID:       t.CheckID,
+		CheckType:     t.CheckType,
+		ResourceKind:  "device",
+		ResourceID:    t.ResourceID,
 		PerspectiveID: r.opts.CollectorID,
 		State:         res.State,
-		HardState:     res.State,
-		LastObserved:  &now,
 		Message:       msg,
-	}
-	return r.db.Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "check_id"}, {Name: "perspective_id"}},
-		DoUpdates: clause.AssignmentColumns([]string{"state", "hard_state", "last_observed", "message", "updated_at"}),
-	}).Create(&row).Error
+		ObservedAt:    now,
+		Site:          site,
+	}, alert.PolicyFromSettings(settings))
+	return err
 }
 
 func probeSamples(t activeTask, res Result, collectorID string) []metrics.Sample {
@@ -332,18 +345,12 @@ func MarkStaleForLostCollectors(ctx context.Context, db *gorm.DB, staleAfter tim
 	n := 0
 	msg := "collector lost or lease expired; state marked stale (not down)"
 	for pid := range perspectives {
-		res := db.WithContext(ctx).Model(&models.MonitorCheckState{}).
-			Where("perspective_id = ? AND state <> ?", pid, StateStale).
-			Updates(map[string]any{
-				"state":      StateStale,
-				"hard_state": StateStale,
-				"message":    msg,
-				"updated_at": now,
-			})
-		if res.Error != nil {
-			return n, fmt.Errorf("active: mark stale %s: %w", pid, res.Error)
+		// Force hard stale without PROBLEM notifications (stale ≠ down).
+		c, err := alert.MarkPerspectiveStale(ctx, db, pid, msg, now)
+		if err != nil {
+			return n, fmt.Errorf("active: mark stale %s: %w", pid, err)
 		}
-		n += int(res.RowsAffected)
+		n += c
 	}
 	return n, nil
 }

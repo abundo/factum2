@@ -181,6 +181,12 @@ const router = createRouter({
           component: () => import('@/views/maps/MapEditorPage.vue'),
         },
         {
+          path: '/monitoring/incidents',
+          name: 'monitoring-incidents',
+          meta: { title: 'Incidents', requiresRead: true, requiresNativeAlerts: true },
+          component: () => import('@/views/monitoring/IncidentsPage.vue'),
+        },
+        {
           path: '/oxidized',
           name: 'oxidized',
           meta: { title: 'Oxidized', requiresRead: true, requiresOxidized: true },
@@ -517,6 +523,9 @@ router.beforeEach((to) => {
     return { path: '/' }
   }
   if (to.meta?.requiresOxidized && !authStore.oxidizedEnabled) {
+    return { path: '/' }
+  }
+  if (to.meta?.requiresNativeAlerts && !authStore.nativeAlertsEnabled) {
     return { path: '/' }
   }
   if (to.meta?.requiresDnsZones && !authStore.dnsZonesEnabled) {
