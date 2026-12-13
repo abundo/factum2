@@ -64,7 +64,7 @@ type CLI struct {
 	ShowConfig  cmdbase.ShowConfigCmd `cmd:"" help:"Show configuration"`
 	Migrate     cmdbase.MigrateCmd    `cmd:"" help:"Apply schema migrations"`
 	Reconcile   reconcileCmd          `cmd:"" help:"Upsert monitor targets/checks from inventory once"`
-	Start       startCmd              `cmd:"" help:"Reconcile and run embedded SNMP collector until stopped"`
+	Start       startCmd              `cmd:"" help:"Reconcile and run embedded SNMP + active-check collector until stopped"`
 }
 
 func main() {

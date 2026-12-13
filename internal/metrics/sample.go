@@ -16,6 +16,8 @@ const (
 	MetricSelfPollSeconds    = "factum_monitor_poll_duration_seconds"
 	MetricSelfPollErrors     = "factum_monitor_poll_errors_total"
 	MetricSelfSeriesDropped  = "factum_monitor_series_dropped_total"
+	MetricProbeDurationSeconds = "factum_probe_duration_seconds"
+	MetricProbeOK              = "factum_probe_ok"
 )
 
 // Sample is one labeled observation written to VM or queried for maps.
