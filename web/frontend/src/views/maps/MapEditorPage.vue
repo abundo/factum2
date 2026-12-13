@@ -12,6 +12,7 @@ import { getDevices } from '@/api/devices'
 import { getMap, getMapState, saveMap } from '@/api/maps'
 import BidirectionalLinkEdge from '@/components/maps/BidirectionalLinkEdge.vue'
 import MapDeviceNode from '@/components/maps/MapDeviceNode.vue'
+import { useConfirm } from '@/composables/useConfirm'
 import { useFormGuard } from '@/composables/useFormGuard'
 import { useAuthStore } from '@/stores/auth'
 import { wideModal } from '@/utils/form'
@@ -25,6 +26,7 @@ const route = useRoute()
 const router = useRouter()
 const toast = useToast()
 const authStore = useAuthStore()
+const { confirmDelete } = useConfirm()
 const canWrite = computed(() => authStore.canWrite)
 
 const mapId = computed(() => Number(route.params.id))
@@ -49,6 +51,7 @@ const devices = ref([])
 const pickDeviceId = ref(undefined)
 
 const createOpen = ref(false)
+const editingEdgeId = ref(null)
 const createFromNode = ref('')
 const createToNode = ref('')
 const createFromDevice = ref(null)
@@ -56,6 +59,8 @@ const createToDevice = ref(null)
 const pickA = ref(null)
 const pickB = ref(null)
 const createLoading = ref(false)
+
+const linkDialogTitle = computed(() => (editingEdgeId.value ? 'Edit map link' : 'New map link'))
 
 const nodeTypes = { device: markRaw(MapDeviceNode) }
 const edgeTypes = { 'bidirectional-link': markRaw(BidirectionalLinkEdge) }
@@ -71,6 +76,7 @@ const createForm = computed(() => ({ a: pickA.value, b: pickB.value }))
 const createGuardOpen = ref(false)
 const { close: closeCreateGuard } = useFormGuard(createForm, createGuardOpen, () => {
   createOpen.value = false
+  editingEdgeId.value = null
   createFromDevice.value = null
   createToDevice.value = null
   pickA.value = null
@@ -115,7 +121,9 @@ function nodeDeviceId(nodeId) {
 /** Map iface id → peer label for interfaces already used on this map. */
 function mapIfacePeers() {
   const peers = new Map()
+  const skipId = editingEdgeId.value
   for (const e of edges.value) {
+    if (skipId && e.id === skipId) continue
     const srcNode = e.source
     const dstNode = e.target
     const a = e.data?.bindings?.sourceToTarget?.resourceId
@@ -389,8 +397,9 @@ function makeLinkEdge({ source, target, sourceIfaceId, targetIfaceId }) {
   }
 }
 
-function linkAlreadyExists(source, target, sourceIfaceId, targetIfaceId) {
+function linkAlreadyExists(source, target, sourceIfaceId, targetIfaceId, exceptEdgeId = null) {
   return edges.value.some((e) => {
+    if (exceptEdgeId && e.id === exceptEdgeId) return false
     const b = e.data?.bindings || {}
     const sameEnds =
       (e.source === source && e.target === target) || (e.source === target && e.target === source)
@@ -417,20 +426,32 @@ function onConnect(params) {
     })
     return
   }
-  openCreateLink(source, target)
+  openLinkDialog({ fromNodeId: source, toNodeId: target })
 }
 
-function openCreateLink(fromNodeId, toNodeId) {
+function onEdgeClick({ edge }) {
+  if (!editing.value || !edge?.id) return
+  openLinkDialog({
+    fromNodeId: edge.source,
+    toNodeId: edge.target,
+    edgeId: edge.id,
+    sourceIfaceId: edge.data?.bindings?.sourceToTarget?.resourceId || null,
+    targetIfaceId: edge.data?.bindings?.targetToSource?.resourceId || null,
+  })
+}
+
+function openLinkDialog({ fromNodeId, toNodeId, edgeId = null, sourceIfaceId = null, targetIfaceId = null }) {
   const fromId = nodeDeviceId(fromNodeId)
   const toId = nodeDeviceId(toNodeId)
   if (!fromId || !toId) {
     toast.add({ color: 'error', title: 'Devices not loaded' })
     return
   }
+  editingEdgeId.value = edgeId
   createFromNode.value = fromNodeId
   createToNode.value = toNodeId
-  pickA.value = null
-  pickB.value = null
+  pickA.value = sourceIfaceId
+  pickB.value = targetIfaceId
   createFromDevice.value = null
   createToDevice.value = null
   createOpen.value = true
@@ -447,6 +468,7 @@ function openCreateLink(fromNodeId, toNodeId) {
         description: errMsg(err),
       })
       createOpen.value = false
+      editingEdgeId.value = null
     })
     .finally(() => {
       createLoading.value = false
@@ -461,22 +483,48 @@ function saveCreate() {
   if (!pickA.value || !pickB.value) return
   const source = createFromNode.value
   const target = createToNode.value
-  if (linkAlreadyExists(source, target, pickA.value, pickB.value)) {
+  const exceptId = editingEdgeId.value
+  if (linkAlreadyExists(source, target, pickA.value, pickB.value, exceptId)) {
     toast.add({ color: 'warning', title: 'Link already on the map' })
     return
   }
-  edges.value = [
-    ...edges.value,
-    makeLinkEdge({
-      source,
-      target,
-      sourceIfaceId: pickA.value,
-      targetIfaceId: pickB.value,
-    }),
-  ]
+  const next = makeLinkEdge({
+    source,
+    target,
+    sourceIfaceId: pickA.value,
+    targetIfaceId: pickB.value,
+  })
+  if (exceptId) {
+    const live = edges.value.find((e) => e.id === exceptId)?.data?.live || null
+    next.id = exceptId
+    next.data = { ...next.data, live }
+    edges.value = edges.value.map((e) => (e.id === exceptId ? next : e))
+  } else {
+    edges.value = [...edges.value, next]
+  }
   dirty.value = true
   createGuardOpen.value = false
   createOpen.value = false
+  editingEdgeId.value = null
+  pickA.value = null
+  pickB.value = null
+  createFromDevice.value = null
+  createToDevice.value = null
+}
+
+async function deleteLink() {
+  const id = editingEdgeId.value
+  if (!id || !editing.value) return
+  const edge = edges.value.find((e) => e.id === id)
+  const label = (edge?.data?.label || '').trim() || 'map link'
+  if (!(await confirmDelete(label, 'Removes the map edge only. Inventory cables are not changed.'))) {
+    return
+  }
+  edges.value = edges.value.filter((e) => e.id !== id)
+  dirty.value = true
+  createGuardOpen.value = false
+  createOpen.value = false
+  editingEdgeId.value = null
   pickA.value = null
   pickB.value = null
   createFromDevice.value = null
@@ -603,6 +651,7 @@ onUnmounted(() => {
           <li>View mode is read-only. Edit mode needs operator or admin.</li>
           <li>Adding a device does not import inventory cables.</li>
           <li>Drag from one device to another, then pick interfaces (map link only).</li>
+          <li>Click a link to change interfaces or delete it (map edge only).</li>
           <li>Layout and map links never create or change inventory cables.</li>
         </ul>
       </InfoPopover>
@@ -621,7 +670,7 @@ onUnmounted(() => {
       </UFormField>
       <UButton label="Add" size="sm" @click="addDevice" />
       <p class="text-sm text-muted self-center m-0">
-        Drag device → device to add a map link (not an inventory cable).
+        Drag device → device to add a link; click a link to edit or delete (map only).
       </p>
     </div>
 
@@ -641,6 +690,7 @@ onUnmounted(() => {
         fit-view-on-init
         @nodes-change="onNodesChange"
         @connect="onConnect"
+        @edge-click="onEdgeClick"
       >
         <Background />
         <Controls />
@@ -659,14 +709,15 @@ onUnmounted(() => {
     <UModal
       :open="createOpen"
       :dismissible="false"
-      title="New map link"
+      :title="linkDialogTitle"
       :ui="wideModal"
       @update:open="(v) => !v && closeCreate()"
     >
       <template #body>
         <p class="mb-3 text-sm text-muted">
           Pick one interface on each device. Interfaces already used on this map cannot take
-          another link. This stores a map binding only — it does not create an inventory cable.
+          another link. This stores a map binding only — it does not create or delete inventory
+          cables.
         </p>
         <div v-if="createLoading" class="text-sm text-muted">Loading interfaces…</div>
         <div v-else class="grid gap-4 sm:grid-cols-2">
@@ -711,6 +762,14 @@ onUnmounted(() => {
       </template>
       <template #footer>
         <div class="flex w-full gap-2">
+          <UButton
+            v-if="editingEdgeId"
+            label="Delete"
+            icon="i-lucide-trash"
+            color="error"
+            variant="ghost"
+            @click="deleteLink"
+          />
           <UButton label="Cancel" variant="ghost" class="ms-auto" @click="closeCreate" />
           <UButton
             label="Save"
