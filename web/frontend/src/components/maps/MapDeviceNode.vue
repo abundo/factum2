@@ -56,18 +56,20 @@ const borderClass = computed(() => {
         class="relative flex h-4 items-center text-[11px] leading-none text-muted"
       >
         <Handle
-          :id="String(iface.id)"
-          type="source"
-          :position="Position.Right"
-          class="!bg-primary"
-        />
-        <Handle
           :id="`in-${iface.id}`"
           type="target"
           :position="Position.Left"
-          class="!bg-primary"
+          :connectable="true"
+          class="!bg-primary !w-2.5 !h-2.5"
         />
         <span class="whitespace-nowrap px-1">{{ iface.name }}</span>
+        <Handle
+          :id="String(iface.id)"
+          type="source"
+          :position="Position.Right"
+          :connectable="true"
+          class="!bg-primary !w-2.5 !h-2.5"
+        />
       </div>
     </div>
     <template v-else>

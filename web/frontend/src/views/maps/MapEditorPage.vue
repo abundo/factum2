@@ -2,12 +2,11 @@
 import { computed, markRaw, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useToast } from '@nuxt/ui/composables'
-import { VueFlow, MarkerType } from '@vue-flow/core'
+import { VueFlow, MarkerType, ConnectionMode } from '@vue-flow/core'
 import { Background } from '@vue-flow/background'
 import { Controls } from '@vue-flow/controls'
 import '@vue-flow/core/dist/style.css'
 import '@vue-flow/core/dist/theme-default.css'
-import { getInterfaces } from '@/api/dcim'
 import { getDevices } from '@/api/devices'
 import { getMap, getMapState, saveMap } from '@/api/maps'
 import BidirectionalLinkEdge from '@/components/maps/BidirectionalLinkEdge.vue'
@@ -81,24 +80,40 @@ function ifaceItemsForNode(nodeId) {
   return interfacesForDevice(deviceId).map((i) => ({ label: i.name, value: i.id }))
 }
 
+function indexInterfacesFromDevices(devs) {
+  const rows = []
+  for (const d of devs || []) {
+    for (const i of d.interfaces || []) {
+      rows.push({
+        id: Number(i.id),
+        name: i.name,
+        device_id: Number(d.id),
+      })
+    }
+  }
+  return rows
+}
+
 function interfacesForDevice(deviceId) {
-  if (!deviceId) return []
+  const id = Number(deviceId) || 0
+  if (!id) return []
+  // Prefer nested interfaces on the device row (include=interfaces).
+  const device = devices.value.find((d) => Number(d.id) === id)
+  if (device?.interfaces?.length) {
+    return device.interfaces.map((i) => ({ id: Number(i.id), name: i.name }))
+  }
   return interfaces.value
-    .filter((i) => i.device_id === deviceId)
-    .map((i) => ({ id: i.id, name: i.name }))
+    .filter((i) => Number(i.device_id) === id)
+    .map((i) => ({ id: Number(i.id), name: i.name }))
 }
 
-function parseSourceIfaceId(handle) {
-  if (!handle || handle === 'out') return 0
-  const n = Number(handle)
-  return Number.isFinite(n) && n > 0 ? n : 0
-}
-
-function parseTargetIfaceId(handle) {
-  if (!handle || handle === 'in') return 0
-  const m = /^in-(\d+)$/.exec(String(handle))
-  if (!m) return 0
-  const n = Number(m[1])
+// Vue Flow defaults to ConnectionMode.Loose, so a drag may end on either a
+// source handle (id "123") or a target handle (id "in-123"). Accept both.
+function parseIfaceId(handle) {
+  if (handle == null || handle === '' || handle === 'out' || handle === 'in') return 0
+  const raw = String(handle)
+  const m = /^in-(\d+)$/.exec(raw)
+  const n = Number(m ? m[1] : raw)
   return Number.isFinite(n) && n > 0 ? n : 0
 }
 
@@ -370,14 +385,22 @@ function onConnect(params) {
   if (!editing.value) return
   const source = params.source
   const target = params.target
-  if (!source || !target || source === target) return
-  const sourceIfaceId = parseSourceIfaceId(params.sourceHandle)
-  const targetIfaceId = parseTargetIfaceId(params.targetHandle)
+  if (!source || !target) return
+  if (source === target) {
+    toast.add({
+      color: 'warning',
+      title: 'Different devices',
+      description: 'Link two interfaces on different device nodes.',
+    })
+    return
+  }
+  const sourceIfaceId = parseIfaceId(params.sourceHandle)
+  const targetIfaceId = parseIfaceId(params.targetHandle)
   if (!sourceIfaceId || !targetIfaceId) {
     toast.add({
       color: 'warning',
       title: 'Connect interfaces',
-      description: 'Drag from one interface handle to another interface on a different device.',
+      description: 'Drop on an interface handle (dot) on the other device.',
     })
     return
   }
@@ -390,8 +413,9 @@ function onConnect(params) {
     makeLinkEdge({
       source,
       target,
-      sourceHandle: params.sourceHandle,
-      targetHandle: params.targetHandle,
+      // Normalize to source/target handle ids so the edge reattaches cleanly.
+      sourceHandle: String(sourceIfaceId),
+      targetHandle: `in-${targetIfaceId}`,
       sourceIfaceId,
       targetIfaceId,
     }),
@@ -479,10 +503,12 @@ watch(editing, (on) => {
 })
 
 onMounted(() => {
-  Promise.all([getDevices(), getInterfaces()])
-    .then(([d, ifaces]) => {
+  // include=interfaces avoids the paginated /dcim/interfaces list DTO, which
+  // the editor previously treated as a bare array (handles never appeared).
+  getDevices({ include: 'interfaces' })
+    .then((d) => {
       devices.value = d ?? []
-      interfaces.value = ifaces ?? []
+      interfaces.value = indexInterfacesFromDevices(devices.value)
       refreshNodeInterfaces()
     })
     .catch(() => {})
@@ -607,6 +633,7 @@ onUnmounted(() => {
         :edge-types="edgeTypes"
         :nodes-draggable="editing"
         :nodes-connectable="editing"
+        :connection-mode="ConnectionMode.Loose"
         :edges-updatable="false"
         :elements-selectable="editing"
         fit-view-on-init
