@@ -1,6 +1,8 @@
 package maps
 
 import (
+	"fmt"
+	"sync/atomic"
 	"testing"
 
 	"github.com/abundo/factum2/internal/util"
@@ -10,9 +12,14 @@ import (
 	"gorm.io/gorm/logger"
 )
 
+var testDBSeq atomic.Uint64
+
 func newTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open("file::memory:?cache=shared"), &gorm.Config{
+	// Unique DSN per open: file::memory:?cache=shared is process-wide and
+	// would let Create/List tests see each other's map rows (including -count=N).
+	dsn := fmt.Sprintf("file:maps-%s-%d?mode=memory&cache=shared", t.Name(), testDBSeq.Add(1))
+	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Silent),
 	})
 	if err != nil {
