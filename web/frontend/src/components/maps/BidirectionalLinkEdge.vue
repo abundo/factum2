@@ -26,40 +26,24 @@ const path = computed(() =>
   }),
 )
 
-const forwardPath = computed(() => path.value[0])
+const edgePath = computed(() => path.value[0])
 const labelX = computed(() => path.value[1])
 const labelY = computed(() => path.value[2])
-
-// Offset second stroke so TX/RX directions stay visually distinct.
-const reversePath = computed(() =>
-  getBezierPath({
-    sourceX: props.targetX,
-    sourceY: props.targetY + 6,
-    targetX: props.sourceX,
-    targetY: props.sourceY + 6,
-    sourcePosition: props.targetPosition,
-    targetPosition: props.sourcePosition,
-  })[0],
-)
 
 const fwd = computed(() => props.data?.live?.sourceToTarget || null)
 const rev = computed(() => props.data?.live?.targetToSource || null)
 
-const forwardStyle = computed(() => ({
-  ...props.style,
-  stroke: strokeFor(fwd.value),
-  strokeWidth: 2.5,
-  strokeDasharray: dashFor(fwd.value),
-  opacity: opacityFor(fwd.value),
-}))
-
-const reverseStyle = computed(() => ({
-  ...props.style,
-  stroke: strokeFor(rev.value),
-  strokeWidth: 2.5,
-  strokeDasharray: dashFor(rev.value) || '4 3',
-  opacity: opacityFor(rev.value),
-}))
+// One stroke for editor presentation; live color prefers the busier direction.
+const lineStyle = computed(() => {
+  const sample = worseSample(fwd.value, rev.value)
+  return {
+    ...props.style,
+    stroke: strokeFor(sample),
+    strokeWidth: 2.5,
+    strokeDasharray: dashFor(sample),
+    opacity: opacityFor(sample),
+  }
+})
 
 const label = computed(() => {
   const parts = []
@@ -71,8 +55,17 @@ const label = computed(() => {
   return props.data?.label || ''
 })
 
+function worseSample(a, b) {
+  if (!a) return b
+  if (!b) return a
+  const pa = a.utilization_pct
+  const pb = b.utilization_pct
+  if (pa != null && pb != null) return pa >= pb ? a : b
+  return a
+}
+
 function strokeFor(sample) {
-  if (!sample) return '#94a3b8'
+  if (!sample) return 'var(--ui-primary, #6366f1)'
   if (sample.quality === 'error') return '#b91c1c'
   if (sample.quality === 'missing') return '#94a3b8'
   if (sample.quality === 'stale') return '#64748b'
@@ -85,14 +78,14 @@ function strokeFor(sample) {
 }
 
 function dashFor(sample) {
-  if (!sample) return '2 4'
+  if (!sample) return undefined
   if (sample.quality === 'missing' || sample.quality === 'stale') return '4 3'
   if (sample.quality === 'error') return '2 2'
   return undefined
 }
 
 function opacityFor(sample) {
-  if (!sample) return 0.55
+  if (!sample) return 0.9
   if (sample.quality === 'error') return 0.95
   if (sample.quality === 'missing') return 0.55
   if (sample.quality === 'stale') return 0.7
@@ -127,8 +120,7 @@ function formatBps(v) {
 
 <template>
   <g>
-    <BaseEdge :id="`${id}-fwd`" :path="forwardPath" :marker-end="markerEnd" :style="forwardStyle" />
-    <BaseEdge :id="`${id}-rev`" :path="reversePath" :style="reverseStyle" />
+    <BaseEdge :id="id" :path="edgePath" :marker-end="markerEnd" :style="lineStyle" />
     <EdgeLabelRenderer>
       <div
         v-if="label"

@@ -1,17 +1,21 @@
 <script setup>
-import { computed, markRaw, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, markRaw, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useToast } from '@nuxt/ui/composables'
-import { VueFlow, MarkerType, ConnectionMode } from '@vue-flow/core'
+import { VueFlow, ConnectionMode } from '@vue-flow/core'
 import { Background } from '@vue-flow/background'
 import { Controls } from '@vue-flow/controls'
 import '@vue-flow/core/dist/style.css'
 import '@vue-flow/core/dist/theme-default.css'
+import { getConnectionPair } from '@/api/connections'
 import { getDevices } from '@/api/devices'
 import { getMap, getMapState, saveMap } from '@/api/maps'
 import BidirectionalLinkEdge from '@/components/maps/BidirectionalLinkEdge.vue'
 import MapDeviceNode from '@/components/maps/MapDeviceNode.vue'
+import { useFormGuard } from '@/composables/useFormGuard'
 import { useAuthStore } from '@/stores/auth'
+import { wideModal } from '@/utils/form'
+import { compareInterfaceName } from '@/utils/interfaceNames'
 
 const LIVE_POLL_MS = 5000
 
@@ -42,12 +46,16 @@ const liveProviders = ref(null)
 let liveTimer = null
 
 const devices = ref([])
-const interfaces = ref([])
 const pickDeviceId = ref(undefined)
-const linkSourceId = ref(undefined)
-const linkTargetId = ref(undefined)
-const linkSourceIface = ref(undefined)
-const linkTargetIface = ref(undefined)
+
+const createOpen = ref(false)
+const createFromNode = ref('')
+const createToNode = ref('')
+const createFromDevice = ref(null)
+const createToDevice = ref(null)
+const pickA = ref(null)
+const pickB = ref(null)
+const createLoading = ref(false)
 
 const nodeTypes = { device: markRaw(MapDeviceNode) }
 const edgeTypes = { 'bidirectional-link': markRaw(BidirectionalLinkEdge) }
@@ -59,71 +67,111 @@ const deviceItems = computed(() =>
   })),
 )
 
-const nodeItems = computed(() =>
-  nodes.value.map((n) => ({
-    label: n.data?.label || n.id,
-    value: n.id,
-  })),
-)
+const createForm = computed(() => ({ a: pickA.value, b: pickB.value }))
+const createGuardOpen = ref(false)
+const { close: closeCreateGuard } = useFormGuard(createForm, createGuardOpen, () => {
+  createOpen.value = false
+  createFromDevice.value = null
+  createToDevice.value = null
+  pickA.value = null
+  pickB.value = null
+})
 
-const sourceIfaceItems = computed(() => ifaceItemsForNode(linkSourceId.value))
-const targetIfaceItems = computed(() => ifaceItemsForNode(linkTargetId.value))
+watch(createOpen, async (open) => {
+  createGuardOpen.value = false
+  if (!open) return
+  await nextTick()
+  createGuardOpen.value = true
+})
 
 function errMsg(err, fallback) {
   return err.response?.data?.error ?? fallback
 }
 
-function ifaceItemsForNode(nodeId) {
-  const node = nodes.value.find((n) => n.id === nodeId)
-  const deviceId = node?.data?.deviceId
-  if (!deviceId) return []
-  return interfacesForDevice(deviceId).map((i) => ({ label: i.name, value: i.id }))
+function isPhysical(iface) {
+  const t = (iface.type || '').toLowerCase()
+  return t !== 'virtual' && t !== 'lag'
 }
 
-function indexInterfacesFromDevices(devs) {
-  const rows = []
-  for (const d of devs || []) {
-    for (const i of d.interfaces || []) {
-      rows.push({
-        id: Number(i.id),
-        name: i.name,
-        device_id: Number(d.id),
-      })
+function sortedIfaces(list) {
+  return [...(list ?? [])].sort((a, b) => compareInterfaceName(a.name, b.name) || a.id - b.id)
+}
+
+function deviceName(id) {
+  const d = devices.value.find((row) => Number(row.id) === Number(id))
+  return d?.name || `device ${id}`
+}
+
+function nodeLabel(nodeId) {
+  const n = nodes.value.find((row) => row.id === nodeId)
+  return n?.data?.label || nodeId
+}
+
+function nodeDeviceId(nodeId) {
+  const n = nodes.value.find((row) => row.id === nodeId)
+  return Number(n?.data?.deviceId) || 0
+}
+
+/** Map iface id → peer label for interfaces already used on this map. */
+function mapIfacePeers() {
+  const peers = new Map()
+  for (const e of edges.value) {
+    const srcNode = e.source
+    const dstNode = e.target
+    const a = e.data?.bindings?.sourceToTarget?.resourceId
+    const b = e.data?.bindings?.targetToSource?.resourceId
+    if (a) {
+      peers.set(Number(a), `${nodeLabel(dstNode)}${b ? ` ${ifaceNameOnDevice(nodeDeviceId(dstNode), b)}` : ''}`)
+    }
+    if (b) {
+      peers.set(Number(b), `${nodeLabel(srcNode)}${a ? ` ${ifaceNameOnDevice(nodeDeviceId(srcNode), a)}` : ''}`)
     }
   }
-  return rows
+  return peers
 }
 
-function interfacesForDevice(deviceId) {
-  const id = Number(deviceId) || 0
-  if (!id) return []
-  // Prefer nested interfaces on the device row (include=interfaces).
-  const device = devices.value.find((d) => Number(d.id) === id)
-  if (device?.interfaces?.length) {
-    return device.interfaces.map((i) => ({ id: Number(i.id), name: i.name }))
+function ifaceNameOnDevice(deviceId, ifaceId) {
+  const d = devices.value.find((row) => Number(row.id) === Number(deviceId))
+  const iface = (d?.interfaces || []).find((i) => Number(i.id) === Number(ifaceId))
+  if (iface?.name) return iface.name
+  if (createFromDevice.value?.id === deviceId) {
+    const row = (createFromDevice.value.interfaces || []).find((i) => Number(i.id) === Number(ifaceId))
+    if (row?.name) return row.name
   }
-  return interfaces.value
-    .filter((i) => Number(i.device_id) === id)
-    .map((i) => ({ id: Number(i.id), name: i.name }))
-}
-
-// Vue Flow defaults to ConnectionMode.Loose, so a drag may end on either a
-// source handle (id "123") or a target handle (id "in-123"). Accept both.
-function parseIfaceId(handle) {
-  if (handle == null || handle === '' || handle === 'out' || handle === 'in') return 0
-  const raw = String(handle)
-  const m = /^in-(\d+)$/.exec(raw)
-  const n = Number(m ? m[1] : raw)
-  return Number.isFinite(n) && n > 0 ? n : 0
-}
-
-function handlesFromBindings(bindings) {
-  const src = bindings?.sourceToTarget?.resourceId
-  const dst = bindings?.targetToSource?.resourceId
-  return {
-    sourceHandle: src ? String(src) : 'out',
-    targetHandle: dst ? `in-${dst}` : 'in',
+  if (createToDevice.value?.id === deviceId) {
+    const row = (createToDevice.value.interfaces || []).find((i) => Number(i.id) === Number(ifaceId))
+    if (row?.name) return row.name
   }
+  return `if ${ifaceId}`
+}
+
+function dialogPorts(device) {
+  const mapPeers = mapIfacePeers()
+  return sortedIfaces(device?.interfaces)
+    .filter(isPhysical)
+    .map((iface) => {
+      const mapPeer = mapPeers.get(Number(iface.id))
+      const inv = iface.connection
+      // Occupied on this map → disabled (Connections-style). Inventory cables
+      // stay selectable so weathermap metrics can bind real traffic ports.
+      const disabled = !!mapPeer
+      let connectedText = ''
+      if (mapPeer) connectedText = `Connected to ${mapPeer.trim()}`
+      else if (inv) {
+        connectedText = `Connected to ${inv.peer_device_name} ${inv.peer_interface_name}`
+      }
+      return { ...iface, disabled, connectedText }
+    })
+}
+
+function pickedId(deviceId) {
+  return Number(deviceId) === Number(createFromDevice.value?.id) ? pickA.value : pickB.value
+}
+
+function chooseIface(deviceId, iface) {
+  if (iface.disabled) return
+  if (Number(deviceId) === Number(createFromDevice.value?.id)) pickA.value = iface.id
+  else pickB.value = iface.id
 }
 
 function applyDocument(doc) {
@@ -138,34 +186,29 @@ function applyDocument(doc) {
         label: n.data?.deviceName || n.label || n.id,
         deviceId,
         resource: n.resource,
-        interfaces: interfacesForDevice(deviceId),
         live: liveState.value?.nodes?.[n.id] || null,
       },
     }
   })
-  edges.value = (doc.edges || []).map((e) => {
-    const handles = handlesFromBindings(e.bindings)
-    return {
-      id: e.id,
-      type: 'bidirectional-link',
-      source: e.source,
-      target: e.target,
-      sourceHandle: e.sourceHandle || handles.sourceHandle,
-      targetHandle: e.targetHandle || handles.targetHandle,
-      markerEnd: MarkerType.ArrowClosed,
-      selectable: editing.value,
-      updatable: false,
-      data: {
-        label: e.label || '',
-        kind: e.kind || 'bidirectional-link',
-        topologyRef: e.topologyRef,
-        bindings: e.bindings,
-        capacityBps: e.capacityBps,
-        capacityMode: e.capacityMode,
-        live: liveState.value?.edges?.[e.id] || null,
-      },
-    }
-  })
+  edges.value = (doc.edges || []).map((e) => ({
+    id: e.id,
+    type: 'bidirectional-link',
+    source: e.source,
+    target: e.target,
+    sourceHandle: 'out',
+    targetHandle: 'in',
+    selectable: editing.value,
+    updatable: false,
+    data: {
+      label: e.label || '',
+      kind: e.kind || 'bidirectional-link',
+      topologyRef: e.topologyRef,
+      bindings: e.bindings,
+      capacityBps: e.capacityBps,
+      capacityMode: e.capacityMode,
+      live: liveState.value?.edges?.[e.id] || null,
+    },
+  }))
 }
 
 function applyLiveOverlay(state) {
@@ -240,8 +283,8 @@ function buildDocument() {
       id: e.id,
       source: e.source,
       target: e.target,
-      sourceHandle: e.sourceHandle,
-      targetHandle: e.targetHandle,
+      sourceHandle: 'out',
+      targetHandle: 'in',
       kind: e.data?.kind || 'bidirectional-link',
       topologyRef: e.data?.topologyRef,
       bindings: e.data?.bindings,
@@ -315,7 +358,6 @@ function addDevice() {
         label: device.name,
         deviceId: device.id,
         resource: { kind: 'device', id: device.id },
-        interfaces: interfacesForDevice(device.id),
       },
     },
   ]
@@ -323,46 +365,28 @@ function addDevice() {
   pickDeviceId.value = undefined
 }
 
-function makeLinkEdge({ source, target, sourceHandle, targetHandle, sourceIfaceId, targetIfaceId }) {
-  const bindings = {}
-  if (sourceIfaceId) {
-    bindings.sourceToTarget = {
-      resourceId: sourceIfaceId,
-      metric: 'interface_tx_bps',
-    }
+function makeLinkEdge({ source, target, sourceIfaceId, targetIfaceId }) {
+  const bindings = {
+    sourceToTarget: { resourceId: sourceIfaceId, metric: 'interface_tx_bps' },
+    targetToSource: { resourceId: targetIfaceId, metric: 'interface_rx_bps' },
   }
-  if (targetIfaceId) {
-    bindings.targetToSource = {
-      resourceId: targetIfaceId,
-      metric: 'interface_rx_bps',
-    }
-  }
-  const srcLabel = ifaceName(source, sourceIfaceId)
-  const dstLabel = ifaceName(target, targetIfaceId)
-  const label = [srcLabel, dstLabel].filter(Boolean).join(' ↔ ')
+  const srcName = ifaceNameOnDevice(nodeDeviceId(source), sourceIfaceId)
+  const dstName = ifaceNameOnDevice(nodeDeviceId(target), targetIfaceId)
   return {
-    id: `e-${source}-${target}-${sourceIfaceId || 'x'}-${targetIfaceId || 'x'}-${Date.now()}`,
+    id: `e-${source}-${target}-${sourceIfaceId}-${targetIfaceId}-${Date.now()}`,
     type: 'bidirectional-link',
     source,
     target,
-    sourceHandle: sourceHandle || (sourceIfaceId ? String(sourceIfaceId) : 'out'),
-    targetHandle: targetHandle || (targetIfaceId ? `in-${targetIfaceId}` : 'in'),
-    markerEnd: MarkerType.ArrowClosed,
+    sourceHandle: 'out',
+    targetHandle: 'in',
     selectable: true,
     updatable: false,
     data: {
-      label,
+      label: `${srcName} ↔ ${dstName}`,
       kind: 'bidirectional-link',
-      bindings: Object.keys(bindings).length ? bindings : undefined,
+      bindings,
     },
   }
-}
-
-function ifaceName(nodeId, ifaceId) {
-  if (!ifaceId) return ''
-  const node = nodes.value.find((n) => n.id === nodeId)
-  const row = (node?.data?.interfaces || []).find((i) => i.id === ifaceId)
-  return row?.name || `if ${ifaceId}`
 }
 
 function linkAlreadyExists(source, target, sourceIfaceId, targetIfaceId) {
@@ -373,14 +397,13 @@ function linkAlreadyExists(source, target, sourceIfaceId, targetIfaceId) {
     if (!sameEnds) return false
     const a = b.sourceToTarget?.resourceId || 0
     const c = b.targetToSource?.resourceId || 0
-    if (!sourceIfaceId && !targetIfaceId) return true
     return (
       (a === sourceIfaceId && c === targetIfaceId) || (a === targetIfaceId && c === sourceIfaceId)
     )
   })
 }
 
-/** Drag between interface handles — map presentation only; never creates inventory cables. */
+/** Device-to-device drag — opens New link dialog (map bindings only, no inventory cable). */
 function onConnect(params) {
   if (!editing.value) return
   const source = params.source
@@ -390,21 +413,55 @@ function onConnect(params) {
     toast.add({
       color: 'warning',
       title: 'Different devices',
-      description: 'Link two interfaces on different device nodes.',
+      description: 'Drag from one device node to another.',
     })
     return
   }
-  const sourceIfaceId = parseIfaceId(params.sourceHandle)
-  const targetIfaceId = parseIfaceId(params.targetHandle)
-  if (!sourceIfaceId || !targetIfaceId) {
-    toast.add({
-      color: 'warning',
-      title: 'Connect interfaces',
-      description: 'Drop on an interface handle (dot) on the other device.',
-    })
+  openCreateLink(source, target)
+}
+
+function openCreateLink(fromNodeId, toNodeId) {
+  const fromId = nodeDeviceId(fromNodeId)
+  const toId = nodeDeviceId(toNodeId)
+  if (!fromId || !toId) {
+    toast.add({ color: 'error', title: 'Devices not loaded' })
     return
   }
-  if (linkAlreadyExists(source, target, sourceIfaceId, targetIfaceId)) {
+  createFromNode.value = fromNodeId
+  createToNode.value = toNodeId
+  pickA.value = null
+  pickB.value = null
+  createFromDevice.value = null
+  createToDevice.value = null
+  createOpen.value = true
+  createLoading.value = true
+  Promise.all([getConnectionPair(fromId, fromId), getConnectionPair(toId, toId)])
+    .then(([a, b]) => {
+      createFromDevice.value = a?.device_a || null
+      createToDevice.value = b?.device_a || null
+    })
+    .catch((err) => {
+      toast.add({
+        color: 'error',
+        title: 'Could not load interfaces',
+        description: errMsg(err),
+      })
+      createOpen.value = false
+    })
+    .finally(() => {
+      createLoading.value = false
+    })
+}
+
+function closeCreate() {
+  closeCreateGuard()
+}
+
+function saveCreate() {
+  if (!pickA.value || !pickB.value) return
+  const source = createFromNode.value
+  const target = createToNode.value
+  if (linkAlreadyExists(source, target, pickA.value, pickB.value)) {
     toast.add({ color: 'warning', title: 'Link already on the map' })
     return
   }
@@ -413,53 +470,17 @@ function onConnect(params) {
     makeLinkEdge({
       source,
       target,
-      // Normalize to source/target handle ids so the edge reattaches cleanly.
-      sourceHandle: String(sourceIfaceId),
-      targetHandle: `in-${targetIfaceId}`,
-      sourceIfaceId,
-      targetIfaceId,
+      sourceIfaceId: pickA.value,
+      targetIfaceId: pickB.value,
     }),
   ]
   dirty.value = true
-}
-
-function addLink() {
-  if (!linkSourceId.value || !linkTargetId.value) {
-    toast.add({ color: 'error', title: 'Choose source and target nodes' })
-    return
-  }
-  if (linkSourceId.value === linkTargetId.value) {
-    toast.add({ color: 'error', title: 'Source and target must differ' })
-    return
-  }
-  const sourceIfaceId = linkSourceIface.value || 0
-  const targetIfaceId = linkTargetIface.value || 0
-  if (linkAlreadyExists(linkSourceId.value, linkTargetId.value, sourceIfaceId, targetIfaceId)) {
-    toast.add({ color: 'warning', title: 'Link already on the map' })
-    return
-  }
-  edges.value = [
-    ...edges.value,
-    makeLinkEdge({
-      source: linkSourceId.value,
-      target: linkTargetId.value,
-      sourceIfaceId,
-      targetIfaceId,
-    }),
-  ]
-  dirty.value = true
-  linkSourceIface.value = undefined
-  linkTargetIface.value = undefined
-}
-
-function refreshNodeInterfaces() {
-  nodes.value = nodes.value.map((n) => ({
-    ...n,
-    data: {
-      ...n.data,
-      interfaces: interfacesForDevice(n.data?.deviceId),
-    },
-  }))
+  createGuardOpen.value = false
+  createOpen.value = false
+  pickA.value = null
+  pickB.value = null
+  createFromDevice.value = null
+  createToDevice.value = null
 }
 
 function persist() {
@@ -503,13 +524,9 @@ watch(editing, (on) => {
 })
 
 onMounted(() => {
-  // include=interfaces avoids the paginated /dcim/interfaces list DTO, which
-  // the editor previously treated as a bare array (handles never appeared).
   getDevices({ include: 'interfaces' })
     .then((d) => {
       devices.value = d ?? []
-      interfaces.value = indexInterfacesFromDevices(devices.value)
-      refreshNodeInterfaces()
     })
     .catch(() => {})
   load()
@@ -584,10 +601,9 @@ onUnmounted(() => {
       <InfoPopover label="About this map">
         <ul>
           <li>View mode is read-only. Edit mode needs operator or admin.</li>
-          <li>Adding a device does not import inventory cables — only edges you draw are stored.</li>
-          <li>In edit mode, drag between interface handles to bind a bidirectional link.</li>
+          <li>Adding a device does not import inventory cables.</li>
+          <li>Drag from one device to another, then pick interfaces (map link only).</li>
           <li>Layout and map links never create or change inventory cables.</li>
-          <li>Live rates come from Prometheus (poll); status from Icinga. Stale is not down.</li>
         </ul>
       </InfoPopover>
     </div>
@@ -604,23 +620,9 @@ onUnmounted(() => {
         <USelect v-model="pickDeviceId" :items="deviceItems" class="w-56" />
       </UFormField>
       <UButton label="Add" size="sm" @click="addDevice" />
-      <div class="w-px self-stretch bg-default" />
       <p class="text-sm text-muted self-center m-0">
-        Drag interface → interface to add a map link (not an inventory cable).
+        Drag device → device to add a map link (not an inventory cable).
       </p>
-      <UFormField label="Link from">
-        <USelect v-model="linkSourceId" :items="nodeItems" class="w-44" />
-      </UFormField>
-      <UFormField label="Source iface">
-        <USelect v-model="linkSourceIface" :items="sourceIfaceItems" class="w-40" />
-      </UFormField>
-      <UFormField label="Link to">
-        <USelect v-model="linkTargetId" :items="nodeItems" class="w-44" />
-      </UFormField>
-      <UFormField label="Target iface">
-        <USelect v-model="linkTargetIface" :items="targetIfaceItems" class="w-40" />
-      </UFormField>
-      <UButton label="Add link" size="sm" @click="addLink" />
     </div>
 
     <div v-if="error" class="text-error text-sm">{{ error }}</div>
@@ -653,5 +655,70 @@ onUnmounted(() => {
         View only
       </div>
     </div>
+
+    <UModal
+      :open="createOpen"
+      :dismissible="false"
+      title="New map link"
+      :ui="wideModal"
+      @update:open="(v) => !v && closeCreate()"
+    >
+      <template #body>
+        <p class="mb-3 text-sm text-muted">
+          Pick one interface on each device. Interfaces already used on this map cannot take
+          another link. This stores a map binding only — it does not create an inventory cable.
+        </p>
+        <div v-if="createLoading" class="text-sm text-muted">Loading interfaces…</div>
+        <div v-else class="grid gap-4 sm:grid-cols-2">
+          <div
+            v-for="dev in [createFromDevice, createToDevice]"
+            :key="dev?.id || 'x'"
+            class="min-w-0"
+          >
+            <div class="mb-2 truncate text-sm font-medium">
+              {{ dev?.name || deviceName(dev?.id) }}
+            </div>
+            <div class="flex max-h-80 flex-col gap-1 overflow-auto">
+              <button
+                v-for="iface in dialogPorts(dev)"
+                :key="iface.id"
+                type="button"
+                class="rounded border px-2 py-1 text-left"
+                :disabled="iface.disabled"
+                :class="
+                  iface.disabled
+                    ? 'cursor-not-allowed border-transparent opacity-60'
+                    : pickedId(dev.id) === iface.id
+                      ? 'border-primary bg-primary/10'
+                      : 'border-transparent hover:bg-elevated'
+                "
+                @click="chooseIface(dev.id, iface)"
+              >
+                <div class="font-mono text-xs">{{ iface.name }}</div>
+                <div v-if="iface.description" class="truncate text-[11px] text-muted">
+                  {{ iface.description }}
+                </div>
+                <div v-if="iface.connectedText" class="truncate text-[11px] text-muted">
+                  {{ iface.connectedText }}
+                </div>
+              </button>
+              <div v-if="dev && !dialogPorts(dev).length" class="text-xs text-muted">
+                No physical interfaces.
+              </div>
+            </div>
+          </div>
+        </div>
+      </template>
+      <template #footer>
+        <div class="flex w-full gap-2">
+          <UButton label="Cancel" variant="ghost" class="ms-auto" @click="closeCreate" />
+          <UButton
+            label="Save"
+            :disabled="!pickA || !pickB || createLoading"
+            @click="saveCreate"
+          />
+        </div>
+      </template>
+    </UModal>
   </div>
 </template>
