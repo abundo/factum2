@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/abundo/factum2/internal/metrics"
 	"github.com/abundo/factum2/internal/providers/icingastatus"
 	"github.com/abundo/factum2/internal/providers/promql"
 	"github.com/abundo/factum2/internal/util"
@@ -131,6 +132,80 @@ func TestStateLiveMetricsAndProviderFailure(t *testing.T) {
 	raw, _ := json.Marshal(reloaded.Document)
 	if containsAll(string(raw), "utilization_pct", "1000000000") {
 		t.Fatalf("layout stored live metrics: %s", raw)
+	}
+}
+
+func TestStatePrefersNativeOverPrometheus(t *testing.T) {
+	db := newTestDB(t)
+	settings, err := util.GetOrCreateSettings(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	on := true
+	settings.NativeMonitorEnabled = &on
+	if err := db.Save(settings).Error; err != nil {
+		t.Fatal(err)
+	}
+	dev := models.Device{Name: "sw1", PrimaryIPv4: "10.0.0.1/32"}
+	if err := db.Create(&dev).Error; err != nil {
+		t.Fatal(err)
+	}
+	iface := models.Interface{DeviceID: dev.ID, Name: "Ethernet1"}
+	if err := db.Create(&iface).Error; err != nil {
+		t.Fatal(err)
+	}
+	now := time.Unix(1_700_000_000, 0).UTC()
+	native := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query().Get("query")
+		w.Header().Set("Content-Type", "application/json")
+		if strings.Contains(q, "factum_interface_transmit_bytes_total") && strings.Contains(q, metrics.ResourceLabel(iface.ID)) {
+			_, _ = w.Write([]byte(vectorJSON(now, 42, `{"resource_id":"`+metrics.ResourceLabel(iface.ID)+`"}`)))
+			return
+		}
+		if strings.Contains(q, "factum_interface_speed") {
+			_, _ = w.Write([]byte(vectorJSON(now, 100, `{"resource_id":"`+metrics.ResourceLabel(iface.ID)+`"}`)))
+			return
+		}
+		_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"vector","result":[]}}`))
+	}))
+	defer native.Close()
+	prom := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(vectorJSON(now, 999, `{"instance":"10.0.0.1","ifName":"Ethernet1"}`)))
+	}))
+	defer prom.Close()
+
+	doc := EmptyDocument("n")
+	doc.Nodes = []Node{
+		{ID: "n1", Kind: "device", Resource: &Resource{Kind: "device", ID: dev.ID}, Position: Position{}, Data: NodeData{DeviceID: dev.ID}},
+		{ID: "n2", Kind: "device", Resource: &Resource{Kind: "device", ID: dev.ID}, Position: Position{X: 1}, Data: NodeData{DeviceID: dev.ID}},
+	}
+	doc.Edges = []Edge{{
+		ID: "e1", Source: "n1", Target: "n2", Kind: "bidirectional-link",
+		Bindings: &EdgeBindSet{SourceToTarget: &MetricBinding{ResourceID: iface.ID, Metric: "interface_tx_bps"}},
+	}}
+	created, err := Create(db, 1, CreateInput{Name: "n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := Save(db, created.ID, 1, SaveInput{Revision: 1, Document: doc})
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := State(context.Background(), db, saved.ID, LiveDeps{
+		PromQL: promql.New(prom.URL),
+		Native: promql.New(native.URL),
+		Now:    func() time.Time { return now },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := snap.Edges["e1"].SourceToTarget
+	if m == nil || m.Provider != "native" || m.Value == nil || *m.Value != 42 {
+		t.Fatalf("want native 42, got %+v", m)
+	}
+	if !snap.Providers["native"].OK {
+		t.Fatalf("native health %+v", snap.Providers["native"])
 	}
 }
 

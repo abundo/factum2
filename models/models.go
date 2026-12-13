@@ -378,7 +378,18 @@ type Settings struct {
 	NetboxEnabled     *bool `gorm:"column:netbox_enabled" form:"netbox_enabled" json:"netbox_enabled"`
 	OxidizedEnabled   *bool `gorm:"column:oxidized_enabled" form:"oxidized_enabled" json:"oxidized_enabled"`
 	PrometheusEnabled *bool `gorm:"column:prometheus_enabled" form:"prometheus_enabled" json:"prometheus_enabled"`
-	DeviceSyncEnabled *bool `gorm:"column:device_sync_enabled" form:"device_sync_enabled" json:"device_sync_enabled"`
+	// NativeMonitorEnabled gates factum2-monitor SNMP collection and the
+	// weathermap preference for native VictoriaMetrics series. Off
+	// (nil/false) is the default. Existing Prometheus read path stays.
+	NativeMonitorEnabled *bool `gorm:"column:native_monitor_enabled" form:"native_monitor_enabled" json:"native_monitor_enabled"`
+	// VictoriaMetricsURL is the lab/prod Victoria base (e.g. http://127.0.0.1:18428).
+	// Used for Prometheus-compatible write (/api/v1/import/prometheus) and
+	// query (/api/v1/query). Empty disables native metric I/O.
+	VictoriaMetricsURL string `gorm:"column:victoria_metrics_url;type:varchar(512)" form:"victoria_metrics_url" json:"victoria_metrics_url"`
+	// NativeMonitorSeriesBudget is the max IF-MIB series written per device
+	// poll (enforced by the collector). Default 500 when unset in DB.
+	NativeMonitorSeriesBudget int `gorm:"column:native_monitor_series_budget" form:"native_monitor_series_budget" json:"native_monitor_series_budget"`
+	DeviceSyncEnabled         *bool `gorm:"column:device_sync_enabled" form:"device_sync_enabled" json:"device_sync_enabled"`
 	// CertsEnabled gates the Certificates GUI, /api/certs/*, and the
 	// dest "certs" sync (factum2-certs writes .lego.yaml/.env and runs lego).
 	CertsEnabled *bool `gorm:"column:certs_enabled" form:"certs_enabled" json:"certs_enabled"`

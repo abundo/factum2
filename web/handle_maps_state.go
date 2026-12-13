@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/abundo/factum2/internal/maps"
 	"github.com/abundo/factum2/internal/providers/icingastatus"
@@ -22,11 +23,15 @@ func (ctrl *Controller) mapLiveDeps() (maps.LiveDeps, error) {
 		return maps.LiveDeps{}, err
 	}
 	base := promql.QueryBaseFromReloadURL(settings.PrometheusReloadURL)
-	return maps.LiveDeps{
+	deps := maps.LiveDeps{
 		PromQL:   promql.New(base),
 		Icinga:   icingastatus.New(settings.IcingaApiURL, settings.IcingaApiUser, settings.IcingaApiPass),
 		LibreNMS: librenmsstatus.New(settings.LibrenmsApiURL, settings.LibrenmsApiToken),
-	}, nil
+	}
+	if settings.VictoriaMetricsURL != "" {
+		deps.Native = promql.New(strings.TrimRight(strings.TrimSpace(settings.VictoriaMetricsURL), "/"))
+	}
+	return deps, nil
 }
 
 // ApiMapsState is GET /api/maps/:id/state — live utilization/status snapshot.

@@ -140,6 +140,7 @@ COMPOSE_FACTUM_SERVICES = COMPOSE_PRIMARY_SERVICES + COMPOSE_DEST_SERVICES
 KNOWN_BINARIES = (
     "factum2",
     "factum2-becs",
+    "factum2-collector",
     "factum2-device-sync",
     "factum2-certs",
     "factum2-dns",
@@ -148,6 +149,7 @@ KNOWN_BINARIES = (
     "factum2-icinga-notifications",
     "factum2-lime",
     "factum2-librenms",
+    "factum2-monitor",
     "factum2-netbox",
     "factum2-oxidized",
     "factum2-prometheus",
