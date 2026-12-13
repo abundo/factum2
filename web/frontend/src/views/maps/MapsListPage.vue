@@ -91,8 +91,8 @@ onMounted(load)
       <InfoPopover label="About weathermaps">
         <ul>
           <li>Shared logical topology documents, not the geographic network map.</li>
+          <li>Adding devices does not import inventory cables — draw links on the map.</li>
           <li>Layout edits never change inventory cables or devices.</li>
-          <li>Live metrics arrive in a later milestone; M1 is edit and persist only.</li>
         </ul>
       </InfoPopover>
     </div>

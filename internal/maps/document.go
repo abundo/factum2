@@ -38,15 +38,17 @@ type NodeData struct {
 }
 
 type Edge struct {
-	ID          string       `json:"id"`
-	Source      string       `json:"source"`
-	Target      string       `json:"target"`
-	Kind        string       `json:"kind"`
-	TopologyRef string       `json:"topologyRef,omitempty"`
-	Bindings    *EdgeBindSet `json:"bindings,omitempty"`
-	CapacityBps int64        `json:"capacityBps,omitempty"`
-	CapacityMode string      `json:"capacityMode,omitempty"`
-	Label       string       `json:"label,omitempty"`
+	ID           string       `json:"id"`
+	Source       string       `json:"source"`
+	Target       string       `json:"target"`
+	SourceHandle string       `json:"sourceHandle,omitempty"`
+	TargetHandle string       `json:"targetHandle,omitempty"`
+	Kind         string       `json:"kind"`
+	TopologyRef  string       `json:"topologyRef,omitempty"`
+	Bindings     *EdgeBindSet `json:"bindings,omitempty"`
+	CapacityBps  int64        `json:"capacityBps,omitempty"`
+	CapacityMode string       `json:"capacityMode,omitempty"`
+	Label        string       `json:"label,omitempty"`
 }
 
 type EdgeBindSet struct {
