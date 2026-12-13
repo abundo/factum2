@@ -242,7 +242,6 @@ function applyDocument(doc) {
       type: 'device',
       position: n.position || { x: 0, y: 0 },
       draggable: editing.value,
-      dragHandle: '.map-device-drag',
       data: {
         label: n.data?.deviceName || n.label || n.id,
         deviceId,
@@ -423,7 +422,6 @@ function addDevice() {
       type: 'device',
       position: { x: (i % 6) * 220, y: Math.floor(i / 6) * 140 },
       draggable: true,
-      dragHandle: '.map-device-drag',
       data: {
         label: device.name,
         deviceId: device.id,
@@ -713,7 +711,7 @@ onUnmounted(() => {
         <ul>
           <li>View mode is read-only. Edit mode needs operator or admin.</li>
           <li>Adding a device does not import inventory cables.</li>
-          <li>Drag from a device body or edge handle onto another device, then pick interfaces.</li>
+          <li>Drag the device card to move it. Drag from the center disc or edge dots to link.</li>
           <li>Click a link to change interfaces or delete it (map edge only).</li>
           <li>Layout and map links never create or change inventory cables.</li>
         </ul>
@@ -733,7 +731,7 @@ onUnmounted(() => {
       </UFormField>
       <UButton label="Add" size="sm" @click="addDevice" />
       <p class="text-sm text-muted self-center m-0">
-        Drag from device body or edge dots → another device; click a link to edit/delete.
+        Drag the card to move; drag from the center disc or edge dots to link.
       </p>
     </div>
 

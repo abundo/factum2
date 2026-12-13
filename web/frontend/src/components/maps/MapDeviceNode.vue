@@ -40,19 +40,16 @@ const sideHandleClass =
 </script>
 
 <template>
+  <!--
+    Root cause of the move regression: a full-card invisible Handle +
+    dragHandle=".map-device-drag" meant almost every pointerdown started a
+    connection, and the tiny grip was hard to hit. Card is freely
+    draggable again; connect from center disc or edge dots.
+  -->
   <div
-    class="relative min-w-36 rounded border bg-default px-2 py-2 text-sm shadow-sm"
+    class="relative min-w-36 min-h-[4.5rem] rounded border bg-default px-3 py-2 text-sm shadow-sm cursor-grab active:cursor-grabbing"
     :class="borderClass"
   >
-    <!-- Body connect surface (drag the grip to move the node). -->
-    <Handle
-      id="body"
-      type="source"
-      :position="Position.Top"
-      :connectable="true"
-      class="!absolute !inset-0 !translate-x-0 !translate-y-0 !left-0 !top-0 !w-full !h-full !rounded !border-0 !bg-transparent !opacity-0 !z-10"
-    />
-
     <Handle
       id="left"
       type="source"
@@ -82,22 +79,24 @@ const sideHandleClass =
       :class="sideHandleClass"
     />
 
-    <div class="relative z-[15] flex items-start gap-1">
-      <div
-        class="map-device-drag mt-0.5 inline-flex size-5 shrink-0 cursor-grab touch-none items-center justify-center rounded text-muted hover:bg-elevated"
-        title="Drag to move"
-      >
-        <UIcon name="i-lucide-grip-vertical" class="size-4" />
+    <!-- Middle/body connect disc (does not cover the whole card). -->
+    <Handle
+      id="body"
+      type="source"
+      :position="Position.Bottom"
+      :connectable="true"
+      class="!left-1/2 !top-1/2 !bottom-auto !right-auto !-translate-x-1/2 !-translate-y-1/2 !w-7 !h-7 !rounded-full !border-2 !border-primary/50 !bg-primary/20 !z-10"
+      title="Drag to connect"
+    />
+
+    <div class="relative z-0 pr-1">
+      <div class="whitespace-nowrap font-medium truncate max-w-48">
+        {{ data.label || 'Device' }}
       </div>
-      <div class="min-w-0 pointer-events-none">
-        <div class="whitespace-nowrap font-medium truncate max-w-44">
-          {{ data.label || 'Device' }}
-        </div>
-        <div v-if="badge.text" class="text-[11px] mt-0.5" :class="badge.className">
-          {{ badge.text }}
-        </div>
-        <div v-if="libre?.state" class="text-[11px] text-muted">LNMS {{ libre.state }}</div>
+      <div v-if="badge.text" class="text-[11px] mt-0.5" :class="badge.className">
+        {{ badge.text }}
       </div>
+      <div v-if="libre?.state" class="text-[11px] text-muted">LNMS {{ libre.state }}</div>
     </div>
   </div>
 </template>
