@@ -59,6 +59,8 @@ const createToDevice = ref(null)
 const pickA = ref(null)
 const pickB = ref(null)
 const createLoading = ref(false)
+/** Handles from the last @connect (body vs edge); used when saving a new link. */
+const pendingConnect = ref({ sourceHandle: null, targetHandle: null })
 
 const linkDialogTitle = computed(() => (editingEdgeId.value ? 'Edit map link' : 'New map link'))
 
@@ -81,6 +83,7 @@ const { close: closeCreateGuard } = useFormGuard(createForm, createGuardOpen, ()
   createToDevice.value = null
   pickA.value = null
   pickB.value = null
+  pendingConnect.value = { sourceHandle: null, targetHandle: null }
 })
 
 watch(createOpen, async (open) => {
@@ -220,17 +223,53 @@ function dist(x1, y1, x2, y2) {
   return Math.hypot(dx, dy)
 }
 
-function normalizeSideHandle(handle) {
-  if (handle === 'left' || handle === 'right' || handle === 'top' || handle === 'bottom') return handle
-  // Legacy out/in or body → remapped by nearestSideHandles.
+function normalizeHandle(handle) {
+  if (
+    handle === 'left' ||
+    handle === 'right' ||
+    handle === 'top' ||
+    handle === 'bottom' ||
+    handle === 'body'
+  ) {
+    return handle
+  }
   return null
+}
+
+function isCenterLink(sourceHandle, targetHandle) {
+  return sourceHandle === 'body' && targetHandle === 'body'
+}
+
+/** Center-disc → center-disc stays on body handles; anything else uses nearest sides. */
+function resolveEdgeHandles(sourceId, targetId, preferred = {}) {
+  const src = normalizeHandle(preferred.sourceHandle)
+  const tgt = normalizeHandle(preferred.targetHandle)
+  if (isCenterLink(src, tgt)) {
+    return { sourceHandle: 'body', targetHandle: 'body' }
+  }
+  return nearestSideHandles(sourceId, targetId)
 }
 
 function applyNearestHandlesToEdges() {
   edges.value = edges.value.map((e) => {
+    // Preserve center-to-center links; only re-route edge-dot links.
+    if (isCenterLink(e.sourceHandle, e.targetHandle)) {
+      if (e.data?.attach === 'center') return e
+      return { ...e, data: { ...e.data, attach: 'center' } }
+    }
     const handles = nearestSideHandles(e.source, e.target)
-    if (e.sourceHandle === handles.sourceHandle && e.targetHandle === handles.targetHandle) return e
-    return { ...e, ...handles }
+    if (
+      e.sourceHandle === handles.sourceHandle &&
+      e.targetHandle === handles.targetHandle &&
+      e.data?.attach !== 'center'
+    ) {
+      return e
+    }
+    return {
+      ...e,
+      ...handles,
+      data: { ...e.data, attach: 'side' },
+    }
   })
 }
 
@@ -251,16 +290,18 @@ function applyDocument(doc) {
     }
   })
   edges.value = (doc.edges || []).map((e) => {
-    const storedSrc = normalizeSideHandle(e.sourceHandle)
-    const storedTgt = normalizeSideHandle(e.targetHandle)
-    const nearest = nearestSideHandles(e.source, e.target)
+    const handles = resolveEdgeHandles(e.source, e.target, {
+      sourceHandle: e.sourceHandle,
+      targetHandle: e.targetHandle,
+    })
+    const center = isCenterLink(handles.sourceHandle, handles.targetHandle)
     return {
       id: e.id,
       type: 'bidirectional-link',
       source: e.source,
       target: e.target,
-      sourceHandle: storedSrc || nearest.sourceHandle,
-      targetHandle: storedTgt || nearest.targetHandle,
+      sourceHandle: handles.sourceHandle,
+      targetHandle: handles.targetHandle,
       selectable: editing.value,
       updatable: false,
       data: {
@@ -270,11 +311,12 @@ function applyDocument(doc) {
         bindings: e.bindings,
         capacityBps: e.capacityBps,
         capacityMode: e.capacityMode,
+        attach: center ? 'center' : e.attach || 'side',
         live: liveState.value?.edges?.[e.id] || null,
       },
     }
   })
-  // After layout, prefer geometry-based sides (handles may be stale from older docs).
+  // Re-route edge-dot links from geometry; center↔center links stay on body.
   applyNearestHandlesToEdges()
 }
 
@@ -433,14 +475,23 @@ function addDevice() {
   pickDeviceId.value = undefined
 }
 
-function makeLinkEdge({ source, target, sourceIfaceId, targetIfaceId, id = null }) {
+function makeLinkEdge({
+  source,
+  target,
+  sourceIfaceId,
+  targetIfaceId,
+  id = null,
+  sourceHandle = null,
+  targetHandle = null,
+}) {
   const bindings = {
     sourceToTarget: { resourceId: sourceIfaceId, metric: 'interface_tx_bps' },
     targetToSource: { resourceId: targetIfaceId, metric: 'interface_rx_bps' },
   }
   const srcName = ifaceNameOnDevice(nodeDeviceId(source), sourceIfaceId)
   const dstName = ifaceNameOnDevice(nodeDeviceId(target), targetIfaceId)
-  const handles = nearestSideHandles(source, target)
+  const handles = resolveEdgeHandles(source, target, { sourceHandle, targetHandle })
+  const center = isCenterLink(handles.sourceHandle, handles.targetHandle)
   return {
     id: id || `e-${source}-${target}-${sourceIfaceId}-${targetIfaceId}-${Date.now()}`,
     type: 'bidirectional-link',
@@ -454,6 +505,7 @@ function makeLinkEdge({ source, target, sourceIfaceId, targetIfaceId, id = null 
       label: `${srcName} ↔ ${dstName}`,
       kind: 'bidirectional-link',
       bindings,
+      attach: center ? 'center' : 'side',
     },
   }
 }
@@ -486,6 +538,10 @@ function onConnect(params) {
       description: 'Drag from one device node to another.',
     })
     return
+  }
+  pendingConnect.value = {
+    sourceHandle: params.sourceHandle || null,
+    targetHandle: params.targetHandle || null,
   }
   openLinkDialog({ fromNodeId: source, toNodeId: target })
 }
@@ -549,12 +605,23 @@ function saveCreate() {
     toast.add({ color: 'warning', title: 'Link already on the map' })
     return
   }
+  // Edits keep existing routing; new links use the connect handles (body↔body vs edge).
+  let preferred = pendingConnect.value
+  if (exceptId) {
+    const existing = edges.value.find((e) => e.id === exceptId)
+    preferred = {
+      sourceHandle: existing?.sourceHandle || null,
+      targetHandle: existing?.targetHandle || null,
+    }
+  }
   const next = makeLinkEdge({
     source,
     target,
     sourceIfaceId: pickA.value,
     targetIfaceId: pickB.value,
     id: exceptId || undefined,
+    sourceHandle: preferred.sourceHandle,
+    targetHandle: preferred.targetHandle,
   })
   if (exceptId) {
     const live = edges.value.find((e) => e.id === exceptId)?.data?.live || null
@@ -571,6 +638,7 @@ function saveCreate() {
   pickB.value = null
   createFromDevice.value = null
   createToDevice.value = null
+  pendingConnect.value = { sourceHandle: null, targetHandle: null }
 }
 
 async function deleteLink() {
@@ -711,7 +779,7 @@ onUnmounted(() => {
         <ul>
           <li>View mode is read-only. Edit mode needs operator or admin.</li>
           <li>Adding a device does not import inventory cables.</li>
-          <li>Drag the device card to move it. Drag from the center disc or edge dots to link.</li>
+          <li>Drag the card to move. Center disc → center disc stays center-to-center; edge dots use nearest side.</li>
           <li>Click a link to change interfaces or delete it (map edge only).</li>
           <li>Layout and map links never create or change inventory cables.</li>
         </ul>
@@ -731,7 +799,7 @@ onUnmounted(() => {
       </UFormField>
       <UButton label="Add" size="sm" @click="addDevice" />
       <p class="text-sm text-muted self-center m-0">
-        Drag the card to move; drag from the center disc or edge dots to link.
+        Drag the card to move; center↔center or edge dots to link.
       </p>
     </div>
 

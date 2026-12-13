@@ -1,6 +1,6 @@
 <script setup>
 import { computed } from 'vue'
-import { BaseEdge, EdgeLabelRenderer, getBezierPath } from '@vue-flow/core'
+import { BaseEdge, EdgeLabelRenderer, getBezierPath, getStraightPath } from '@vue-flow/core'
 
 const props = defineProps({
   id: { type: String, required: true },
@@ -15,16 +15,25 @@ const props = defineProps({
   style: { type: Object, default: undefined },
 })
 
-const path = computed(() =>
-  getBezierPath({
+const path = computed(() => {
+  // Center-disc links: straight center-to-center. Edge-dot links: bezier by side.
+  if (props.data?.attach === 'center') {
+    return getStraightPath({
+      sourceX: props.sourceX,
+      sourceY: props.sourceY,
+      targetX: props.targetX,
+      targetY: props.targetY,
+    })
+  }
+  return getBezierPath({
     sourceX: props.sourceX,
     sourceY: props.sourceY,
     targetX: props.targetX,
     targetY: props.targetY,
     sourcePosition: props.sourcePosition,
     targetPosition: props.targetPosition,
-  }),
-)
+  })
+})
 
 const edgePath = computed(() => path.value[0])
 const labelX = computed(() => path.value[1])

@@ -79,13 +79,13 @@ const sideHandleClass =
       :class="sideHandleClass"
     />
 
-    <!-- Middle/body connect disc (does not cover the whole card). -->
+    <!-- Middle/body connect disc (center-to-center links stay on this handle). -->
     <Handle
       id="body"
       type="source"
-      :position="Position.Bottom"
+      :position="Position.Top"
       :connectable="true"
-      class="!left-1/2 !top-1/2 !bottom-auto !right-auto !-translate-x-1/2 !-translate-y-1/2 !w-7 !h-7 !rounded-full !border-2 !border-primary/50 !bg-primary/20 !z-10"
+      class="!left-1/2 !top-1/2 !bottom-auto !right-auto !-translate-x-1/2 !-translate-y-1/2 !w-8 !h-8 !rounded-full !border-2 !border-primary/50 !bg-primary/20 !z-30"
       title="Drag to connect"
     />
 
