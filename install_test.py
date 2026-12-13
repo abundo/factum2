@@ -1078,8 +1078,7 @@ def _archive_files(prefix: str, worker: bytes, installer: bytes | None = None) -
     files = {f"{prefix}/{name}": worker for name in install.KNOWN_BINARIES}
     for unit in (
         *install.PRIMARY_UNITS,
-        install.DRIVER_UNIT,
-        install.STORAGE_UNIT,
+        *install.OPT_IN_UNITS,
     ):
         files[f"{prefix}/examples/{unit}"] = b"[Unit]\nDescription=test\n"
     if installer is not None:

@@ -3,6 +3,7 @@ package active
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -165,6 +166,8 @@ func TestHeartbeatRenewsLease(t *testing.T) {
 	r := NewRunner(db, nil, RunnerOptions{
 		CollectorID: "local",
 		LeaseFor:    2 * time.Minute,
+		Version:     "1.2.3-test",
+		Protocol:    1,
 		Now:         func() time.Time { return fixed },
 		Deps:        Deps{Ping: func(ctx context.Context, host string, count int) (float64, float64, string, error) { return 0, 1, "", nil }},
 	})
@@ -177,6 +180,12 @@ func TestHeartbeatRenewsLease(t *testing.T) {
 	}
 	if col.LastSeen == nil || !col.LastSeen.Equal(fixed) {
 		t.Fatalf("last_seen %+v", col.LastSeen)
+	}
+	if col.Version != "1.2.3-test" {
+		t.Fatalf("version %q", col.Version)
+	}
+	if !strings.Contains(col.Capabilities, "protocol=1") {
+		t.Fatalf("capabilities %q", col.Capabilities)
 	}
 	var asgn models.MonitorAssignment
 	if err := db.Where("check_id = ?", check.ID).First(&asgn).Error; err != nil {

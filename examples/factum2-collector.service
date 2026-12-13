@@ -1,0 +1,31 @@
+# factum2-collector.service, optional remote/site collector plane (ADR-08)
+#
+# Opt-in. install.py copies this unit on primary and worker hosts but does
+# not enable it. Use a distinct --collector-id per site. Requires DB reachability
+# in the current lab slice (dedicated ConfigSnapshot transport is later).
+# Feature flags remain off by default. See docs/install/monitoring.md.
+#
+#   sudo systemctl enable --now factum2-collector
+#
+# Before upgrade: factum2-monitor drain --collector-id <id>
+# After new binary: start unit; or reassign work with
+#   factum2-monitor reassign --from <old> --to <new>
+
+[Unit]
+Description=Factum native metrics collector
+After=network.target network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/factum2
+# Override collector id per host via drop-in or edit this line.
+ExecStart=/opt/factum2/factum2-collector -f /etc/factum2/factum2.yaml start --collector-id local --listen 127.0.0.1:9102
+TimeoutStopSec=30s
+
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

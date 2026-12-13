@@ -1,0 +1,28 @@
+# factum2-monitor.service, optional native monitoring runtime
+#
+# Opt-in. install.py copies this unit on the primary but does not enable it.
+# Feature flags in Settings stay off by default. Lab only until production
+# flag-on is an explicit operator decision. See docs/install/monitoring.md.
+#
+#   sudo systemctl enable --now factum2-monitor
+#
+# Self-metrics (optional): append --listen 127.0.0.1:9101 for /metrics
+# /health /ready. Scrape from localhost or a trusted sidecar only.
+
+[Unit]
+Description=Factum native monitoring runtime
+After=network.target network-online.target postgresql.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/factum2
+ExecStart=/opt/factum2/factum2-monitor -f /etc/factum2/factum2.yaml start --listen 127.0.0.1:9101
+TimeoutStopSec=30s
+
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

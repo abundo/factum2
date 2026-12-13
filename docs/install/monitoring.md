@@ -1,25 +1,33 @@
 # Native monitoring (lab)
 
-M3–M5 vertical slice: SNMP IF-MIB counters into VictoriaMetrics, active
+M3–M7 vertical slice: SNMP IF-MIB counters into VictoriaMetrics, active
 checks (ICMP/TCP/HTTP/DNS/plugins), optional weathermap preference for
-native series, and alert lifecycle (incidents / silences / outbox). Feature
-flags `native_monitor_enabled`, `active_checks_enabled`,
-`native_alerts_enabled`, `native_notifications_enabled`, and
-`native_dashboards_enabled` are **off** by default. Do not enable on
-production or against `:8090`.
+native series, alert lifecycle (incidents / silences / outbox), dashboards /
+SLA, and production-oriented hardening docs (collector rollout, backup,
+self-metrics). Feature flags `native_monitor_enabled`,
+`active_checks_enabled`, `native_alerts_enabled`,
+`native_notifications_enabled`, and `native_dashboards_enabled` are **off**
+by default. Do not enable on production or against `:8090`.
 
 ## Lab components
 
 | Piece | Role |
 |---|---|
-| `factum2-monitor` | Reconcile inventory → `monitor_*`, embed collector for small sites, outbox workers |
+| `factum2-monitor` | Reconcile inventory → `monitor_*`, embed collector for small sites, outbox workers; `drain` / `reassign` |
 | `factum2-collector` | Dedicated collector binary (SNMP + active checks; ADR-08) |
-| VictoriaMetrics OSS | Lab compose service `victoriametrics` on host port **18428** |
-| Settings | See M3–M5 flags below |
+| VictoriaMetrics OSS | Lab compose service `victoriametrics` on host port **18428** (always) |
+| systemd units | `examples/factum2-monitor.service`, `factum2-collector.service` (copied by install.py, **not** enabled) |
+| Settings | See M3–M6 flags below |
 
-Cutover / dual-run / rollback: [monitoring-cutover.md](monitoring-cutover.md).
+Related:
+
+- Cutover / dual-run / rollback: [monitoring-cutover.md](monitoring-cutover.md)
+- Ops, capacity, runbooks, HA MVP: [monitoring-ops.md](monitoring-ops.md)
+- Backup / restore checklist (RPO/RTO placeholders): [monitoring-backup.md](monitoring-backup.md)
 
 Worker hub `command` is **not** used for continuous collection.
+
+**HA:** MVP is a supervised single monitor. Multiple processes alone are not HA.
 
 ## Bring-up (lab only)
 
@@ -152,5 +160,40 @@ match (`monitor_iface_maps` caches last ifIndex only).
 
 ## Self-metrics
 
-Cheap process samples: `factum_monitor_poll_duration_seconds`,
+Per-poll samples in VictoriaMetrics: `factum_monitor_poll_duration_seconds`,
 `factum_monitor_poll_errors_total`, `factum_monitor_series_dropped_total`.
+
+Process scrape endpoints (`--listen`, e.g. `127.0.0.1:9101`): `/metrics`,
+`/health`, `/ready`. See [monitoring-ops.md](monitoring-ops.md).
+
+## Collector rollout (M7)
+
+`install.py` ships `factum2-collector` / `factum2-monitor` binaries and copies
+opt-in systemd units (same pattern as `factum2-driver` / `factum2-storage`)
+without enabling them. Distinct `--collector-id` per site; heartbeat renews
+leases and records build `version` + `protocol=N`.
+
+```sh
+factum2-monitor drain --collector-id site-a -f <lab.yaml>
+# stop + upgrade binary
+factum2-monitor reassign --from site-a --to site-b -f <lab.yaml>   # optional
+factum2-collector start -f <lab.yaml> --collector-id site-b --listen 127.0.0.1:9102
+```
+
+Protocol compatibility: `internal/monitor.ProtocolVersion` (major). Keep
+monitor and collectors inside the documented window during upgrades.
+
+Optional lab compose profile:
+
+```sh
+docker compose -f dev/compose.yml --profile native-monitor up -d
+# monitor :19101, collector :19102 (lab-site-a)
+```
+
+## Packaging notes
+
+- Prod VictoriaMetrics: single-node **optional** until native metrics ship;
+  lab compose always includes VM.
+- Goose: `factum2-web migrate` only; expand/contract for rolling upgrades.
+- Backup checklist mandatory before production flag-on; numeric RPO/RTO
+  deferred ([monitoring-backup.md](monitoring-backup.md)).
