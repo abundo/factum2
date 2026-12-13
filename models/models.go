@@ -419,6 +419,11 @@ type Settings struct {
 	NotificationEmailTo string `gorm:"column:notification_email_to;type:text" form:"notification_email_to" json:"notification_email_to"`
 	// OutboxMaxAttempts before dead-letter. Default 8.
 	OutboxMaxAttempts int `gorm:"column:outbox_max_attempts" form:"outbox_max_attempts" json:"outbox_max_attempts"`
+	// NativeDashboardsEnabled gates dashboards / resource graphs / SLA UI (M6). Off by default.
+	NativeDashboardsEnabled *bool `gorm:"column:native_dashboards_enabled" form:"native_dashboards_enabled" json:"native_dashboards_enabled"`
+	// SLAHistoryStartsAt is the RFC3339 UTC cutover instant; native SLA/history starts here.
+	// Empty means "no history yet" (gaps labeled). No legacy import.
+	SLAHistoryStartsAt string `gorm:"column:sla_history_starts_at;type:varchar(64)" form:"sla_history_starts_at" json:"sla_history_starts_at"`
 	DeviceSyncEnabled *bool `gorm:"column:device_sync_enabled" form:"device_sync_enabled" json:"device_sync_enabled"`
 	// CertsEnabled gates the Certificates GUI, /api/certs/*, and the
 	// dest "certs" sync (factum2-certs writes .lego.yaml/.env and runs lego).

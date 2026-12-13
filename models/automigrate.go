@@ -43,6 +43,9 @@ func AutoMigrateAll(db *gorm.DB) error {
 		&MonitorSilence{},
 		&MonitorDependency{},
 		&MonitorOutbox{},
+		&MonitorDashboard{},
+		&MonitorDashboardRevision{},
+		&MonitorHardStateInterval{},
 		&Platform{},
 		&DeviceRole{},
 		&InterfaceType{},
@@ -167,6 +170,8 @@ func AutoMigrateAll(db *gorm.DB) error {
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_peering_session_table_peer6 ON peering_session (table_id, peer_ip6) WHERE peer_ip6 <> ''`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_peering_device_push_canon ON peering_device_push (device_id, object_kind, object_id, COALESCE(change_id, 0))`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_monitor_incidents_active_fingerprint ON monitor_incidents (fingerprint) WHERE status IN ('open', 'acked')`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_monitor_dashboards_slug ON monitor_dashboards (slug) WHERE slug <> ''`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_monitor_hard_state_intervals_open ON monitor_hard_state_intervals (check_id, perspective_id) WHERE ends_at IS NULL`,
 	} {
 		if err := db.Exec(s).Error; err != nil {
 			return err

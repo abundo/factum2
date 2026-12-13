@@ -187,6 +187,24 @@ const router = createRouter({
           component: () => import('@/views/monitoring/IncidentsPage.vue'),
         },
         {
+          path: '/monitoring/dashboards',
+          name: 'monitoring-dashboards',
+          meta: { title: 'Dashboards', requiresRead: true, requiresNativeDashboards: true },
+          component: () => import('@/views/monitoring/DashboardsListPage.vue'),
+        },
+        {
+          path: '/monitoring/dashboards/:id',
+          name: 'monitoring-dashboard',
+          meta: { title: 'Dashboard', requiresRead: true, requiresNativeDashboards: true },
+          component: () => import('@/views/monitoring/DashboardViewPage.vue'),
+        },
+        {
+          path: '/monitoring/resources/:kind/:id',
+          name: 'monitoring-resource',
+          meta: { title: 'Resource', requiresRead: true, requiresNativeDashboards: true },
+          component: () => import('@/views/monitoring/ResourceDashboardPage.vue'),
+        },
+        {
           path: '/oxidized',
           name: 'oxidized',
           meta: { title: 'Oxidized', requiresRead: true, requiresOxidized: true },
@@ -526,6 +544,9 @@ router.beforeEach((to) => {
     return { path: '/' }
   }
   if (to.meta?.requiresNativeAlerts && !authStore.nativeAlertsEnabled) {
+    return { path: '/' }
+  }
+  if (to.meta?.requiresNativeDashboards && !authStore.nativeDashboardsEnabled) {
     return { path: '/' }
   }
   if (to.meta?.requiresDnsZones && !authStore.dnsZonesEnabled) {

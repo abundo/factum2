@@ -23,3 +23,41 @@ export function createSilence(payload) {
 export function getOutbox(params = {}) {
   return http.get('/monitoring/outbox', { params }).then((res) => res.data)
 }
+
+export function getDashboards() {
+  return http.get('/monitoring/dashboards').then((res) => res.data)
+}
+
+export function getDashboard(id) {
+  return http.get(`/monitoring/dashboards/${id}`).then((res) => res.data)
+}
+
+export function createDashboard(payload) {
+  return http.post('/monitoring/dashboards', payload).then((res) => res.data)
+}
+
+export function saveDashboard(id, payload) {
+  return http.put(`/monitoring/dashboards/${id}`, payload).then((res) => res.data)
+}
+
+export function getResourceDashboard(kind, id) {
+  return http.get(`/monitoring/resources/${kind}/${id}/dashboard`).then((res) => res.data)
+}
+
+export function getResourceStatus(kind, id) {
+  return http.get(`/monitoring/resources/${kind}/${id}/status`).then((res) => res.data)
+}
+
+export function getResourceSLA(kind, id, params = {}) {
+  return http.get(`/monitoring/resources/${kind}/${id}/sla`, { params }).then((res) => res.data)
+}
+
+export function queryMetricsRange(payload) {
+  return http.post('/metrics/range', payload).then((res) => res.data)
+}
+
+export function exportMetricsCSV(payload) {
+  return http
+    .post('/metrics/range', { ...payload, format: 'csv' }, { responseType: 'blob' })
+    .then((res) => res.data)
+}

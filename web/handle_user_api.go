@@ -241,8 +241,9 @@ func mePayload(db *gorm.DB, u models.User) map[string]any {
 		"certs_enabled":         certs.Enabled(db),
 		"storage_enabled":       storage.Enabled(db),
 		"netbox_enabled":        netboxIntegrationEnabled(db),
-		"native_alerts_enabled": nativeAlertsEnabled(db),
-		"sort_locale":           u.SortLocale,
+		"native_alerts_enabled":     nativeAlertsEnabled(db),
+		"native_dashboards_enabled": nativeDashboardsEnabled(db),
+		"sort_locale":               u.SortLocale,
 	}
 }
 
@@ -252,6 +253,14 @@ func nativeAlertsEnabled(db *gorm.DB) bool {
 		return false
 	}
 	return *s.NativeAlertsEnabled
+}
+
+func nativeDashboardsEnabled(db *gorm.DB) bool {
+	s, err := util.GetOrCreateSettings(db)
+	if err != nil || s == nil || s.NativeDashboardsEnabled == nil {
+		return false
+	}
+	return *s.NativeDashboardsEnabled
 }
 
 func netboxIntegrationEnabled(db *gorm.DB) bool {

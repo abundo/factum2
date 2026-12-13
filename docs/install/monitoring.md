@@ -4,8 +4,9 @@ M3–M5 vertical slice: SNMP IF-MIB counters into VictoriaMetrics, active
 checks (ICMP/TCP/HTTP/DNS/plugins), optional weathermap preference for
 native series, and alert lifecycle (incidents / silences / outbox). Feature
 flags `native_monitor_enabled`, `active_checks_enabled`,
-`native_alerts_enabled`, and `native_notifications_enabled` are **off** by
-default. Do not enable on production or against `:8090`.
+`native_alerts_enabled`, `native_notifications_enabled`, and
+`native_dashboards_enabled` are **off** by default. Do not enable on
+production or against `:8090`.
 
 ## Lab components
 
@@ -91,6 +92,10 @@ APIs (lab):
 - `POST /api/monitoring/incidents/:id/ack` (operator+)
 - `GET|POST /api/monitoring/silences` (write for create)
 - `GET /api/monitoring/outbox` (admin; dead-letter visibility)
+- `GET|POST /api/monitoring/dashboards`, `GET|PUT /api/monitoring/dashboards/:id`
+- `GET /api/monitoring/resources/:kind/:id/dashboard`
+- `GET /api/monitoring/resources/:kind/:id/sla`
+- `POST /api/metrics/range` (JSON or `format=csv`)
 
 Multi-perspective lab tip: run a second collector with
 `--collector-id site-b` after assigning the same checks to that id
@@ -114,6 +119,22 @@ at-least-once — receivers should dedupe on `delivery_key`.
 
 Incidents UI (`/monitoring/incidents`) appears only when
 `native_alerts_enabled` is on.
+
+## Dashboards and SLA (M6)
+
+Enable **Native dashboards (lab)** for resource graphs, custom dashboards,
+and availability. Charts use **Apache ECharts** (`vue-echarts`) — not Grafana
+import parity.
+
+- Built-ins: `/monitoring/resources/device|interface|service/:id`
+- Custom dashboards: `/monitoring/dashboards` (versioned JSON in Postgres)
+- Availability from durable `monitor_hard_state_intervals` (not sparse binary
+  averages). Silences / maintenance excluded from eligible time; unknown and
+  pre-cutover gaps are labeled.
+- Set **SLA history starts at** (`sla_history_starts_at`, RFC3339 UTC) at
+  cutover. Native history starts there; no legacy import and no in-product
+  legacy history links.
+- Historical weathermap replay is deferred (P1).
 
 ## Series contract
 

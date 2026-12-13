@@ -352,6 +352,33 @@ function testEmail() {
           >
             <UInput id="notification_webhook_url" v-model="settings.notification_webhook_url" class="w-full" />
           </UFormField>
+          <div v-if="settings.native_monitor_enabled" class="flex items-center gap-2">
+            <USwitch
+              :model-value="!!settings.native_dashboards_enabled"
+              id="native_dashboards_enabled"
+              @update:model-value="settings.native_dashboards_enabled = $event"
+            />
+            <LabelInfo label="Native dashboards (lab)" for-id="native_dashboards_enabled" inline>
+              <ul>
+                <li>Resource graphs, custom dashboards, and SLA from hard-state intervals. Off by default.</li>
+                <li>Charts use Apache ECharts (vue-echarts). Not Grafana import parity.</li>
+                <li>Native history starts at SLA cutover below; no legacy import or in-product legacy history links.</li>
+              </ul>
+            </LabelInfo>
+          </div>
+          <UFormField
+            v-if="settings.native_monitor_enabled && settings.native_dashboards_enabled"
+            label="SLA history starts at (UTC)"
+            help="RFC3339 cutover instant (e.g. 2026-12-13T00:00:00Z). Empty = gaps labeled until set. Pre-cutover is out of scope."
+            class="w-full max-w-md"
+          >
+            <UInput
+              id="sla_history_starts_at"
+              v-model="settings.sla_history_starts_at"
+              placeholder="2026-12-13T00:00:00Z"
+              class="w-full"
+            />
+          </UFormField>
           <div>
             <LabelInfo label="Header logo">
               <ul>

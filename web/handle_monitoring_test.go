@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strconv"
@@ -8,7 +9,10 @@ import (
 	"time"
 
 	"github.com/abundo/factum2/internal/collector/active"
+	"github.com/abundo/factum2/internal/monitor/sla"
+	"github.com/abundo/factum2/internal/util"
 	"github.com/abundo/factum2/models"
+	"github.com/labstack/echo/v5"
 )
 
 func TestApiMonitoringChecksAndStatus(t *testing.T) {
@@ -117,5 +121,98 @@ func TestApiMonitoringIncidentAckAndSilence(t *testing.T) {
 	}
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("code %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestApiMonitoringDashboardsAndSLA(t *testing.T) {
+	db := newTestDB(t)
+	ctrl := &Controller{DB: db}
+	on := true
+	s, err := util.GetOrCreateSettings(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.NativeDashboardsEnabled = &on
+	s.SLAHistoryStartsAt = "2026-12-01T00:00:00Z"
+	if err := db.Save(s).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	user := models.User{FactumModel: models.FactumModel{ID: 1}, Username: "admin", Name: "Admin"}
+	c, rec := jsonRequest(t, http.MethodPost, "/api/monitoring/dashboards", map[string]any{
+		"name": "Lab",
+		"document": map[string]any{
+			"schemaVersion": 1,
+			"title":         "Lab",
+			"panels": []map[string]any{{
+				"id": "p1", "type": "timeseries", "title": "TX",
+				"grid":  map[string]any{"x": 0, "y": 0, "w": 12, "h": 8},
+				"query": map[string]any{"source": "native", "metric": "interface_tx_bps", "resourceKind": "interface", "resourceId": 3},
+			}},
+		},
+	}, nil, nil)
+	c.Set("user", user)
+	if err := ctrl.ApiMonitoringDashboardsCreate(c); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create %d %s", rec.Code, rec.Body.String())
+	}
+	var created map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	id := uint(created["id"].(float64))
+
+	c, rec = jsonRequest(t, http.MethodGet, "/api/monitoring/dashboards/"+strconv.FormatUint(uint64(id), 10), nil, []string{"id"}, []string{strconv.FormatUint(uint64(id), 10)})
+	if err := ctrl.ApiMonitoringDashboardsGet(c); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get %d %s", rec.Code, rec.Body.String())
+	}
+
+	c, rec = jsonRequest(t, http.MethodGet, "/api/monitoring/resources/device/42/dashboard", nil, []string{"kind", "id"}, []string{"device", "42"})
+	if err := ctrl.ApiMonitoringResourceDashboard(c); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusOK {
+		t.Fatalf("builtin %d %s", rec.Code, rec.Body.String())
+	}
+
+	cutover := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	ctx := context.Background()
+	if err := sla.RecordChange(ctx, db, 9, "local", "device", 42, "ok", cutover.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := sla.RecordChange(ctx, db, 9, "local", "device", 42, "critical", cutover.Add(2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	c, rec = jsonRequest(t, http.MethodGet, "/api/monitoring/resources/device/42/sla?start=2026-12-01T00:00:00Z&end=2026-12-01T04:00:00Z&raw=1", nil, []string{"kind", "id"}, []string{"device", "42"})
+	if err := ctrl.ApiMonitoringSLA(c); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusOK {
+		t.Fatalf("sla %d %s", rec.Code, rec.Body.String())
+	}
+	var rep map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &rep); err != nil {
+		t.Fatal(err)
+	}
+	if rep["up_seconds"].(float64) <= 0 {
+		t.Fatalf("sla %+v", rep)
+	}
+
+	// Flag off → 404
+	off := false
+	s.NativeDashboardsEnabled = &off
+	if err := db.Save(s).Error; err != nil {
+		t.Fatal(err)
+	}
+	c, _ = jsonRequest(t, http.MethodGet, "/api/monitoring/dashboards", nil, nil, nil)
+	err = ctrl.ApiMonitoringDashboardsList(c)
+	he, ok := err.(*echo.HTTPError)
+	if !ok || he.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 disabled, got %v", err)
 	}
 }

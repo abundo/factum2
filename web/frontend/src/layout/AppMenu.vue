@@ -137,6 +137,11 @@ const groups = computed(() => {
         ...(authStore.nativeAlertsEnabled
           ? [{ label: 'Incidents', icon: 'i-lucide-bell', to: '/monitoring/incidents' }]
           : []),
+        ...(authStore.nativeDashboardsEnabled
+          ? [
+              { label: 'Dashboards', icon: 'i-lucide-layout-dashboard', to: '/monitoring/dashboards' },
+            ]
+          : []),
         { label: 'Racks', icon: 'i-lucide-rows-3', to: '/dcim/racks' },
         { label: 'Floor plans', icon: 'i-lucide-layout-panel-left', to: '/dcim/floor-plans' },
         { label: 'Connections', icon: 'i-lucide-share-2', to: '/dcim/connections' },
