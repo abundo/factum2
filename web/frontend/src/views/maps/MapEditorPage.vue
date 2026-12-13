@@ -182,6 +182,58 @@ function chooseIface(deviceId, iface) {
   else pickB.value = iface.id
 }
 
+function nodeBox(n) {
+  const w = n?.dimensions?.width || 150
+  const h = n?.dimensions?.height || 48
+  const x = n?.position?.x || 0
+  const y = n?.position?.y || 0
+  return {
+    x,
+    y,
+    w,
+    h,
+    cx: x + w / 2,
+    cy: y + h / 2,
+  }
+}
+
+/** Pick left/right/top/bottom handles so the edge takes the shortest side-to-side path. */
+function nearestSideHandles(sourceId, targetId) {
+  const src = nodes.value.find((n) => n.id === sourceId)
+  const dst = nodes.value.find((n) => n.id === targetId)
+  if (!src || !dst) return { sourceHandle: 'right', targetHandle: 'left' }
+  const a = nodeBox(src)
+  const b = nodeBox(dst)
+  const candidates = [
+    { sourceHandle: 'right', targetHandle: 'left', d: dist(a.x + a.w, a.cy, b.x, b.cy) },
+    { sourceHandle: 'left', targetHandle: 'right', d: dist(a.x, a.cy, b.x + b.w, b.cy) },
+    { sourceHandle: 'bottom', targetHandle: 'top', d: dist(a.cx, a.y + a.h, b.cx, b.y) },
+    { sourceHandle: 'top', targetHandle: 'bottom', d: dist(a.cx, a.y, b.cx, b.y + b.h) },
+  ]
+  candidates.sort((x, y) => x.d - y.d)
+  return { sourceHandle: candidates[0].sourceHandle, targetHandle: candidates[0].targetHandle }
+}
+
+function dist(x1, y1, x2, y2) {
+  const dx = x2 - x1
+  const dy = y2 - y1
+  return Math.hypot(dx, dy)
+}
+
+function normalizeSideHandle(handle) {
+  if (handle === 'left' || handle === 'right' || handle === 'top' || handle === 'bottom') return handle
+  // Legacy out/in or body → remapped by nearestSideHandles.
+  return null
+}
+
+function applyNearestHandlesToEdges() {
+  edges.value = edges.value.map((e) => {
+    const handles = nearestSideHandles(e.source, e.target)
+    if (e.sourceHandle === handles.sourceHandle && e.targetHandle === handles.targetHandle) return e
+    return { ...e, ...handles }
+  })
+}
+
 function applyDocument(doc) {
   nodes.value = (doc.nodes || []).map((n) => {
     const deviceId = n.resource?.id || n.data?.deviceId || 0
@@ -190,6 +242,7 @@ function applyDocument(doc) {
       type: 'device',
       position: n.position || { x: 0, y: 0 },
       draggable: editing.value,
+      dragHandle: '.map-device-drag',
       data: {
         label: n.data?.deviceName || n.label || n.id,
         deviceId,
@@ -198,25 +251,32 @@ function applyDocument(doc) {
       },
     }
   })
-  edges.value = (doc.edges || []).map((e) => ({
-    id: e.id,
-    type: 'bidirectional-link',
-    source: e.source,
-    target: e.target,
-    sourceHandle: 'out',
-    targetHandle: 'in',
-    selectable: editing.value,
-    updatable: false,
-    data: {
-      label: e.label || '',
-      kind: e.kind || 'bidirectional-link',
-      topologyRef: e.topologyRef,
-      bindings: e.bindings,
-      capacityBps: e.capacityBps,
-      capacityMode: e.capacityMode,
-      live: liveState.value?.edges?.[e.id] || null,
-    },
-  }))
+  edges.value = (doc.edges || []).map((e) => {
+    const storedSrc = normalizeSideHandle(e.sourceHandle)
+    const storedTgt = normalizeSideHandle(e.targetHandle)
+    const nearest = nearestSideHandles(e.source, e.target)
+    return {
+      id: e.id,
+      type: 'bidirectional-link',
+      source: e.source,
+      target: e.target,
+      sourceHandle: storedSrc || nearest.sourceHandle,
+      targetHandle: storedTgt || nearest.targetHandle,
+      selectable: editing.value,
+      updatable: false,
+      data: {
+        label: e.label || '',
+        kind: e.kind || 'bidirectional-link',
+        topologyRef: e.topologyRef,
+        bindings: e.bindings,
+        capacityBps: e.capacityBps,
+        capacityMode: e.capacityMode,
+        live: liveState.value?.edges?.[e.id] || null,
+      },
+    }
+  })
+  // After layout, prefer geometry-based sides (handles may be stale from older docs).
+  applyNearestHandlesToEdges()
 }
 
 function applyLiveOverlay(state) {
@@ -291,8 +351,8 @@ function buildDocument() {
       id: e.id,
       source: e.source,
       target: e.target,
-      sourceHandle: 'out',
-      targetHandle: 'in',
+      sourceHandle: e.sourceHandle || 'right',
+      targetHandle: e.targetHandle || 'left',
       kind: e.data?.kind || 'bidirectional-link',
       topologyRef: e.data?.topologyRef,
       bindings: e.data?.bindings,
@@ -337,6 +397,7 @@ function setMode(mode) {
 function onNodesChange(changes) {
   if (!editing.value) return
   if (changes.some((c) => c.type === 'position' && c.dragging === false)) {
+    applyNearestHandlesToEdges()
     dirty.value = true
   }
 }
@@ -362,6 +423,7 @@ function addDevice() {
       type: 'device',
       position: { x: (i % 6) * 220, y: Math.floor(i / 6) * 140 },
       draggable: true,
+      dragHandle: '.map-device-drag',
       data: {
         label: device.name,
         deviceId: device.id,
@@ -373,20 +435,21 @@ function addDevice() {
   pickDeviceId.value = undefined
 }
 
-function makeLinkEdge({ source, target, sourceIfaceId, targetIfaceId }) {
+function makeLinkEdge({ source, target, sourceIfaceId, targetIfaceId, id = null }) {
   const bindings = {
     sourceToTarget: { resourceId: sourceIfaceId, metric: 'interface_tx_bps' },
     targetToSource: { resourceId: targetIfaceId, metric: 'interface_rx_bps' },
   }
   const srcName = ifaceNameOnDevice(nodeDeviceId(source), sourceIfaceId)
   const dstName = ifaceNameOnDevice(nodeDeviceId(target), targetIfaceId)
+  const handles = nearestSideHandles(source, target)
   return {
-    id: `e-${source}-${target}-${sourceIfaceId}-${targetIfaceId}-${Date.now()}`,
+    id: id || `e-${source}-${target}-${sourceIfaceId}-${targetIfaceId}-${Date.now()}`,
     type: 'bidirectional-link',
     source,
     target,
-    sourceHandle: 'out',
-    targetHandle: 'in',
+    sourceHandle: handles.sourceHandle,
+    targetHandle: handles.targetHandle,
     selectable: true,
     updatable: false,
     data: {
@@ -493,10 +556,10 @@ function saveCreate() {
     target,
     sourceIfaceId: pickA.value,
     targetIfaceId: pickB.value,
+    id: exceptId || undefined,
   })
   if (exceptId) {
     const live = edges.value.find((e) => e.id === exceptId)?.data?.live || null
-    next.id = exceptId
     next.data = { ...next.data, live }
     edges.value = edges.value.map((e) => (e.id === exceptId ? next : e))
   } else {
@@ -650,7 +713,7 @@ onUnmounted(() => {
         <ul>
           <li>View mode is read-only. Edit mode needs operator or admin.</li>
           <li>Adding a device does not import inventory cables.</li>
-          <li>Drag from one device to another, then pick interfaces (map link only).</li>
+          <li>Drag from a device body or edge handle onto another device, then pick interfaces.</li>
           <li>Click a link to change interfaces or delete it (map edge only).</li>
           <li>Layout and map links never create or change inventory cables.</li>
         </ul>
@@ -670,7 +733,7 @@ onUnmounted(() => {
       </UFormField>
       <UButton label="Add" size="sm" @click="addDevice" />
       <p class="text-sm text-muted self-center m-0">
-        Drag device → device to add a link; click a link to edit or delete (map only).
+        Drag from device body or edge dots → another device; click a link to edit/delete.
       </p>
     </div>
 
@@ -685,6 +748,7 @@ onUnmounted(() => {
         :nodes-draggable="editing"
         :nodes-connectable="editing"
         :connection-mode="ConnectionMode.Loose"
+        :connection-radius="36"
         :edges-updatable="false"
         :elements-selectable="editing"
         fit-view-on-init
