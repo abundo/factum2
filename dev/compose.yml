@@ -441,9 +441,11 @@ services:
   # Grafana, Alertmanager, and snmp-exporter sit next to it: snmp_exporter
   # walks if_mib+system+snmp_engine, Prometheus alerts into Alertmanager,
   # Grafana shows a LibreNMS-style device/VM dashboard.
-  # VictoriaMetrics OSS for native IF-MIB + active-check samples (M3/M4).
-  # Feature flags off by default; weathermaps keep using Prometheus until
-  # native_monitor_enabled (and active_checks_enabled for probes).
+  # VictoriaMetrics OSS for native IF-MIB + active-check samples (M3+).
+  # Always present in lab compose. Feature flags off by default; weathermaps
+  # keep using Prometheus until native_monitor_enabled (and
+  # active_checks_enabled for probes). Retention 30d lab default — see
+  # docs/install/monitoring-ops.md for purge / backup notes.
   victoriametrics:
     <<: *lab-restart
     image: docker.io/victoriametrics/victoria-metrics:v1.110.0
@@ -464,6 +466,62 @@ services:
       timeout: 3s
       retries: 20
     mem_limit: 256m
+
+  # Optional native monitor + remote-style collector (profile native-monitor).
+  # Default lab still runs them from the host with go run. Requires binaries
+  # in ../build (install.py --compose / make build). Flags stay off until
+  # set in Settings — these containers idle when native_monitor_enabled is off.
+  factum-monitor:
+    <<: *factum
+    profiles: ["native-monitor"]
+    command:
+      - /opt/factum2/factum2-monitor
+      - -f
+      - /etc/factum2/factum2.yaml
+      - start
+      - --listen
+      - 0.0.0.0:9101
+    ports:
+      - "19101:9101"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      victoriametrics:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9101/health"]
+      start_period: 15s
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    mem_limit: 128m
+
+  factum-collector:
+    <<: *factum
+    profiles: ["native-monitor"]
+    command:
+      - /opt/factum2/factum2-collector
+      - -f
+      - /etc/factum2/factum2.yaml
+      - start
+      - --collector-id
+      - lab-site-a
+      - --listen
+      - 0.0.0.0:9102
+    ports:
+      - "19102:9102"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      victoriametrics:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9102/health"]
+      start_period: 15s
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    mem_limit: 128m
 
   prometheus:
     <<: *lab-restart

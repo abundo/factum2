@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/abundo/factum2/internal/buildinfo"
 	"github.com/abundo/factum2/internal/collector"
 	"github.com/abundo/factum2/internal/collector/active"
 	"github.com/abundo/factum2/internal/metrics/vm"
@@ -360,7 +361,22 @@ func Run(ctx context.Context, p RunParams) error {
 	pollTick := time.NewTicker(p.PollInterval)
 	defer pollTick.Stop()
 
+	newActiveRunner := func(s *models.Settings) *active.Runner {
+		return active.NewRunner(p.DB, writer, active.RunnerOptions{
+			CollectorID: p.CollectorID,
+			PluginDirs:  s.ActiveCheckPluginDirs,
+			Version:     buildinfo.Version,
+			Protocol:    ProtocolVersion,
+			Log:         p.Log,
+		})
+	}
+
 	runActive := func(s *models.Settings) {
+		ar := newActiveRunner(s)
+		// Heartbeat always so embedded SNMP-only sites renew leases.
+		if err := ar.Heartbeat(ctx); err != nil {
+			p.Log.Warn("monitor heartbeat", "error", err)
+		}
 		if s.ActiveChecksEnabled == nil || !*s.ActiveChecksEnabled {
 			return
 		}
@@ -373,11 +389,6 @@ func Run(ctx context.Context, p RunParams) error {
 		} else if n > 0 {
 			p.Log.Info("marked check states stale after collector loss", "rows", n)
 		}
-		ar := active.NewRunner(p.DB, writer, active.RunnerOptions{
-			CollectorID: p.CollectorID,
-			PluginDirs:  s.ActiveCheckPluginDirs,
-			Log:         p.Log,
-		})
 		if err := ar.RunOnce(ctx); err != nil {
 			p.Log.Warn("monitor active checks", "error", err)
 		}

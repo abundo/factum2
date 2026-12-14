@@ -101,11 +101,15 @@ WORKER_UNIT = "factum2-worker.service"
 # enabled and not part of PRIMARY_UNITS (holds device passwords in RAM).
 DRIVER_UNIT = "factum2-driver.service"
 STORAGE_UNIT = "factum2-storage.service"
+# Opt-in native monitoring units (copied, not enabled). Flags stay off.
+MONITOR_UNIT = "factum2-monitor.service"
+COLLECTOR_UNIT = "factum2-collector.service"
+OPT_IN_UNITS = (DRIVER_UNIT, STORAGE_UNIT, MONITOR_UNIT, COLLECTOR_UNIT)
 ARCHIVE_OS = "linux"
 USER_AGENT = "factum2-install.py"
 # Bump when the installer itself changes so production copies can detect
 # a newer GitHub *release*. Missing/unparseable counts as 0.
-INSTALLER_VERSION = 22
+INSTALLER_VERSION = 23
 # First installer that accepts --archive. Older copies inside a tarball
 # are not re-executed: they would ignore the local file and use GitHub.
 ARCHIVE_INSTALLER_VERSION = 20
@@ -2469,23 +2473,17 @@ def install_primary(
         if action == "installed":
             newly.append(unit)
     # Copy but do not enable or restart — operators opt in with
-    # systemctl enable --now factum2-driver / factum2-storage.
-    install_unit(
-        examples_dir / DRIVER_UNIT,
-        DRIVER_UNIT,
-        target_host=target_host,
-        ssh_user=ssh_user,
-        dry_run=dry_run,
-        assume_yes=assume_yes,
-    )
-    install_unit(
-        examples_dir / STORAGE_UNIT,
-        STORAGE_UNIT,
-        target_host=target_host,
-        ssh_user=ssh_user,
-        dry_run=dry_run,
-        assume_yes=assume_yes,
-    )
+    # systemctl enable --now factum2-driver / factum2-storage /
+    # factum2-monitor / factum2-collector.
+    for unit in OPT_IN_UNITS:
+        install_unit(
+            examples_dir / unit,
+            unit,
+            target_host=target_host,
+            ssh_user=ssh_user,
+            dry_run=dry_run,
+            assume_yes=assume_yes,
+        )
     migrate_database(
         install_dir,
         config_path,
@@ -2573,22 +2571,15 @@ def install_worker(
         dry_run=dry_run,
         assume_yes=assume_yes,
     )
-    install_unit(
-        examples_dir / DRIVER_UNIT,
-        DRIVER_UNIT,
-        target_host=host,
-        ssh_user=ssh_user,
-        dry_run=dry_run,
-        assume_yes=assume_yes,
-    )
-    install_unit(
-        examples_dir / STORAGE_UNIT,
-        STORAGE_UNIT,
-        target_host=host,
-        ssh_user=ssh_user,
-        dry_run=dry_run,
-        assume_yes=assume_yes,
-    )
+    for unit in OPT_IN_UNITS:
+        install_unit(
+            examples_dir / unit,
+            unit,
+            target_host=host,
+            ssh_user=ssh_user,
+            dry_run=dry_run,
+            assume_yes=assume_yes,
+        )
 
     if "icinga" in host:
         tpl = examples_dir / "icinga-notification-email.tpl"
@@ -3332,7 +3323,7 @@ def require_archive_layout(root: Path, archive_name: str) -> None:
     missing_bins = [name for name in KNOWN_BINARIES if not (root / name).is_file()]
     if missing_bins:
         raise InstallError(f"{archive_name} is missing {', '.join(missing_bins)}")
-    units = (*PRIMARY_UNITS, DRIVER_UNIT, STORAGE_UNIT)
+    units = (*PRIMARY_UNITS, *OPT_IN_UNITS)
     missing_units = [
         unit for unit in units if not (root / "examples" / unit).is_file()
     ]

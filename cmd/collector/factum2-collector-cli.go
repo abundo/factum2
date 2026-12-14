@@ -18,7 +18,9 @@ import (
 	"github.com/abundo/factum2/internal/buildinfo"
 	"github.com/abundo/factum2/internal/collector"
 	"github.com/abundo/factum2/internal/collector/active"
+	"github.com/abundo/factum2/internal/metrics/selfserve"
 	"github.com/abundo/factum2/internal/metrics/vm"
+	"github.com/abundo/factum2/internal/monitor"
 	"github.com/abundo/factum2/internal/util"
 )
 
@@ -27,6 +29,7 @@ type startCmd struct {
 	Interval       time.Duration `default:"60s" help:"SNMP / active poll interval"`
 	CollectorID    string        `default:"local" help:"Collector id matching monitor_assignments.collector_id"`
 	Once           bool          `help:"Poll once and exit"`
+	Listen         string        `help:"Optional self-metrics listen address (e.g. 127.0.0.1:9102) for /metrics /health /ready"`
 }
 
 func (c *startCmd) Run() error {
@@ -57,14 +60,34 @@ func (c *startCmd) Run() error {
 	activeRunner := active.NewRunner(db, writer, active.RunnerOptions{
 		CollectorID: c.CollectorID,
 		PluginDirs:  settings.ActiveCheckPluginDirs,
+		Version:     buildinfo.Version,
+		Protocol:    monitor.ProtocolVersion,
 	})
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	if c.Listen != "" {
+		reg := selfserve.New("collector", buildinfo.Version, c.CollectorID)
+		reg.SetReady(func(reqCtx context.Context) error {
+			return monitor.ReadyCheck(reqCtx, db, true)
+		})
+		reg.SetGauge("factum_monitor_series_budget", float64(budget))
+		go func() {
+			if err := reg.ListenAndServe(ctx, c.Listen); err != nil && ctx.Err() == nil {
+				fmt.Fprintf(os.Stderr, "collector self-metrics: %v\n", err)
+			}
+		}()
+	}
+
 	runOnce := func() error {
 		var first error
-		if err := poller.RunOnce(ctx); err != nil {
+		// Heartbeat even when active checks are off so SNMP-only sites
+		// still renew leases and show up under /api/monitoring/collectors.
+		if err := activeRunner.Heartbeat(ctx); err != nil {
+			first = err
+		}
+		if err := poller.RunOnce(ctx); err != nil && first == nil {
 			first = err
 		}
 		if settings.ActiveChecksEnabled != nil && *settings.ActiveChecksEnabled {
@@ -101,6 +124,8 @@ func (c *startCmd) Run() error {
 				activeRunner = active.NewRunner(db, writer, active.RunnerOptions{
 					CollectorID: c.CollectorID,
 					PluginDirs:  settings.ActiveCheckPluginDirs,
+					Version:     buildinfo.Version,
+					Protocol:    monitor.ProtocolVersion,
 				})
 			}
 			if err := runOnce(); err != nil {

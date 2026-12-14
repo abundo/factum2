@@ -32,18 +32,42 @@ function askDiscard() {
   })
 }
 
+function askSaveDiscardCancel() {
+  return useConfirm().ask({
+    title: 'Unsaved changes',
+    message: 'You have changes that are not saved.',
+    actions: [
+      { key: 'cancel', label: 'Cancel', color: 'neutral', variant: 'ghost' },
+      { key: 'discard', label: 'Discard', color: 'neutral', variant: 'outline' },
+      { key: 'save', label: 'Save', color: 'primary', variant: 'solid' },
+    ],
+  })
+}
+
 // confirmDiscard resolves to true when nothing is unsaved or the user
-// discards it (dialogs holding changes close); false on No.
+// discards/saves; false on Cancel / No.
 export async function confirmDiscard() {
   const dirty = [...forms].filter((f) => f.dirty())
   if (!dirty.length) return true
+
+  // One dirty form with a save() → Save / Discard / Cancel.
+  if (dirty.length === 1 && typeof dirty[0].save === 'function') {
+    const choice = await askSaveDiscardCancel()
+    if (choice === 'save') return !!(await dirty[0].save())
+    if (choice === 'discard') {
+      dirty[0].discard()
+      return true
+    }
+    return false
+  }
+
   if (!(await askDiscard())) return false
   for (const f of dirty) f.discard()
   return true
 }
 
-export function useUnsaved(dirty, discard = () => {}) {
-  const entry = { dirty, discard }
+export function useUnsaved(dirty, discard = () => {}, save = null) {
+  const entry = { dirty, discard, save }
   forms.add(entry)
   onScopeDispose(() => forms.delete(entry))
 }

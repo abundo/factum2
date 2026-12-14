@@ -26,9 +26,13 @@ type RunnerOptions struct {
 	Concurrency int
 	PluginDirs  string
 	LeaseFor    time.Duration
-	Deps        Deps
-	Now         func() time.Time
-	Log         *slog.Logger
+	// Version is recorded on monitor_collectors.version (build stamp).
+	Version string
+	// Protocol is the collector protocol major (monitor.ProtocolVersion).
+	Protocol int
+	Deps     Deps
+	Now      func() time.Time
+	Log      *slog.Logger
 }
 
 // Runner executes assigned active checks and persists per-perspective state.
@@ -74,15 +78,20 @@ type activeTask struct {
 func (r *Runner) Heartbeat(ctx context.Context) error {
 	now := r.opts.Now().UTC()
 	leaseUntil := now.Add(r.opts.LeaseFor)
+	caps := "icmp,tcp,http,dns,plugin"
+	if r.opts.Protocol > 0 {
+		caps = fmt.Sprintf("%s;protocol=%d", caps, r.opts.Protocol)
+	}
 	row := models.MonitorCollector{
 		CollectorID:       r.opts.CollectorID,
-		Capabilities:      "icmp,tcp,http,dns,plugin",
+		Capabilities:      caps,
 		LastSeen:          &now,
+		Version:           r.opts.Version,
 		DesiredGeneration: 1,
 	}
 	if err := r.db.WithContext(ctx).Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "collector_id"}},
-		DoUpdates: clause.AssignmentColumns([]string{"capabilities", "last_seen", "updated_at"}),
+		DoUpdates: clause.AssignmentColumns([]string{"capabilities", "last_seen", "version", "updated_at"}),
 	}).Create(&row).Error; err != nil {
 		return fmt.Errorf("active: heartbeat collector: %w", err)
 	}

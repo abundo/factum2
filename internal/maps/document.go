@@ -32,21 +32,62 @@ type Node struct {
 }
 
 type NodeData struct {
-	DeviceID    uint   `json:"deviceId,omitempty"`
-	DeviceName  string `json:"deviceName,omitempty"`
-	InterfaceID uint   `json:"interfaceId,omitempty"`
+	DeviceID    uint       `json:"deviceId,omitempty"`
+	DeviceName  string     `json:"deviceName,omitempty"`
+	InterfaceID uint       `json:"interfaceId,omitempty"`
+	Width       float64    `json:"width,omitempty"`
+	Height      float64    `json:"height,omitempty"`
+	Ports       []NodePort `json:"ports,omitempty"`
+	// FillColor is the device card background (CSS color).
+	FillColor string `json:"fillColor,omitempty"`
+	// StrokeColor is the device border color (CSS color).
+	StrokeColor string `json:"strokeColor,omitempty"`
+	// StrokeStyle: solid | dotted (device border).
+	StrokeStyle string `json:"strokeStyle,omitempty"`
+	// Label typography (device name text).
+	FontFamily  string  `json:"fontFamily,omitempty"`
+	FontSize    float64 `json:"fontSize,omitempty"`
+	FontBold    bool    `json:"fontBold,omitempty"`
+	FontItalic  bool    `json:"fontItalic,omitempty"`
+	FontColor   string  `json:"fontColor,omitempty"`
+	TextBgColor string  `json:"textBgColor,omitempty"`
+}
+
+// NodePort is a user-placed connection point on a device box edge.
+type NodePort struct {
+	ID     string  `json:"id"`
+	Side   string  `json:"side"`   // left|right|top|bottom
+	Offset float64 `json:"offset"` // 0..1 along the side from top (left/right) or left (top/bottom)
 }
 
 type Edge struct {
-	ID          string       `json:"id"`
-	Source      string       `json:"source"`
-	Target      string       `json:"target"`
-	Kind        string       `json:"kind"`
-	TopologyRef string       `json:"topologyRef,omitempty"`
-	Bindings    *EdgeBindSet `json:"bindings,omitempty"`
-	CapacityBps int64        `json:"capacityBps,omitempty"`
-	CapacityMode string      `json:"capacityMode,omitempty"`
-	Label       string       `json:"label,omitempty"`
+	ID           string       `json:"id"`
+	Source       string       `json:"source"`
+	Target       string       `json:"target"`
+	SourceHandle string       `json:"sourceHandle,omitempty"`
+	TargetHandle string       `json:"targetHandle,omitempty"`
+	// AttachSource/Target: center | nearest | fixed (per-end routing; omit = infer).
+	AttachSource string       `json:"attachSource,omitempty"`
+	AttachTarget string       `json:"attachTarget,omitempty"`
+	Kind         string       `json:"kind"`
+	TopologyRef  string       `json:"topologyRef,omitempty"`
+	Bindings     *EdgeBindSet `json:"bindings,omitempty"`
+	CapacityBps  int64        `json:"capacityBps,omitempty"`
+	CapacityMode string       `json:"capacityMode,omitempty"`
+	Label        string       `json:"label,omitempty"`
+	// StrokeColor overrides utilization color when set (CSS color).
+	StrokeColor string `json:"strokeColor,omitempty"`
+	// StrokeStyle: solid | dotted (connector line).
+	StrokeStyle string `json:"strokeStyle,omitempty"`
+	// PathType: bezier | simplebezier | straight | step | smoothstep (Vue Flow path geometry).
+	PathType string `json:"pathType,omitempty"`
+	// Label typography (connector label / live text).
+	FontFamily  string  `json:"fontFamily,omitempty"`
+	FontSize    float64 `json:"fontSize,omitempty"`
+	FontBold    bool    `json:"fontBold,omitempty"`
+	FontItalic  bool    `json:"fontItalic,omitempty"`
+	FontColor   string  `json:"fontColor,omitempty"`
+	TextBgColor string  `json:"textBgColor,omitempty"`
 }
 
 type EdgeBindSet struct {
@@ -137,6 +178,9 @@ func normalizeDocument(doc *Document, fallbackName string) error {
 				return errf(http.StatusBadRequest, ReasonInvalid, "node %q resource kind and id are required", n.ID)
 			}
 		}
+		if err := normalizeNodeLayout(&n.Data, n.ID); err != nil {
+			return err
+		}
 	}
 	seenEdges := map[string]struct{}{}
 	for i := range doc.Edges {
@@ -191,6 +235,55 @@ func validateMetricBinding(edgeID, side string, b *MetricBinding) error {
 		return errf(http.StatusBadRequest, ReasonInvalid, "edge %q %s.resourceId is required", edgeID, side)
 	}
 	b.Metric = strings.TrimSpace(b.Metric)
+	return nil
+}
+
+func normalizeNodeLayout(data *NodeData, nodeID string) error {
+	if data == nil {
+		return nil
+	}
+	if data.Width != 0 {
+		if !finiteFloat(data.Width) || data.Width < 80 || data.Width > 800 {
+			return errf(http.StatusBadRequest, ReasonInvalid, "node %q width must be between 80 and 800", nodeID)
+		}
+	}
+	if data.Height != 0 {
+		if !finiteFloat(data.Height) || data.Height < 48 || data.Height > 600 {
+			return errf(http.StatusBadRequest, ReasonInvalid, "node %q height must be between 48 and 600", nodeID)
+		}
+	}
+	if len(data.Ports) == 0 {
+		return nil
+	}
+	seen := map[string]struct{}{}
+	out := data.Ports[:0]
+	for _, p := range data.Ports {
+		p.ID = strings.TrimSpace(p.ID)
+		p.Side = strings.TrimSpace(p.Side)
+		if p.ID == "" {
+			return errf(http.StatusBadRequest, ReasonInvalid, "node %q port id is required", nodeID)
+		}
+		if _, ok := seen[p.ID]; ok {
+			return errf(http.StatusBadRequest, ReasonInvalid, "node %q duplicate port id %q", nodeID, p.ID)
+		}
+		seen[p.ID] = struct{}{}
+		switch p.Side {
+		case "left", "right", "top", "bottom":
+		default:
+			return errf(http.StatusBadRequest, ReasonInvalid, "node %q port %q side must be left|right|top|bottom", nodeID, p.ID)
+		}
+		if !finiteFloat(p.Offset) {
+			return errf(http.StatusBadRequest, ReasonInvalid, "node %q port %q offset must be finite", nodeID, p.ID)
+		}
+		if p.Offset < 0 {
+			p.Offset = 0
+		}
+		if p.Offset > 1 {
+			p.Offset = 1
+		}
+		out = append(out, p)
+	}
+	data.Ports = out
 	return nil
 }
 
