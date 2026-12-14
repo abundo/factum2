@@ -299,3 +299,81 @@ func (o *MonitorOutbox) BeforeCreate(tx *gorm.DB) error {
 	}
 	return nil
 }
+
+// Dashboard kinds (monitor_dashboards.kind).
+const (
+	DashboardKindCustom    = "custom"
+	DashboardKindBuiltin   = "builtin"
+	DashboardKindDevice    = "device"
+	DashboardKindInterface = "interface"
+	DashboardKindService   = "service"
+)
+
+// MonitorDashboard is the head row for a versioned dashboard definition.
+type MonitorDashboard struct {
+	FactumModel
+	Name            string `json:"name" gorm:"type:varchar(255);not null;index"`
+	Slug            string `json:"slug" gorm:"type:varchar(128);not null;default:''"`
+	OwnerUserID     uint   `json:"owner_user_id" gorm:"not null;default:0;index"`
+	CurrentRevision int    `json:"current_revision" gorm:"not null;default:1"`
+	Kind            string `json:"kind" gorm:"type:varchar(32);not null;default:custom;index"`
+}
+
+func (d *MonitorDashboard) BeforeCreate(tx *gorm.DB) error {
+	if d.CurrentRevision == 0 {
+		d.CurrentRevision = 1
+	}
+	if d.Kind == "" {
+		d.Kind = DashboardKindCustom
+	}
+	return nil
+}
+
+// MonitorDashboardRevision is an immutable schemaVersioned dashboard document.
+type MonitorDashboardRevision struct {
+	FactumModel
+	DashboardID           uint   `json:"dashboard_id" gorm:"uniqueIndex:idx_monitor_dashboard_revisions_dash_rev;not null;index"`
+	Revision              int    `json:"revision" gorm:"uniqueIndex:idx_monitor_dashboard_revisions_dash_rev;not null"`
+	AuthorUserID          uint   `json:"author_user_id" gorm:"not null;default:0"`
+	DocumentSchemaVersion int    `json:"document_schema_version" gorm:"not null;default:1"`
+	Document              string `json:"document" gorm:"type:jsonb;not null;default:'{}'"`
+}
+
+func (r *MonitorDashboardRevision) BeforeCreate(tx *gorm.DB) error {
+	if r.DocumentSchemaVersion == 0 {
+		r.DocumentSchemaVersion = 1
+	}
+	if r.Document == "" {
+		r.Document = "{}"
+	}
+	return nil
+}
+
+// MonitorHardStateInterval is one durable hard-state span for SLA math.
+// EndsAt nil means the interval is still open (current hard state).
+type MonitorHardStateInterval struct {
+	FactumModel
+	CheckID       uint       `json:"check_id" gorm:"not null;default:0;index:idx_monitor_hard_state_intervals_check"`
+	PerspectiveID string     `json:"perspective_id" gorm:"type:varchar(128);not null;default:local;index:idx_monitor_hard_state_intervals_check"`
+	ResourceKind  string     `json:"resource_kind" gorm:"type:varchar(64);not null;default:device;index:idx_monitor_hard_state_intervals_resource"`
+	ResourceID    uint       `json:"resource_id" gorm:"not null;default:0;index:idx_monitor_hard_state_intervals_resource"`
+	State         string     `json:"state" gorm:"type:varchar(32);not null;default:unknown"`
+	StartsAt      time.Time  `json:"starts_at" gorm:"not null;index:idx_monitor_hard_state_intervals_check;index:idx_monitor_hard_state_intervals_resource"`
+	EndsAt        *time.Time `json:"ends_at"`
+}
+
+func (i *MonitorHardStateInterval) BeforeCreate(tx *gorm.DB) error {
+	if i.PerspectiveID == "" {
+		i.PerspectiveID = "local"
+	}
+	if i.ResourceKind == "" {
+		i.ResourceKind = "device"
+	}
+	if i.State == "" {
+		i.State = "unknown"
+	}
+	if i.StartsAt.IsZero() {
+		i.StartsAt = time.Now().UTC()
+	}
+	return nil
+}

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/abundo/factum2/internal/monitor/sla"
 	"github.com/abundo/factum2/models"
 	"gorm.io/gorm"
 )
@@ -171,6 +172,13 @@ func ApplyObservation(ctx context.Context, db *gorm.DB, obs Observation, policy 
 		out.Attempt = attempt
 		out.HardChanged = hard != prevHard
 
+		if out.HardChanged || created {
+			// Durable hard-state intervals for SLA (M6), independent of alert flag.
+			if err := sla.RecordChange(ctx, tx, obs.CheckID, obs.PerspectiveID, obs.ResourceKind, obs.ResourceID, hard, obs.ObservedAt); err != nil {
+				return err
+			}
+		}
+
 		if !out.HardChanged || !policy.AlertsOn {
 			return nil
 		}
@@ -197,17 +205,44 @@ func MarkPerspectiveStale(ctx context.Context, db *gorm.DB, perspectiveID, messa
 	if message == "" {
 		message = "collector lost or lease expired; state marked stale (not down)"
 	}
-	res := db.WithContext(ctx).Model(&models.MonitorCheckState{}).
-		Where("perspective_id = ? AND state <> ?", perspectiveID, "stale").
-		Updates(map[string]any{
-			"state":      "stale",
-			"hard_state": "stale",
-			"attempt":    0,
-			"message":    message,
-			"updated_at": now,
-		})
-	if res.Error != nil {
-		return 0, fmt.Errorf("alert: mark perspective stale: %w", res.Error)
+
+	var rows []models.MonitorCheckState
+	if err := db.WithContext(ctx).
+		Where("perspective_id = ? AND hard_state <> ?", perspectiveID, "stale").
+		Find(&rows).Error; err != nil {
+		return 0, fmt.Errorf("alert: list perspective states: %w", err)
 	}
-	return int(res.RowsAffected), nil
+
+	n := 0
+	err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		res := tx.Model(&models.MonitorCheckState{}).
+			Where("perspective_id = ? AND state <> ?", perspectiveID, "stale").
+			Updates(map[string]any{
+				"state":      "stale",
+				"hard_state": "stale",
+				"attempt":    0,
+				"message":    message,
+				"updated_at": now,
+			})
+		if res.Error != nil {
+			return fmt.Errorf("alert: mark perspective stale: %w", res.Error)
+		}
+		n = int(res.RowsAffected)
+		for _, row := range rows {
+			// Resolve resource from check when possible; zero IDs still record the check interval.
+			var check models.MonitorCheck
+			rk, rid := "device", uint(0)
+			if err := tx.Take(&check, row.CheckID).Error; err == nil {
+				var tgt models.MonitorTarget
+				if err := tx.Take(&tgt, check.TargetID).Error; err == nil {
+					rk, rid = tgt.ResourceKind, tgt.ResourceID
+				}
+			}
+			if err := sla.RecordChange(ctx, tx, row.CheckID, perspectiveID, rk, rid, "stale", now); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return n, err
 }

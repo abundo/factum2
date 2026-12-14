@@ -31,6 +31,7 @@ export const useAuthStore = defineStore('auth', {
     storageEnabled: (state) => !!state.user?.storage_enabled,
     netboxEnabled: (state) => !!state.user?.netbox_enabled,
     nativeAlertsEnabled: (state) => !!state.user?.native_alerts_enabled,
+    nativeDashboardsEnabled: (state) => !!state.user?.native_dashboards_enabled,
   },
   actions: {
     async fetchCurrentUser() {
