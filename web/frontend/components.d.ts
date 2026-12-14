@@ -44,6 +44,7 @@ declare module 'vue' {
     LdapTreeBrowser: typeof import('./src/components/LdapTreeBrowser.vue')['default']
     MapColorSwatch: typeof import('./src/components/maps/MapColorSwatch.vue')['default']
     MapDeviceNode: typeof import('./src/components/maps/MapDeviceNode.vue')['default']
+    MapShapeNode: typeof import('./src/components/maps/MapShapeNode.vue')['default']
     MetricChart: typeof import('./src/components/monitoring/MetricChart.vue')['default']
     OxidizedNodeDialog: typeof import('./src/components/OxidizedNodeDialog.vue')['default']
     OxidizedNodePanel: typeof import('./src/components/OxidizedNodePanel.vue')['default']

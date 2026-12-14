@@ -13,6 +13,7 @@ import { getMap, getMapState, saveMap } from '@/api/maps'
 import BidirectionalLinkEdge from '@/components/maps/BidirectionalLinkEdge.vue'
 import MapColorSwatch from '@/components/maps/MapColorSwatch.vue'
 import MapDeviceNode from '@/components/maps/MapDeviceNode.vue'
+import MapShapeNode from '@/components/maps/MapShapeNode.vue'
 import { useConfirm } from '@/composables/useConfirm'
 import { confirmDiscard, useFormGuard, useUnsaved } from '@/composables/useFormGuard'
 import { useAuthStore } from '@/stores/auth'
@@ -50,6 +51,7 @@ let liveTimer = null
 
 const devices = ref([])
 const pickDeviceId = ref(undefined)
+const shapeDragType = ref(null)
 
 const createOpen = ref(false)
 const editingEdgeId = ref(null)
@@ -68,16 +70,50 @@ const pendingConnect = ref({ sourceHandle: null, targetHandle: null })
  */
 const sourceAttach = ref('nearest')
 const targetAttach = ref('nearest')
+/** Primary/last selected node (sidebar details). */
 const selectedNodeId = ref(null)
+/** All selected node ids (Ctrl/Cmd/Shift+click multi-select). */
+const selectedNodeIds = ref([])
 const selectedEdgeId = ref(null)
 const sidebarWidth = ref(280)
 const SIDEBAR_MIN = 220
 const SIDEBAR_MAX = 480
 /** Live preview while dragging a link end: { edgeId, which, x, y } in flow coords. */
 const edgeEndDrag = ref(null)
+/**
+ * Marquee box-select on empty pane.
+ * { start:{x,y}, end:{x,y}, additive } in flow coords while dragging; null otherwise.
+ */
+const marquee = ref(null)
+const panOnDrag = computed(() => (editing.value ? [1, 2] : true))
 
 const DEFAULT_NODE_W = 160
 const DEFAULT_NODE_H = 72
+const DEFAULT_SHAPE_W = 240
+const DEFAULT_SHAPE_H = 160
+/** Default translucent fill for new grouping shapes (0–1). Not a minimum. */
+const DEFAULT_SHAPE_FILL_OPACITY = 0.25
+const SHAPE_MIME = 'application/factum-map-shape'
+
+const SHAPE_TYPE_ITEMS = [
+  { label: 'Rectangle', value: 'rectangle' },
+  { label: 'Square', value: 'square' },
+  { label: 'Rounded', value: 'rounded' },
+  { label: 'Circle', value: 'circle' },
+  { label: 'Ellipse', value: 'ellipse' },
+  { label: 'Diamond', value: 'diamond' },
+]
+
+function coerceFillOpacity(raw, fallback = DEFAULT_SHAPE_FILL_OPACITY) {
+  if (raw === 0 || raw === '0') return 0
+  const n = Number(raw)
+  if (Number.isFinite(n)) return Math.min(1, Math.max(0, n))
+  return fallback
+}
+
+function formatFillOpacityPct(raw) {
+  return `${Math.round(coerceFillOpacity(raw) * 100)}%`
+}
 
 const FONT_FAMILY_ITEMS = [
   { label: 'Default', value: '' },
@@ -110,9 +146,62 @@ function normalizeEdgePathType(raw) {
 
 const selectedNode = computed(() => nodes.value.find((n) => n.id === selectedNodeId.value) || null)
 const selectedEdge = computed(() => edges.value.find((e) => e.id === selectedEdgeId.value) || null)
-const showSidebar = computed(() => !!(selectedNodeId.value || selectedEdgeId.value || editing.value))
+const selectedIsShape = computed(() => selectedNode.value?.type === 'shape')
+const selectedCount = computed(() => selectedNodeIds.value.length)
+const multiSelected = computed(() => selectedNodeIds.value.length > 1)
+const showSidebar = computed(
+  () => !!(selectedNodeIds.value.length || selectedEdgeId.value || editing.value),
+)
+const canReorderSelection = computed(() => editing.value && selectedNodeIds.value.length > 0)
 
-function patchNode(nodeId, dataPatch, stylePatch = null) {
+function isShapeNode(n) {
+  return n?.type === 'shape' || n?.data?.kind === 'shape'
+}
+
+function nodeZ(n) {
+  const z = Number(n?.zIndex)
+  return Number.isFinite(z) ? z : 0
+}
+
+function nextZIndex() {
+  let max = 0
+  for (const n of nodes.value) max = Math.max(max, nodeZ(n))
+  return max + 1
+}
+
+function applyNodeSelection(ids) {
+  const set = new Set(ids)
+  selectedNodeIds.value = ids
+  selectedNodeId.value = ids.length ? ids[ids.length - 1] : null
+  selectedEdgeId.value = null
+  nodes.value = nodes.value.map((n) => {
+    const on = set.has(n.id)
+    return {
+      ...n,
+      selected: on,
+      data: { ...n.data, selected: on },
+    }
+  })
+  edges.value = edges.value.map((e) => ({ ...e, selected: false }))
+}
+
+function normalizeShapeType(raw) {
+  const t = (raw || '').toLowerCase()
+  if (['rectangle', 'square', 'rounded', 'circle', 'ellipse', 'diamond'].includes(t)) return t
+  return 'rectangle'
+}
+
+function defaultShapeSize(shape) {
+  if (shape === 'square' || shape === 'circle') {
+    return { width: 180, height: 180 }
+  }
+  if (shape === 'diamond') {
+    return { width: 200, height: 200 }
+  }
+  return { width: DEFAULT_SHAPE_W, height: DEFAULT_SHAPE_H }
+}
+
+function patchNode(nodeId, dataPatch, stylePatch = null, positionPatch = null) {
   if (!editing.value || !nodeId) return
   nodes.value = nodes.value.map((n) => {
     if (n.id !== nodeId) return n
@@ -123,9 +212,19 @@ function patchNode(nodeId, dataPatch, stylePatch = null) {
       if (data.width) next.width = data.width
       if (data.height) next.height = data.height
     }
+    if (positionPatch) {
+      next.position = {
+        x: Number.isFinite(positionPatch.x) ? positionPatch.x : n.position.x,
+        y: Number.isFinite(positionPatch.y) ? positionPatch.y : n.position.y,
+      }
+    }
     return next
   })
   dirty.value = true
+}
+
+function getNode(nodeId) {
+  return nodes.value.find((n) => n.id === nodeId) || null
 }
 
 function patchEdge(edgeId, dataPatch) {
@@ -185,6 +284,7 @@ function setSelectedEdgeFont(field, value) {
 
 function clearCanvasSelection() {
   selectedNodeId.value = null
+  selectedNodeIds.value = []
   selectedEdgeId.value = null
   nodes.value = nodes.value.map((n) => ({
     ...n,
@@ -194,19 +294,29 @@ function clearCanvasSelection() {
   edges.value = edges.value.map((e) => ({ ...e, selected: false }))
 }
 
-function selectNode(nodeId) {
+/**
+ * Select a node. Ctrl/Cmd or Shift+click adds/toggles (multi-select).
+ * Plain click replaces the selection.
+ */
+function selectNode(nodeId, ev = null) {
   if (nodeId == null) {
     clearCanvasSelection()
     return
   }
-  selectedNodeId.value = nodeId
-  selectedEdgeId.value = null
-  nodes.value = nodes.value.map((n) => ({
-    ...n,
-    selected: n.id === nodeId,
-    data: { ...n.data, selected: n.id === nodeId },
-  }))
-  edges.value = edges.value.map((e) => ({ ...e, selected: false }))
+  const additive = !!(ev && (ev.ctrlKey || ev.metaKey || ev.shiftKey))
+  if (additive) {
+    const cur = selectedNodeIds.value.filter((id) => nodes.value.some((n) => n.id === id))
+    const idx = cur.indexOf(nodeId)
+    let next
+    if (idx >= 0) {
+      next = cur.filter((id) => id !== nodeId)
+    } else {
+      next = [...cur, nodeId]
+    }
+    applyNodeSelection(next)
+    return
+  }
+  applyNodeSelection([nodeId])
 }
 
 function selectEdge(edgeId) {
@@ -216,12 +326,74 @@ function selectEdge(edgeId) {
   }
   selectedEdgeId.value = edgeId
   selectedNodeId.value = null
+  selectedNodeIds.value = []
   nodes.value = nodes.value.map((n) => ({
     ...n,
     selected: false,
     data: { ...n.data, selected: false },
   }))
   edges.value = edges.value.map((e) => ({ ...e, selected: e.id === edgeId }))
+}
+
+function orderedNodeIds() {
+  return [...nodes.value]
+    .sort((a, b) => nodeZ(a) - nodeZ(b) || String(a.id).localeCompare(String(b.id)))
+    .map((n) => n.id)
+}
+
+function applyZOrder(orderedIds) {
+  const zById = new Map()
+  orderedIds.forEach((id, i) => zById.set(id, i + 1))
+  nodes.value = nodes.value.map((n) => {
+    const z = zById.has(n.id) ? zById.get(n.id) : nodeZ(n)
+    return {
+      ...n,
+      zIndex: z,
+      style: { ...n.style, zIndex: z },
+    }
+  })
+  dirty.value = true
+}
+
+/** Move the current selection as a group in paint order. */
+function reorderSelection(dir) {
+  if (!canReorderSelection.value) return
+  const selected = new Set(selectedNodeIds.value)
+  if (!selected.size) return
+  const order = orderedNodeIds()
+  const block = order.filter((id) => selected.has(id))
+  const rest = order.filter((id) => !selected.has(id))
+  if (!block.length) return
+
+  let insertAt = 0
+  if (dir === 'top') {
+    insertAt = rest.length
+  } else if (dir === 'bottom') {
+    insertAt = 0
+  } else {
+    const firstSel = order.findIndex((id) => selected.has(id))
+    let cur = 0
+    for (let i = 0; i < firstSel; i++) {
+      if (!selected.has(order[i])) cur++
+    }
+    if (dir === 'up') insertAt = Math.min(rest.length, cur + 1)
+    else if (dir === 'down') insertAt = Math.max(0, cur - 1)
+    else return
+  }
+  applyZOrder([...rest.slice(0, insertAt), ...block, ...rest.slice(insertAt)])
+}
+
+function moveSelectionToTop() {
+  reorderSelection('top')
+}
+function moveSelectionUp() {
+  reorderSelection('up')
+}
+function moveSelectionDown() {
+  reorderSelection('down')
+}
+function moveSelectionToBottom() {
+  reorderSelection('bottom')
 }
 
 function startSidebarResize(ev) {
@@ -419,6 +591,7 @@ function findHandleAtPoint(clientX, clientY) {
 
 provide('mapEditor', {
   patchNode,
+  getNode,
   selectNode,
   canDeletePort,
   onNodeResized,
@@ -433,7 +606,10 @@ provide('mapEditor', {
 
 const linkDialogTitle = computed(() => (editingEdgeId.value ? 'Edit map link' : 'New map link'))
 
-const nodeTypes = { device: markRaw(MapDeviceNode) }
+const nodeTypes = {
+  device: markRaw(MapDeviceNode),
+  shape: markRaw(MapShapeNode),
+}
 const edgeTypes = { 'bidirectional-link': markRaw(BidirectionalLinkEdge) }
 
 const deviceItems = computed(() =>
@@ -715,7 +891,57 @@ function clampPortOffset(v) {
 
 function applyDocument(doc) {
   selectedNodeId.value = null
-  nodes.value = (doc.nodes || []).map((n) => {
+  selectedNodeIds.value = []
+  const rawNodes = doc.nodes || []
+  // Legacy docs without zIndex: shapes under devices, stable by array order.
+  let autoZ = 0
+  nodes.value = rawNodes.map((n, idx) => {
+    const kind = n.kind === 'shape' ? 'shape' : 'device'
+    const hasZ = n.zIndex !== undefined && n.zIndex !== null && Number.isFinite(Number(n.zIndex))
+    const z = hasZ
+      ? Number(n.zIndex)
+      : kind === 'shape'
+        ? ++autoZ
+        : 1000 + ++autoZ + idx
+    if (kind === 'shape') {
+      const shape = normalizeShapeType(n.data?.shape)
+      const defaults = defaultShapeSize(shape)
+      const w = Number(n.data?.width) || defaults.width
+      const h = Number(n.data?.height) || defaults.height
+      const fillOpacity = coerceFillOpacity(n.data?.fillOpacity)
+      return {
+        id: n.id,
+        type: 'shape',
+        position: n.position || { x: 0, y: 0 },
+        draggable: editing.value,
+        selectable: true,
+        connectable: false,
+        zIndex: z,
+        width: w,
+        height: h,
+        style: { width: `${w}px`, height: `${h}px`, zIndex: z },
+        data: {
+          kind: 'shape',
+          shape,
+          label: n.label || n.data?.deviceName || '',
+          width: w,
+          height: h,
+          fillColor: n.data?.fillColor || '#94a3b8',
+          fillOpacity,
+          strokeColor: n.data?.strokeColor || '#64748b',
+          strokeStyle: n.data?.strokeStyle === 'dotted' ? 'dotted' : 'solid',
+          strokeWidth: Number(n.data?.strokeWidth) || 2,
+          fontFamily: n.data?.fontFamily || '',
+          fontSize: Number(n.data?.fontSize) || 0,
+          fontBold: !!n.data?.fontBold,
+          fontItalic: !!n.data?.fontItalic,
+          fontColor: n.data?.fontColor || '',
+          textBgColor: n.data?.textBgColor || '',
+          editing: editing.value,
+          selected: false,
+        },
+      }
+    }
     const deviceId = n.resource?.id || n.data?.deviceId || 0
     const w = Number(n.data?.width) || DEFAULT_NODE_W
     const h = Number(n.data?.height) || DEFAULT_NODE_H
@@ -725,10 +951,14 @@ function applyDocument(doc) {
       type: 'device',
       position: n.position || { x: 0, y: 0 },
       draggable: editing.value,
+      selectable: true,
+      connectable: editing.value,
+      zIndex: z,
       width: w,
       height: h,
-      style: { width: `${w}px`, height: `${h}px` },
+      style: { width: `${w}px`, height: `${h}px`, zIndex: z },
       data: {
+        kind: 'device',
         label: n.data?.deviceName || n.label || n.id,
         deviceId,
         resource: n.resource,
@@ -816,9 +1046,9 @@ function applyLiveOverlay(state) {
     ...n,
     data: {
       ...n.data,
-      live: nodeLive[n.id] || null,
+      live: isShapeNode(n) ? null : nodeLive[n.id] || null,
       editing: editing.value,
-      selected: selectedNodeId.value === n.id,
+      selected: selectedNodeIds.value.includes(n.id),
     },
   }))
   edges.value = edges.value.map((e) => ({
@@ -869,29 +1099,59 @@ function buildDocument() {
   return {
     schemaVersion: 1,
     name: name.value.trim() || mapRow.value?.name || 'Map',
-    nodes: nodes.value.map((n) => ({
-      id: n.id,
-      kind: 'device',
-      resource: n.data.resource || (n.data.deviceId ? { kind: 'device', id: n.data.deviceId } : undefined),
-      position: { x: n.position.x, y: n.position.y },
-      label: n.data.label,
-      data: {
-        deviceId: n.data.deviceId,
-        deviceName: n.data.label,
-        width: n.data.width || DEFAULT_NODE_W,
-        height: n.data.height || DEFAULT_NODE_H,
-        ports: Array.isArray(n.data.ports) ? n.data.ports : [],
-        fillColor: n.data.fillColor || undefined,
-        strokeColor: n.data.strokeColor || undefined,
-        strokeStyle: n.data.strokeStyle === 'dotted' ? 'dotted' : undefined,
-        fontFamily: n.data.fontFamily || undefined,
-        fontSize: n.data.fontSize || undefined,
-        fontBold: n.data.fontBold || undefined,
-        fontItalic: n.data.fontItalic || undefined,
-        fontColor: n.data.fontColor || undefined,
-        textBgColor: n.data.textBgColor || undefined,
-      },
-    })),
+    nodes: nodes.value.map((n) => {
+      if (isShapeNode(n)) {
+        const shape = normalizeShapeType(n.data?.shape)
+        const defaults = defaultShapeSize(shape)
+        return {
+          id: n.id,
+          kind: 'shape',
+          position: { x: n.position.x, y: n.position.y },
+          zIndex: nodeZ(n) || undefined,
+          label: n.data?.label || undefined,
+          data: {
+            shape,
+            width: n.data?.width || defaults.width,
+            height: n.data?.height || defaults.height,
+            fillColor: n.data?.fillColor || undefined,
+            fillOpacity: coerceFillOpacity(n.data?.fillOpacity),
+            strokeColor: n.data?.strokeColor || undefined,
+            strokeStyle: n.data?.strokeStyle === 'dotted' ? 'dotted' : undefined,
+            strokeWidth: Number(n.data?.strokeWidth) || undefined,
+            fontFamily: n.data?.fontFamily || undefined,
+            fontSize: n.data?.fontSize || undefined,
+            fontBold: n.data?.fontBold || undefined,
+            fontItalic: n.data?.fontItalic || undefined,
+            fontColor: n.data?.fontColor || undefined,
+            textBgColor: n.data?.textBgColor || undefined,
+          },
+        }
+      }
+      return {
+        id: n.id,
+        kind: 'device',
+        resource: n.data.resource || (n.data.deviceId ? { kind: 'device', id: n.data.deviceId } : undefined),
+        position: { x: n.position.x, y: n.position.y },
+        zIndex: nodeZ(n) || undefined,
+        label: n.data.label,
+        data: {
+          deviceId: n.data.deviceId,
+          deviceName: n.data.label,
+          width: n.data.width || DEFAULT_NODE_W,
+          height: n.data.height || DEFAULT_NODE_H,
+          ports: Array.isArray(n.data.ports) ? n.data.ports : [],
+          fillColor: n.data.fillColor || undefined,
+          strokeColor: n.data.strokeColor || undefined,
+          strokeStyle: n.data.strokeStyle === 'dotted' ? 'dotted' : undefined,
+          fontFamily: n.data.fontFamily || undefined,
+          fontSize: n.data.fontSize || undefined,
+          fontBold: n.data.fontBold || undefined,
+          fontItalic: n.data.fontItalic || undefined,
+          fontColor: n.data.fontColor || undefined,
+          textBgColor: n.data.textBgColor || undefined,
+        },
+      }
+    }),
     edges: edges.value.map((e) => ({
       id: e.id,
       source: e.source,
@@ -964,6 +1224,123 @@ function onNodesChange(changes) {
   }
 }
 
+const marqueeScreenStyle = computed(() => {
+  const m = marquee.value
+  if (!m) return null
+  const api = flowRef.value
+  const toScreen = (p) => {
+    if (typeof api?.flowToScreenCoordinate === 'function') {
+      return api.flowToScreenCoordinate(p)
+    }
+    return p
+  }
+  const a = toScreen(m.start)
+  const b = toScreen(m.end)
+  const shell = document.querySelector('.map-flow-shell')?.getBoundingClientRect()
+  if (!shell) return null
+  const left = Math.min(a.x, b.x) - shell.left
+  const top = Math.min(a.y, b.y) - shell.top
+  const width = Math.abs(a.x - b.x)
+  const height = Math.abs(a.y - b.y)
+  return {
+    left: `${left}px`,
+    top: `${top}px`,
+    width: `${width}px`,
+    height: `${height}px`,
+  }
+})
+
+function nodeFlowBounds(n) {
+  const w = Number(n.dimensions?.width || n.width || n.data?.width) || DEFAULT_NODE_W
+  const h = Number(n.dimensions?.height || n.height || n.data?.height) || DEFAULT_NODE_H
+  const x = n.position?.x || 0
+  const y = n.position?.y || 0
+  return { x1: x, y1: y, x2: x + w, y2: y + h }
+}
+
+/** True when node bounds `inner` are fully inside selection box `outer`. */
+function rectContains(outer, inner) {
+  return (
+    inner.x1 >= outer.x1 &&
+    inner.y1 >= outer.y1 &&
+    inner.x2 <= outer.x2 &&
+    inner.y2 <= outer.y2
+  )
+}
+
+let marqueeConsumedClick = false
+
+function finishMarquee() {
+  const m = marquee.value
+  marquee.value = null
+  if (!m || !editing.value) return
+  marqueeConsumedClick = true
+  const x1 = Math.min(m.start.x, m.end.x)
+  const y1 = Math.min(m.start.y, m.end.y)
+  const x2 = Math.max(m.start.x, m.end.x)
+  const y2 = Math.max(m.start.y, m.end.y)
+  // Tiny drag = plain click on empty pane → clear (unless additive).
+  if (x2 - x1 < 4 && y2 - y1 < 4) {
+    if (!m.additive) clearCanvasSelection()
+    return
+  }
+  const box = { x1, y1, x2, y2 }
+  const hit = nodes.value.filter((n) => rectContains(box, nodeFlowBounds(n))).map((n) => n.id)
+  if (m.additive) {
+    const set = new Set(selectedNodeIds.value)
+    for (const id of hit) set.add(id)
+    applyNodeSelection([...set])
+  } else {
+    applyNodeSelection(hit)
+  }
+}
+
+function onPanePointerDown(ev) {
+  if (!editing.value || ev.button !== 0) return
+  // Ignore toolbar / controls / nodes — only empty pane (and backdrop).
+  const t = ev.target
+  if (!(t instanceof Element)) return
+  if (
+    t.closest(
+      '.map-canvas-toolbar, .vue-flow__node, .vue-flow__edge, .vue-flow__controls, .vue-flow__minimap, .vue-flow__handle, .map-marquee',
+    )
+  ) {
+    return
+  }
+  if (!t.classList.contains('vue-flow__pane') && !t.closest('.vue-flow__pane')) {
+    return
+  }
+  ev.preventDefault()
+  const start = clientToFlow(ev.clientX, ev.clientY)
+  marquee.value = {
+    start,
+    end: { ...start },
+    additive: !!(ev.ctrlKey || ev.metaKey || ev.shiftKey),
+  }
+  const onMove = (e) => {
+    if (!marquee.value) return
+    marquee.value = {
+      ...marquee.value,
+      end: clientToFlow(e.clientX, e.clientY),
+    }
+  }
+  const onUp = () => {
+    window.removeEventListener('pointermove', onMove)
+    window.removeEventListener('pointerup', onUp)
+    finishMarquee()
+  }
+  window.addEventListener('pointermove', onMove)
+  window.addEventListener('pointerup', onUp)
+}
+
+function onPaneClick() {
+  if (marqueeConsumedClick) {
+    marqueeConsumedClick = false
+    return
+  }
+  clearCanvasSelection()
+}
+
 function addDevice() {
   const id = pickDeviceId.value
   if (!id) {
@@ -977,7 +1354,8 @@ function addDevice() {
     toast.add({ color: 'warning', title: 'Device already on the map' })
     return
   }
-  const i = nodes.value.length
+  const i = nodes.value.filter((n) => !isShapeNode(n)).length
+  const z = nextZIndex()
   nodes.value = [
     ...nodes.value,
     {
@@ -985,10 +1363,14 @@ function addDevice() {
       type: 'device',
       position: { x: (i % 6) * 220, y: Math.floor(i / 6) * 140 },
       draggable: true,
+      selectable: true,
+      connectable: true,
+      zIndex: z,
       width: DEFAULT_NODE_W,
       height: DEFAULT_NODE_H,
-      style: { width: `${DEFAULT_NODE_W}px`, height: `${DEFAULT_NODE_H}px` },
+      style: { width: `${DEFAULT_NODE_W}px`, height: `${DEFAULT_NODE_H}px`, zIndex: z },
       data: {
+        kind: 'device',
         label: device.name,
         deviceId: device.id,
         resource: { kind: 'device', id: device.id },
@@ -1005,6 +1387,108 @@ function addDevice() {
   ]
   dirty.value = true
   pickDeviceId.value = undefined
+  selectNode(nodeId)
+}
+
+function addShape(shapeType, position = null) {
+  if (!editing.value) return
+  const shape = normalizeShapeType(shapeType)
+  const { width, height } = defaultShapeSize(shape)
+  const seq = nodes.value.filter((n) => isShapeNode(n)).length + 1
+  const nodeId = `shape-${Date.now().toString(36)}-${seq}`
+  const z = nextZIndex()
+  let pos = position
+  if (!pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y)) {
+    const i = nodes.value.filter((n) => isShapeNode(n)).length
+    pos = { x: 40 + (i % 4) * 40, y: 40 + (i % 4) * 40 }
+  } else {
+    // Place so the pointer is roughly at the shape center.
+    pos = { x: pos.x - width / 2, y: pos.y - height / 2 }
+  }
+  nodes.value = [
+    ...nodes.value,
+    {
+      id: nodeId,
+      type: 'shape',
+      position: pos,
+      draggable: true,
+      selectable: true,
+      connectable: false,
+      zIndex: z,
+      width,
+      height,
+      style: { width: `${width}px`, height: `${height}px`, zIndex: z },
+      data: {
+        kind: 'shape',
+        shape,
+        label: '',
+        width,
+        height,
+        fillColor: '#94a3b8',
+        fillOpacity: DEFAULT_SHAPE_FILL_OPACITY,
+        strokeColor: '#64748b',
+        strokeStyle: 'solid',
+        strokeWidth: 2,
+        fontFamily: '',
+        fontSize: 0,
+        fontBold: false,
+        fontItalic: false,
+        fontColor: '',
+        textBgColor: '',
+        editing: true,
+        selected: false,
+      },
+    },
+  ]
+  dirty.value = true
+  selectNode(nodeId)
+}
+
+function onShapePaletteDragStart(ev, shape) {
+  if (!editing.value) {
+    ev.preventDefault()
+    return
+  }
+  shapeDragType.value = shape
+  ev.dataTransfer.effectAllowed = 'copy'
+  ev.dataTransfer.setData(SHAPE_MIME, shape)
+  ev.dataTransfer.setData('text/plain', shape)
+}
+
+function onShapePaletteDragEnd() {
+  shapeDragType.value = null
+}
+
+function onMapDragOver(ev) {
+  if (!editing.value) return
+  const types = ev.dataTransfer?.types
+  if (!types) return
+  const list = Array.from(types)
+  if (list.includes(SHAPE_MIME) || list.includes('text/plain') || shapeDragType.value) {
+    ev.preventDefault()
+    ev.dataTransfer.dropEffect = 'copy'
+  }
+}
+
+function onMapDrop(ev) {
+  if (!editing.value) return
+  const raw = (
+    ev.dataTransfer?.getData(SHAPE_MIME) ||
+    ev.dataTransfer?.getData('text/plain') ||
+    shapeDragType.value ||
+    ''
+  )
+    .toLowerCase()
+    .trim()
+  if (!['rectangle', 'square', 'rounded', 'circle', 'ellipse', 'diamond'].includes(raw)) {
+    shapeDragType.value = null
+    return
+  }
+  ev.preventDefault()
+  ev.stopPropagation()
+  const flow = clientToFlow(ev.clientX, ev.clientY)
+  addShape(raw, flow)
+  shapeDragType.value = null
 }
 
 function makeLinkEdge({
@@ -1070,6 +1554,16 @@ function onConnect(params) {
   const source = params.source
   const target = params.target
   if (!source || !target) return
+  const srcNode = nodes.value.find((n) => n.id === source)
+  const tgtNode = nodes.value.find((n) => n.id === target)
+  if (isShapeNode(srcNode) || isShapeNode(tgtNode)) {
+    toast.add({
+      color: 'warning',
+      title: 'Shapes are not linkable',
+      description: 'Connect device nodes only. Shapes are for grouping.',
+    })
+    return
+  }
   if (source === target) {
     toast.add({
       color: 'warning',
@@ -1096,6 +1590,16 @@ function onEdgeClick({ edge }) {
 /** Drag a selected link’s end onto another port/center (same or other device). */
 function onEdgeUpdate({ edge, connection }) {
   if (!editing.value || !edge?.id || !connection?.source || !connection?.target) return
+  const srcNode = nodes.value.find((n) => n.id === connection.source)
+  const tgtNode = nodes.value.find((n) => n.id === connection.target)
+  if (isShapeNode(srcNode) || isShapeNode(tgtNode)) {
+    toast.add({
+      color: 'warning',
+      title: 'Shapes are not linkable',
+      description: 'Connect device nodes only.',
+    })
+    return
+  }
   if (connection.source === connection.target) {
     toast.add({
       color: 'warning',
@@ -1311,8 +1815,49 @@ async function deleteSelectedLink() {
 }
 
 async function deleteSelectedDevice() {
-  const node = selectedNode.value
-  if (!node || !editing.value) return
+  if (!editing.value || !selectedNodeIds.value.length) return
+  const ids = [...selectedNodeIds.value]
+  const selected = nodes.value.filter((n) => ids.includes(n.id))
+  if (!selected.length) return
+
+  if (selected.length > 1) {
+    const shapeN = selected.filter((n) => isShapeNode(n)).length
+    const deviceN = selected.length - shapeN
+    const linkCount = edges.value.filter(
+      (e) => ids.includes(e.source) || ids.includes(e.target),
+    ).length
+    const label = `${selected.length} objects`
+    const detail = [
+      deviceN ? `${deviceN} device${deviceN === 1 ? '' : 's'}` : null,
+      shapeN ? `${shapeN} shape${shapeN === 1 ? '' : 's'}` : null,
+      linkCount ? `${linkCount} link${linkCount === 1 ? '' : 's'}` : null,
+    ]
+      .filter(Boolean)
+      .join(', ')
+    if (
+      !(await confirmDelete(
+        label,
+        `Removes ${detail || 'selection'} from the map. Inventory is not changed.`,
+      ))
+    ) {
+      return
+    }
+    edges.value = edges.value.filter((e) => !ids.includes(e.source) && !ids.includes(e.target))
+    nodes.value = nodes.value.filter((n) => !ids.includes(n.id))
+    clearCanvasSelection()
+    dirty.value = true
+    return
+  }
+
+  const node = selected[0]
+  if (isShapeNode(node)) {
+    const label = (node.data?.label || '').trim() || `${normalizeShapeType(node.data?.shape)} shape`
+    if (!(await confirmDelete(label, 'Removes this grouping shape from the map.'))) return
+    nodes.value = nodes.value.filter((n) => n.id !== node.id)
+    clearCanvasSelection()
+    dirty.value = true
+    return
+  }
   const label = (node.data?.label || '').trim() || 'device'
   const linkCount = edges.value.filter((e) => e.source === node.id || e.target === node.id).length
   const detail =
@@ -1323,8 +1868,36 @@ async function deleteSelectedDevice() {
   const id = node.id
   edges.value = edges.value.filter((e) => e.source !== id && e.target !== id)
   nodes.value = nodes.value.filter((n) => n.id !== id)
-  selectedNodeId.value = null
+  clearCanvasSelection()
   dirty.value = true
+}
+
+function setSelectedShapeType(value) {
+  const id = selectedNodeId.value
+  const node = selectedNode.value
+  if (!id || !editing.value || !isShapeNode(node)) return
+  const shape = normalizeShapeType(value)
+  const patch = { shape }
+  if (shape === 'square' || shape === 'circle') {
+    const side = Math.max(Number(node.data?.width) || 180, Number(node.data?.height) || 180)
+    patch.width = side
+    patch.height = side
+    patchNode(id, patch, { width: `${side}px`, height: `${side}px` })
+    return
+  }
+  patchNode(id, patch)
+}
+
+function setSelectedShapeLabel(value) {
+  const id = selectedNodeId.value
+  if (!id || !editing.value || !selectedIsShape.value) return
+  patchNode(id, { label: typeof value === 'string' ? value : '' })
+}
+
+function setSelectedFillOpacity(value) {
+  const id = selectedNodeId.value
+  if (!id || !editing.value || !selectedIsShape.value) return
+  patchNode(id, { fillOpacity: coerceFillOpacity(value, 0) })
 }
 
 async function persist() {
@@ -1370,14 +1943,22 @@ useUnsaved(
 
 watch(editing, (on) => {
   selectedNodeId.value = null
+  selectedNodeIds.value = []
   selectedEdgeId.value = null
-  nodes.value = nodes.value.map((n) => ({
-    ...n,
-    draggable: on,
-    selectable: true,
-    selected: false,
-    data: { ...n.data, editing: on, selected: false },
-  }))
+  nodes.value = nodes.value.map((n) => {
+    const shape = isShapeNode(n)
+    const z = nodeZ(n)
+    return {
+      ...n,
+      draggable: on,
+      selectable: true,
+      connectable: on && !shape,
+      selected: false,
+      zIndex: z,
+      style: { ...n.style, zIndex: z },
+      data: { ...n.data, editing: on, selected: false },
+    }
+  })
   edges.value = edges.value.map((e) => ({
     ...e,
     selectable: true,
@@ -1413,6 +1994,17 @@ onUnmounted(() => {
         aria-label="Back to maps"
         @click="router.push('/maps')"
       />
+      <InfoPopover label="About this map">
+        <ul>
+          <li>View mode is read-only. Edit mode needs operator or admin.</li>
+          <li>Adding a device does not import inventory cables.</li>
+          <li>Edit mode toolbar: add device, shapes, and arrange (z-order). Drag a shape onto the map or click to place.</li>
+          <li>Multi-select: Ctrl/Cmd/Shift+click, or drag a box on empty canvas. Drag moves the group.</li>
+          <li>Resize selected objects from any side or corner. Pan the map with middle mouse (or right-drag).</li>
+          <li>Select a link to show end points — drag an end to reattach (iface dialog only if devices change).</li>
+          <li>Right sidebar shows selection details. Save writes Factum2 DB only.</li>
+        </ul>
+      </InfoPopover>
       <UInput
         v-if="editing"
         v-model="name"
@@ -1461,37 +2053,107 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <div>
-      <InfoPopover label="About this map">
-        <ul>
-          <li>View mode is read-only. Edit mode needs operator or admin.</li>
-          <li>Adding a device does not import inventory cables.</li>
-          <li>Select a device for ports/resize; select a link to show end points — drag an end to reattach (iface dialog only if devices change).</li>
-          <li>Right sidebar shows selection details. Save writes Factum2 DB only.</li>
-        </ul>
-      </InfoPopover>
-    </div>
-
     <div v-if="providerBanner || liveError" class="text-sm text-warning shrink-0">
       {{ liveError || providerBanner }}
     </div>
 
     <div
       v-if="editing"
-      class="flex flex-wrap items-end gap-3 shrink-0 rounded border border-default p-3"
+      class="map-canvas-toolbar flex flex-wrap items-center gap-2 shrink-0 rounded border border-default px-2 py-1.5"
+      aria-label="Map toolbar"
     >
-      <UFormField label="Add device">
-        <USelect v-model="pickDeviceId" :items="deviceItems" class="w-56" />
-      </UFormField>
-      <UButton label="Add" size="sm" @click="addDevice" />
-      <p class="text-sm text-muted self-center m-0">
-        Click a link → drag either end point (including center). Select a device → Delete device in the sidebar.
-      </p>
+      <USelect v-model="pickDeviceId" :items="deviceItems" class="w-52" placeholder="Device…" />
+      <UButton label="Add device" size="sm" @click="addDevice" />
+      <div class="mx-1 h-6 w-px bg-default border-l border-default" />
+      <button
+        v-for="item in SHAPE_TYPE_ITEMS"
+        :key="item.value"
+        type="button"
+        class="map-shape-tool flex size-8 items-center justify-center rounded-md border border-default bg-elevated text-default hover:border-primary hover:bg-primary/10"
+        :class="shapeDragType === item.value ? 'border-primary ring-1 ring-primary/40' : ''"
+        :title="`Drag ${item.label} onto the map (or click to place)`"
+        :aria-label="`Add ${item.label}`"
+        draggable="true"
+        @dragstart="onShapePaletteDragStart($event, item.value)"
+        @dragend="onShapePaletteDragEnd"
+        @click="addShape(item.value)"
+      >
+        <svg
+          class="size-5"
+          viewBox="0 0 32 32"
+          fill="currentColor"
+          fill-opacity="0.25"
+          stroke="currentColor"
+          stroke-width="2.25"
+          aria-hidden="true"
+        >
+          <rect v-if="item.value === 'rectangle'" x="4" y="8" width="24" height="16" />
+          <rect v-else-if="item.value === 'square'" x="7" y="7" width="18" height="18" />
+          <rect
+            v-else-if="item.value === 'rounded'"
+            x="4"
+            y="8"
+            width="24"
+            height="16"
+            rx="5"
+            ry="5"
+          />
+          <circle v-else-if="item.value === 'circle'" cx="16" cy="16" r="9" />
+          <ellipse v-else-if="item.value === 'ellipse'" cx="16" cy="16" rx="12" ry="8" />
+          <polygon v-else-if="item.value === 'diamond'" points="16,4 28,16 16,28 4,16" />
+        </svg>
+      </button>
+      <div class="mx-1 h-6 w-px bg-default border-l border-default" />
+      <UButton
+        size="xs"
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-chevrons-up"
+        :disabled="!canReorderSelection"
+        title="Bring to front"
+        aria-label="Bring to front"
+        @click="moveSelectionToTop"
+      />
+      <UButton
+        size="xs"
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-chevron-up"
+        :disabled="!canReorderSelection"
+        title="Bring forward"
+        aria-label="Bring forward"
+        @click="moveSelectionUp"
+      />
+      <UButton
+        size="xs"
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-chevron-down"
+        :disabled="!canReorderSelection"
+        title="Send backward"
+        aria-label="Send backward"
+        @click="moveSelectionDown"
+      />
+      <UButton
+        size="xs"
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-chevrons-down"
+        :disabled="!canReorderSelection"
+        title="Send to back"
+        aria-label="Send to back"
+        @click="moveSelectionToBottom"
+      />
     </div>
 
     <div v-if="error" class="text-error text-sm">{{ error }}</div>
     <div class="min-h-0 flex-1 flex gap-0 overflow-hidden">
-      <div class="map-flow-shell relative min-w-0 min-h-0 flex-1 rounded border border-default overflow-hidden">
+      <div
+        class="map-flow-shell relative min-w-0 min-h-0 flex-1 rounded border border-default overflow-hidden"
+        @dragover.capture="onMapDragOver"
+        @drop.capture="onMapDrop"
+        @pointerdown="onPanePointerDown"
+      >
         <VueFlow
           ref="flowRef"
           v-model:nodes="nodes"
@@ -1505,16 +2167,22 @@ onUnmounted(() => {
           :edges-updatable="editing"
           :edge-updater-radius="10"
           :elements-selectable="true"
+          :pan-on-drag="panOnDrag"
           fit-view-on-init
           @nodes-change="onNodesChange"
           @connect="onConnect"
           @edge-click="onEdgeClick"
           @edge-update="onEdgeUpdate"
-          @pane-click="clearCanvasSelection"
+          @pane-click="onPaneClick"
         >
           <Background />
           <Controls />
         </VueFlow>
+        <div
+          v-if="marqueeScreenStyle"
+          class="map-marquee pointer-events-none absolute z-20 border border-primary bg-primary/15"
+          :style="marqueeScreenStyle"
+        />
         <div v-if="loading" class="absolute inset-0 flex items-center justify-center bg-default/60">
           Loading…
         </div>
@@ -1540,13 +2208,203 @@ onUnmounted(() => {
           {{
             selectedEdge
               ? 'Connection'
-              : selectedNode
-                ? 'Device'
-                : 'Selection'
+              : multiSelected
+                ? `${selectedCount} selected`
+                : selectedIsShape
+                  ? 'Shape'
+                  : selectedNode
+                    ? 'Device'
+                    : 'Selection'
           }}
         </div>
         <div class="min-h-0 flex-1 overflow-auto px-3 py-3 text-sm">
-          <template v-if="selectedNode">
+          <template v-if="multiSelected">
+            <p class="m-0 text-xs text-muted">
+              {{ selectedCount }} objects selected. Drag to move together. Use Arrange on the
+              toolbar for z-order.
+            </p>
+            <div v-if="editing" class="mt-3 grid grid-cols-2 gap-1">
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-chevrons-up"
+                label="Front"
+                @click="moveSelectionToTop"
+              />
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-chevron-up"
+                label="Forward"
+                @click="moveSelectionUp"
+              />
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-chevron-down"
+                label="Backward"
+                @click="moveSelectionDown"
+              />
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-chevrons-down"
+                label="Back"
+                @click="moveSelectionToBottom"
+              />
+            </div>
+            <div v-if="editing" class="mt-4 border-t border-default pt-3">
+              <UButton
+                block
+                size="sm"
+                color="error"
+                variant="soft"
+                icon="i-lucide-trash-2"
+                :label="`Delete ${selectedCount} objects`"
+                @click="deleteSelectedDevice"
+              />
+            </div>
+          </template>
+
+          <template v-else-if="selectedNode && selectedIsShape">
+            <div class="font-medium truncate">
+              {{ selectedNode.data?.label || normalizeShapeType(selectedNode.data?.shape) }}
+            </div>
+            <dl class="mt-2 space-y-1 text-xs text-muted">
+              <div class="flex justify-between gap-2">
+                <dt>Shape</dt>
+                <dd>{{ normalizeShapeType(selectedNode.data?.shape) }}</dd>
+              </div>
+              <div class="flex justify-between gap-2">
+                <dt>Size</dt>
+                <dd>
+                  {{ Math.round(selectedNode.data?.width || DEFAULT_SHAPE_W) }}×{{
+                    Math.round(selectedNode.data?.height || DEFAULT_SHAPE_H)
+                  }}
+                </dd>
+              </div>
+              <div class="flex justify-between gap-2">
+                <dt>Z-order</dt>
+                <dd>{{ nodeZ(selectedNode) }}</dd>
+              </div>
+            </dl>
+            <div v-if="editing" class="mt-4 space-y-3 border-t border-default pt-3">
+              <UFormField label="Label">
+                <UInput
+                  :model-value="selectedNode.data?.label || ''"
+                  placeholder="Optional group label"
+                  @update:model-value="setSelectedShapeLabel"
+                />
+              </UFormField>
+              <UFormField label="Shape">
+                <USelect
+                  :model-value="normalizeShapeType(selectedNode.data?.shape)"
+                  :items="SHAPE_TYPE_ITEMS"
+                  class="w-full"
+                  @update:model-value="setSelectedShapeType"
+                />
+              </UFormField>
+              <UFormField label="Fill color">
+                <MapColorSwatch
+                  :model-value="selectedNode.data?.fillColor || ''"
+                  fallback="#94a3b8"
+                  @update:model-value="setSelectedNodeStyle('fillColor', $event)"
+                />
+              </UFormField>
+              <UFormField :label="`Fill opacity (${formatFillOpacityPct(selectedNode.data?.fillOpacity)})`">
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  class="w-full"
+                  :value="coerceFillOpacity(selectedNode.data?.fillOpacity)"
+                  @input="setSelectedFillOpacity($event.target.value)"
+                />
+              </UFormField>
+              <UFormField label="Line color">
+                <MapColorSwatch
+                  :model-value="selectedNode.data?.strokeColor || ''"
+                  fallback="#64748b"
+                  @update:model-value="setSelectedNodeStyle('strokeColor', $event)"
+                />
+              </UFormField>
+              <UFormField label="Line type">
+                <USelect
+                  :model-value="selectedNode.data?.strokeStyle === 'dotted' ? 'dotted' : 'solid'"
+                  :items="[
+                    { label: 'Solid', value: 'solid' },
+                    { label: 'Dotted', value: 'dotted' },
+                  ]"
+                  class="w-full"
+                  @update:model-value="setSelectedNodeStyle('strokeStyle', $event)"
+                />
+              </UFormField>
+              <UFormField label="Font family">
+                <USelect
+                  :model-value="selectedNode.data?.fontFamily || ''"
+                  :items="FONT_FAMILY_ITEMS"
+                  class="w-full"
+                  @update:model-value="setSelectedNodeFont('fontFamily', $event)"
+                />
+              </UFormField>
+              <UFormField label="Font size">
+                <USelect
+                  :model-value="selectedNode.data?.fontSize || 12"
+                  :items="FONT_SIZE_ITEMS"
+                  class="w-full"
+                  @update:model-value="setSelectedNodeFont('fontSize', $event)"
+                />
+              </UFormField>
+              <div class="flex flex-wrap gap-2">
+                <UButton
+                  size="xs"
+                  :variant="selectedNode.data?.fontBold ? 'solid' : 'outline'"
+                  color="neutral"
+                  label="Bold"
+                  @click="setSelectedNodeFont('fontBold', !selectedNode.data?.fontBold)"
+                />
+                <UButton
+                  size="xs"
+                  :variant="selectedNode.data?.fontItalic ? 'solid' : 'outline'"
+                  color="neutral"
+                  label="Italic"
+                  @click="setSelectedNodeFont('fontItalic', !selectedNode.data?.fontItalic)"
+                />
+              </div>
+              <UFormField label="Font color">
+                <MapColorSwatch
+                  :model-value="selectedNode.data?.fontColor || ''"
+                  fallback="#64748b"
+                  @update:model-value="setSelectedNodeFont('fontColor', $event)"
+                />
+              </UFormField>
+              <UFormField label="Text background">
+                <MapColorSwatch
+                  :model-value="selectedNode.data?.textBgColor || ''"
+                  fallback="#ffffff"
+                  @update:model-value="setSelectedNodeFont('textBgColor', $event)"
+                />
+              </UFormField>
+            </div>
+            <div v-if="editing" class="mt-4 border-t border-default pt-3">
+              <UButton
+                block
+                size="sm"
+                color="error"
+                variant="soft"
+                icon="i-lucide-trash-2"
+                label="Delete shape"
+                @click="deleteSelectedDevice"
+              />
+            </div>
+          </template>
+
+          <template v-else-if="selectedNode">
             <div class="font-medium truncate">{{ selectedNode.data?.label || selectedNode.id }}</div>
             <dl class="mt-2 space-y-1 text-xs text-muted">
               <div class="flex justify-between gap-2">
@@ -1568,6 +2426,10 @@ onUnmounted(() => {
               <div class="flex justify-between gap-2">
                 <dt>Status</dt>
                 <dd>{{ selectedNode.data?.live?.status?.state || '—' }}</dd>
+              </div>
+              <div class="flex justify-between gap-2">
+                <dt>Z-order</dt>
+                <dd>{{ nodeZ(selectedNode) }}</dd>
               </div>
             </dl>
             <div v-if="editing" class="mt-4 space-y-3 border-t border-default pt-3">
@@ -1779,8 +2641,7 @@ onUnmounted(() => {
 
           <template v-else>
             <p class="text-xs text-muted m-0">
-              Select a device or connection on the map. This panel will hold details and later
-              editable fields.
+              Select a device, shape, or connection on the map.
             </p>
           </template>
         </div>
@@ -1915,5 +2776,25 @@ onUnmounted(() => {
   fill: transparent;
   stroke: transparent;
   pointer-events: none;
+}
+
+/* Shape nodes draw their own SVG; strip the default Vue Flow card chrome. */
+.map-flow-shell :deep(.vue-flow__node-shape) {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+}
+
+.map-shape-tool {
+  cursor: grab;
+}
+
+.map-shape-tool:active {
+  cursor: grabbing;
+}
+
+.map-shape-tool svg {
+  overflow: visible;
 }
 </style>
