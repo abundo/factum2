@@ -108,19 +108,34 @@ function portStyle(port) {
   return { left: `${o * 100}%`, top: 0, transform: 'translate(-50%, -50%)' }
 }
 
+/** Larger grab target centered on the port (selected / move mode). */
+function portDragHitStyle(port) {
+  const o = clampOffset(port.offset)
+  if (port.side === 'left') {
+    return { top: `${o * 100}%`, left: 0, transform: 'translate(-50%, -50%)' }
+  }
+  if (port.side === 'right') {
+    return { top: `${o * 100}%`, right: 0, left: 'auto', transform: 'translate(50%, -50%)' }
+  }
+  if (port.side === 'bottom') {
+    return { left: `${o * 100}%`, bottom: 0, top: 'auto', transform: 'translate(-50%, 50%)' }
+  }
+  return { left: `${o * 100}%`, top: 0, transform: 'translate(-50%, -50%)' }
+}
+
 /** Delete button sits just inside the card near the port. */
 function portDeleteStyle(port) {
   const o = clampOffset(port.offset)
   if (port.side === 'left') {
-    return { top: `${o * 100}%`, left: '10px', transform: 'translateY(-50%)' }
+    return { top: `${o * 100}%`, left: '12px', transform: 'translateY(-50%)' }
   }
   if (port.side === 'right') {
-    return { top: `${o * 100}%`, right: '10px', transform: 'translateY(-50%)' }
+    return { top: `${o * 100}%`, right: '12px', transform: 'translateY(-50%)' }
   }
   if (port.side === 'bottom') {
-    return { left: `${o * 100}%`, bottom: '10px', transform: 'translateX(-50%)' }
+    return { left: `${o * 100}%`, bottom: '12px', transform: 'translateX(-50%)' }
   }
-  return { left: `${o * 100}%`, top: '10px', transform: 'translateX(-50%)' }
+  return { left: `${o * 100}%`, top: '12px', transform: 'translateX(-50%)' }
 }
 
 function patch(dataPatch, stylePatch = null) {
@@ -168,29 +183,47 @@ function startPortDrag(port, ev) {
   if (ev.button != null && ev.button !== 0) return
   ev.stopPropagation()
   ev.preventDefault()
+  const target = ev.currentTarget
+  const nodeEl = target?.closest?.('.vue-flow__node')
+  if (!nodeEl) return
   draggingPortId.value = port.id
-  const el = ev.currentTarget?.closest?.('.vue-flow__node') || ev.currentTarget?.parentElement
+  enterPort(port.id)
+  try {
+    target.setPointerCapture?.(ev.pointerId)
+  } catch {
+    /* ignore */
+  }
+  const portId = port.id
+  const side = port.side
   const onMove = (e) => {
-    const box = el?.getBoundingClientRect?.()
+    const box = nodeEl.getBoundingClientRect()
     if (!box || box.width < 1 || box.height < 1) return
     let offset = 0.5
-    if (port.side === 'left' || port.side === 'right') {
+    if (side === 'left' || side === 'right') {
       offset = (e.clientY - box.top) / box.height
     } else {
       offset = (e.clientX - box.left) / box.width
     }
     offset = clampOffset(offset)
-    patch({
-      ports: ports.value.map((p) => (p.id === port.id ? { ...p, offset } : p)),
-    })
+    const nextPorts = (ports.value || []).map((p) =>
+      p.id === portId ? { ...p, side: p.side, id: p.id, offset } : p,
+    )
+    patch({ ports: nextPorts })
   }
-  const onUp = () => {
+  const onUp = (e) => {
     draggingPortId.value = null
-    window.removeEventListener('pointermove', onMove)
-    window.removeEventListener('pointerup', onUp)
+    try {
+      target.releasePointerCapture?.(e.pointerId)
+    } catch {
+      /* ignore */
+    }
+    target.removeEventListener('pointermove', onMove)
+    target.removeEventListener('pointerup', onUp)
+    target.removeEventListener('pointercancel', onUp)
   }
-  window.addEventListener('pointermove', onMove)
-  window.addEventListener('pointerup', onUp)
+  target.addEventListener('pointermove', onMove)
+  target.addEventListener('pointerup', onUp)
+  target.addEventListener('pointercancel', onUp)
 }
 
 function startResize(ev) {
@@ -256,6 +289,10 @@ function onSelect() {
       :class="[sideHandleClass, editing ? '' : '!opacity-0']"
     />
 
+    <!--
+      Port Handles stay for edge geometry / connect when not selected.
+      When selected, pointer-events off so a dedicated nodrag hit target can move them.
+    -->
     <Handle
       v-for="port in ports"
       :id="port.id"
@@ -263,17 +300,13 @@ function onSelect() {
       type="source"
       :position="sidePosition(port.side)"
       :connectable="editing && !selected"
-      :class="[portHandleClass, editing ? '' : '!opacity-0']"
+      :class="[
+        portHandleClass,
+        editing ? '' : '!opacity-0',
+        selected ? '!pointer-events-none' : '',
+      ]"
       :style="portStyle(port)"
-      :title="
-        selected
-          ? 'Drag along the edge to move · hover for delete'
-          : 'Drag to connect from this point'
-      "
-      @pointerenter="selected && enterPort(port.id)"
-      @pointerleave="selected && leavePort()"
-      @pointerdown="selected ? startPortDrag(port, $event) : undefined"
-      @contextmenu="removePort(port.id, $event)"
+      :title="selected ? undefined : 'Drag to connect from this point'"
     />
 
     <!-- Body/center: true box center; ring only while editing. -->
@@ -344,13 +377,27 @@ function onSelect() {
         +
       </button>
 
-      <!-- × only while hovering that port — drag-to-move stays the primary action. -->
+      <!-- Move hit target: nodrag + pointer capture; primary action is drag along the edge. -->
+      <div
+        v-for="port in ports"
+        :key="`drag-${port.id}`"
+        class="nodrag nopan absolute z-[45] size-7 cursor-grab rounded-full active:cursor-grabbing"
+        :class="draggingPortId === port.id ? 'bg-primary/25' : 'bg-transparent hover:bg-primary/15'"
+        :style="portDragHitStyle(port)"
+        title="Drag along the edge to move this connection point"
+        @pointerenter="enterPort(port.id)"
+        @pointerleave="leavePort()"
+        @pointerdown.stop.prevent="startPortDrag(port, $event)"
+        @contextmenu.prevent="removePort(port.id, $event)"
+      />
+
+      <!-- × only while hovering that port. -->
       <button
         v-for="port in ports"
-        v-show="hoveredPortId === port.id"
+        v-show="hoveredPortId === port.id && draggingPortId !== port.id"
         :key="`del-${port.id}`"
         type="button"
-        class="nodrag nopan absolute z-40 flex size-4 items-center justify-center rounded-full bg-error text-[10px] font-bold leading-none text-white shadow-sm"
+        class="nodrag nopan absolute z-[50] flex size-4 items-center justify-center rounded-full bg-error text-[10px] font-bold leading-none text-white shadow-sm"
         :style="portDeleteStyle(port)"
         title="Delete connection point"
         @pointerenter="enterPort(port.id)"
