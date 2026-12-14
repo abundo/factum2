@@ -38,6 +38,11 @@ func AutoMigrateAll(db *gorm.DB) error {
 		&MonitorCheckState{},
 		&MonitorIfaceMap{},
 		&MonitorCollector{},
+		&MonitorIncident{},
+		&MonitorIncidentEvent{},
+		&MonitorSilence{},
+		&MonitorDependency{},
+		&MonitorOutbox{},
 		&Platform{},
 		&DeviceRole{},
 		&InterfaceType{},
@@ -161,6 +166,7 @@ func AutoMigrateAll(db *gorm.DB) error {
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_peering_session_table_peer4 ON peering_session (table_id, peer_ip4) WHERE peer_ip4 <> ''`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_peering_session_table_peer6 ON peering_session (table_id, peer_ip6) WHERE peer_ip6 <> ''`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_peering_device_push_canon ON peering_device_push (device_id, object_kind, object_id, COALESCE(change_id, 0))`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_monitor_incidents_active_fingerprint ON monitor_incidents (fingerprint) WHERE status IN ('open', 'acked')`,
 	} {
 		if err := db.Exec(s).Error; err != nil {
 			return err

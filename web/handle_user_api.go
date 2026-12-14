@@ -232,17 +232,26 @@ func mePayload(db *gorm.DB, u models.User) map[string]any {
 		"mobile":               dto.Mobile,
 		"roles":                dto.Roles,
 		"role_ids":             dto.RoleIDs,
-		"optical_enabled":      optical.OpticalEnabled(db),
-		"ipam_enabled":         ipam.Enabled(db),
-		"organization_enabled": util.OrganizationEnabled(db),
-		"oxidized_enabled":     util.OxidizedEnabled(db),
-		"dns_zones_enabled":    dns.ZonesEnabled(db),
-		"dhcp_enabled":         ipam.DhcpEnabled(db),
-		"certs_enabled":        certs.Enabled(db),
-		"storage_enabled":      storage.Enabled(db),
-		"netbox_enabled":       netboxIntegrationEnabled(db),
-		"sort_locale":          u.SortLocale,
+		"optical_enabled":       optical.OpticalEnabled(db),
+		"ipam_enabled":          ipam.Enabled(db),
+		"organization_enabled":  util.OrganizationEnabled(db),
+		"oxidized_enabled":      util.OxidizedEnabled(db),
+		"dns_zones_enabled":     dns.ZonesEnabled(db),
+		"dhcp_enabled":          ipam.DhcpEnabled(db),
+		"certs_enabled":         certs.Enabled(db),
+		"storage_enabled":       storage.Enabled(db),
+		"netbox_enabled":        netboxIntegrationEnabled(db),
+		"native_alerts_enabled": nativeAlertsEnabled(db),
+		"sort_locale":           u.SortLocale,
 	}
+}
+
+func nativeAlertsEnabled(db *gorm.DB) bool {
+	s, err := util.GetOrCreateSettings(db)
+	if err != nil || s == nil || s.NativeAlertsEnabled == nil {
+		return false
+	}
+	return *s.NativeAlertsEnabled
 }
 
 func netboxIntegrationEnabled(db *gorm.DB) bool {

@@ -1,19 +1,22 @@
 # Native monitoring (lab)
 
-M3–M4 vertical slice: SNMP IF-MIB counters into VictoriaMetrics, active
+M3–M5 vertical slice: SNMP IF-MIB counters into VictoriaMetrics, active
 checks (ICMP/TCP/HTTP/DNS/plugins), optional weathermap preference for
-native series. Feature flags `native_monitor_enabled` and
-`active_checks_enabled` are **off** by default. Do not enable on production
-or against `:8090`.
+native series, and alert lifecycle (incidents / silences / outbox). Feature
+flags `native_monitor_enabled`, `active_checks_enabled`,
+`native_alerts_enabled`, and `native_notifications_enabled` are **off** by
+default. Do not enable on production or against `:8090`.
 
 ## Lab components
 
 | Piece | Role |
 |---|---|
-| `factum2-monitor` | Reconcile inventory → `monitor_*`, embed collector for small sites |
+| `factum2-monitor` | Reconcile inventory → `monitor_*`, embed collector for small sites, outbox workers |
 | `factum2-collector` | Dedicated collector binary (SNMP + active checks; ADR-08) |
 | VictoriaMetrics OSS | Lab compose service `victoriametrics` on host port **18428** |
-| Settings | `native_monitor_enabled`, `victoria_metrics_url`, `native_monitor_series_budget`, `active_checks_enabled`, `active_check_plugin_dirs`, `active_check_stale_after_seconds` |
+| Settings | See M3–M5 flags below |
+
+Cutover / dual-run / rollback: [monitoring-cutover.md](monitoring-cutover.md).
 
 Worker hub `command` is **not** used for continuous collection.
 
@@ -84,11 +87,33 @@ APIs (lab):
 - `GET /api/monitoring/checks?active=1`
 - `GET /api/monitoring/resources/device/:id/status`
 - `GET /api/monitoring/collectors` (admin)
+- `GET /api/monitoring/incidents`, `GET /api/monitoring/incidents/:id`
+- `POST /api/monitoring/incidents/:id/ack` (operator+)
+- `GET|POST /api/monitoring/silences` (write for create)
+- `GET /api/monitoring/outbox` (admin; dead-letter visibility)
 
 Multi-perspective lab tip: run a second collector with
 `--collector-id site-b` after assigning the same checks to that id
 (`ReconcileActiveChecks` with multiple collector IDs, or insert
 `monitor_assignments` rows). States stay separate per perspective.
+
+## Alert lifecycle (M5)
+
+Enable **Native alerts (lab)** after active checks work. Soft→hard hysteresis
+(`alert_hard_after`, default 3) opens one active incident per fingerprint
+(`check + resource + perspective`). Recovery resolves; ack records actor/reason.
+`monitor_silences` and overlapping `MaintenanceWindow` rows suppress
+**notifications only** (not raw health history). Collector stale marks
+perspective **stale**, never a down notify storm.
+
+Enable **Native notifications** only for cutover sites (see
+[monitoring-cutover.md](monitoring-cutover.md)). Outbox is transactional
+Postgres with lease workers, retry/backoff, idempotency `delivery_key`, and
+dead-letter status. Email uses Factum SMTP; webhook POSTs JSON. Delivery is
+at-least-once — receivers should dedupe on `delivery_key`.
+
+Incidents UI (`/monitoring/incidents`) appears only when
+`native_alerts_enabled` is on.
 
 ## Series contract
 

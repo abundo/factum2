@@ -37,7 +37,7 @@ Feature switches. All are off by default.
 - **Optical / WDM modeling** — ROADM and transponder inventory, paths, maintenance impact
 - **IP address management** — namespaces, VRFs, prefixes, ASN ranges, ASNs, route targets
 - **DNS zone editor** — zones, templates, SOA templates, DNSSEC policies. Separate from Destinations → DNS
-- **Native monitoring (lab)** — SNMP IF-MIB collection via `factum2-monitor` / `factum2-collector` into VictoriaMetrics. Off by default. When on, weathermaps prefer native `resource_id` series and fall back to Prometheus. Set **VictoriaMetrics URL** (lab compose `http://127.0.0.1:18428`) and optional per-device series budget. See [Native monitoring](../install/monitoring.md).
+- **Native monitoring (lab)** — SNMP IF-MIB collection via `factum2-monitor` / `factum2-collector` into VictoriaMetrics. Off by default. When on, weathermaps prefer native `resource_id` series and fall back to Prometheus. Set **VictoriaMetrics URL** (lab compose `http://127.0.0.1:18428`) and optional per-device series budget. **Active checks**, **Native alerts**, and **Native notifications** are separate lab flags (all off by default). Dual-run cutover uses notification owner + cutover sites/hostgroups. See [Native monitoring](../install/monitoring.md) and [cutover](../install/monitoring-cutover.md).
 - **Software repository** — NOS images. See [Software](software.md). The field is the `worker.paths` key `storage_root`. The directory is only in the storage host's worker YAML
 
 Also set:

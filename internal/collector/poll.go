@@ -11,6 +11,8 @@ import (
 
 	"github.com/abundo/factum2/internal/collector/snmp"
 	"github.com/abundo/factum2/internal/metrics"
+	"github.com/abundo/factum2/internal/monitor/alert"
+	"github.com/abundo/factum2/internal/util"
 	"github.com/abundo/factum2/models"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -108,7 +110,7 @@ func (p *Poller) RunOnce(ctx context.Context) error {
 	var all []metrics.Sample
 	var firstErr error
 	for r := range results {
-		if err := p.saveState(r.task, r.state, r.msg); err != nil && firstErr == nil {
+		if err := p.saveState(ctx, r.task, r.state, r.msg); err != nil && firstErr == nil {
 			firstErr = err
 		}
 		if r.err != nil && firstErr == nil {
@@ -379,20 +381,29 @@ func selfErrorSamples(t pollTask, start, end time.Time) []metrics.Sample {
 	}
 }
 
-func (p *Poller) saveState(t pollTask, state, msg string) error {
+func (p *Poller) saveState(ctx context.Context, t pollTask, state, msg string) error {
 	now := p.opts.Now().UTC()
-	row := models.MonitorCheckState{
+	settings, err := util.GetOrCreateSettings(p.db)
+	if err != nil {
+		return fmt.Errorf("collector: settings: %w", err)
+	}
+	site := ""
+	var d models.Device
+	if err := p.db.WithContext(ctx).Select("site").First(&d, t.DeviceID).Error; err == nil {
+		site = d.Site
+	}
+	_, err = alert.ApplyObservation(ctx, p.db, alert.Observation{
 		CheckID:       t.CheckID,
+		CheckType:     "snmp_ifmib",
+		ResourceKind:  "device",
+		ResourceID:    t.DeviceID,
 		PerspectiveID: p.opts.CollectorID,
 		State:         state,
-		HardState:     state,
-		LastObserved:  &now,
 		Message:       msg,
-	}
-	return p.db.Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "check_id"}, {Name: "perspective_id"}},
-		DoUpdates: clause.AssignmentColumns([]string{"state", "hard_state", "last_observed", "message", "updated_at"}),
-	}).Create(&row).Error
+		ObservedAt:    now,
+		Site:          site,
+	}, alert.PolicyFromSettings(settings))
+	return err
 }
 
 func cloneLabels(in map[string]string) map[string]string {
