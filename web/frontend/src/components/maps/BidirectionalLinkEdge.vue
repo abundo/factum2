@@ -10,6 +10,7 @@ const props = defineProps({
   targetY: { type: Number, required: true },
   sourcePosition: { type: String, required: true },
   targetPosition: { type: String, required: true },
+  selected: { type: Boolean, default: false },
   data: { type: Object, default: () => ({}) },
   markerEnd: { type: String, default: undefined },
   style: { type: Object, default: undefined },
@@ -48,7 +49,7 @@ const lineStyle = computed(() => {
   return {
     ...props.style,
     stroke: strokeFor(sample),
-    strokeWidth: 2.5,
+    strokeWidth: props.selected ? 3.5 : 2.5,
     strokeDasharray: dashFor(sample),
     opacity: opacityFor(sample),
   }

@@ -68,9 +68,17 @@ const pendingConnect = ref({ sourceHandle: null, targetHandle: null })
 const sourceAttach = ref('nearest')
 const targetAttach = ref('nearest')
 const selectedNodeId = ref(null)
+const selectedEdgeId = ref(null)
+const sidebarWidth = ref(280)
+const SIDEBAR_MIN = 220
+const SIDEBAR_MAX = 480
 
 const DEFAULT_NODE_W = 160
 const DEFAULT_NODE_H = 72
+
+const selectedNode = computed(() => nodes.value.find((n) => n.id === selectedNodeId.value) || null)
+const selectedEdge = computed(() => edges.value.find((e) => e.id === selectedEdgeId.value) || null)
+const showSidebar = computed(() => !!(selectedNodeId.value || selectedEdgeId.value || editing.value))
 
 function patchNode(nodeId, dataPatch, stylePatch = null) {
   if (!editing.value || !nodeId) return
@@ -88,16 +96,81 @@ function patchNode(nodeId, dataPatch, stylePatch = null) {
   dirty.value = true
 }
 
+function clearCanvasSelection() {
+  selectedNodeId.value = null
+  selectedEdgeId.value = null
+  nodes.value = nodes.value.map((n) => ({
+    ...n,
+    selected: false,
+    data: { ...n.data, selected: false },
+  }))
+  edges.value = edges.value.map((e) => ({ ...e, selected: false }))
+}
+
 function selectNode(nodeId) {
-  if (!editing.value) {
-    selectedNodeId.value = null
+  if (nodeId == null) {
+    clearCanvasSelection()
     return
   }
   selectedNodeId.value = nodeId
+  selectedEdgeId.value = null
   nodes.value = nodes.value.map((n) => ({
     ...n,
-    data: { ...n.data, selected: nodeId != null && n.id === nodeId },
+    selected: n.id === nodeId,
+    data: { ...n.data, selected: n.id === nodeId },
   }))
+  edges.value = edges.value.map((e) => ({ ...e, selected: false }))
+}
+
+function selectEdge(edgeId) {
+  if (!edgeId) {
+    clearCanvasSelection()
+    return
+  }
+  selectedEdgeId.value = edgeId
+  selectedNodeId.value = null
+  nodes.value = nodes.value.map((n) => ({
+    ...n,
+    selected: false,
+    data: { ...n.data, selected: false },
+  }))
+  edges.value = edges.value.map((e) => ({ ...e, selected: e.id === edgeId }))
+}
+
+function startSidebarResize(ev) {
+  ev.preventDefault()
+  const startX = ev.clientX
+  const startW = sidebarWidth.value
+  const onMove = (e) => {
+    const next = startW - (e.clientX - startX)
+    sidebarWidth.value = Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, next))
+  }
+  const onUp = () => {
+    window.removeEventListener('pointermove', onMove)
+    window.removeEventListener('pointerup', onUp)
+  }
+  window.addEventListener('pointermove', onMove)
+  window.addEventListener('pointerup', onUp)
+}
+
+function openSelectedEdgeDialog() {
+  const edge = selectedEdge.value
+  if (!edge) return
+  openLinkDialog({
+    fromNodeId: edge.source,
+    toNodeId: edge.target,
+    edgeId: edge.id,
+    sourceIfaceId: edge.data?.bindings?.sourceToTarget?.resourceId || null,
+    targetIfaceId: edge.data?.bindings?.targetToSource?.resourceId || null,
+  })
+}
+
+function attachLabel(handle, mode) {
+  if (mode === 'center' || handle === 'body') return 'Center'
+  if (mode === 'nearest') return `Nearest edge (${handle || 'auto'})`
+  if (typeof handle === 'string' && handle.startsWith('port-')) return `Port ${handle.slice(5)}`
+  if (handle) return `${handle} mid`
+  return '—'
 }
 
 function canDeletePort(nodeId, portId) {
@@ -736,17 +809,12 @@ function onConnect(params) {
 }
 
 function onEdgeClick({ edge }) {
-  if (!editing.value || !edge?.id) return
-  openLinkDialog({
-    fromNodeId: edge.source,
-    toNodeId: edge.target,
-    edgeId: edge.id,
-    sourceIfaceId: edge.data?.bindings?.sourceToTarget?.resourceId || null,
-    targetIfaceId: edge.data?.bindings?.targetToSource?.resourceId || null,
-  })
+  if (!edge?.id) return
+  // Select on canvas (shows end connector points when updatable); sidebar shows details.
+  selectEdge(edge.id)
 }
 
-/** Drag a link endpoint onto another port/center (same or other device). */
+/** Drag a selected link’s end onto another port/center (same or other device). */
 function onEdgeUpdate({ edge, connection }) {
   if (!editing.value || !edge?.id || !connection?.source || !connection?.target) return
   if (connection.source === connection.target) {
@@ -778,7 +846,6 @@ function onEdgeUpdate({ edge, connection }) {
   targetIface = ifaceByDev[newTgtDev] || null
 
   const devicesChanged = newSrcDev !== oldSrcDev || newTgtDev !== oldTgtDev
-  const needsIface = !sourceIface || !targetIface
 
   edges.value = edges.value.map((e) => {
     if (e.id !== edge.id) return e
@@ -789,6 +856,7 @@ function onEdgeUpdate({ edge, connection }) {
       target: nextTarget,
       sourceHandle: nextSrcH,
       targetHandle: nextTgtH,
+      selected: true,
       data: {
         ...e.data,
         attachSource: attachModeFromChoice(inferAttachFromHandle(nextSrcH), nextSrcH),
@@ -808,9 +876,11 @@ function onEdgeUpdate({ edge, connection }) {
       },
     }
   })
+  selectedEdgeId.value = edge.id
   dirty.value = true
 
-  if (devicesChanged || needsIface) {
+  // Canvas reattach is enough on the same devices; iface dialog only when device set changes.
+  if (devicesChanged) {
     sourceAttach.value = inferAttachFromHandle(nextSrcH)
     targetAttach.value = inferAttachFromHandle(nextTgtH)
     pendingConnect.value = { sourceHandle: nextSrcH, targetHandle: nextTgtH }
@@ -932,6 +1002,7 @@ async function deleteLink() {
     return
   }
   edges.value = edges.value.filter((e) => e.id !== id)
+  if (selectedEdgeId.value === id) selectedEdgeId.value = null
   dirty.value = true
   createGuardOpen.value = false
   createOpen.value = false
@@ -940,6 +1011,12 @@ async function deleteLink() {
   pickB.value = null
   createFromDevice.value = null
   createToDevice.value = null
+}
+
+async function deleteSelectedLink() {
+  if (!selectedEdgeId.value || !editing.value) return
+  editingEdgeId.value = selectedEdgeId.value
+  await deleteLink()
 }
 
 function persist() {
@@ -977,13 +1054,20 @@ function persist() {
 
 watch(editing, (on) => {
   selectedNodeId.value = null
+  selectedEdgeId.value = null
   nodes.value = nodes.value.map((n) => ({
     ...n,
     draggable: on,
-    selectable: on,
+    selectable: true,
+    selected: false,
     data: { ...n.data, editing: on, selected: false },
   }))
-  edges.value = edges.value.map((e) => ({ ...e, selectable: on, updatable: on }))
+  edges.value = edges.value.map((e) => ({
+    ...e,
+    selectable: true,
+    selected: false,
+    updatable: on,
+  }))
 })
 
 onMounted(() => {
@@ -1065,9 +1149,8 @@ onUnmounted(() => {
         <ul>
           <li>View mode is read-only. Edit mode needs operator or admin.</li>
           <li>Adding a device does not import inventory cables.</li>
-          <li>Drag the card to move; SE corner to resize. Select a device to add/move/delete edge connection points.</li>
-          <li>Per end: set Center / Nearest edge / a port in the link dialog. Drag a link endpoint onto another port or center to reattach.</li>
-          <li>Click a link to change interfaces or delete (map edge only). Save is Factum2 DB only.</li>
+          <li>Select a device for ports/resize; select a link to show end points — drag an end to reattach (iface dialog only if devices change).</li>
+          <li>Right sidebar shows selection details. Save writes Factum2 DB only.</li>
         </ul>
       </InfoPopover>
     </div>
@@ -1085,43 +1168,150 @@ onUnmounted(() => {
       </UFormField>
       <UButton label="Add" size="sm" @click="addDevice" />
       <p class="text-sm text-muted self-center m-0">
-        Select a device: + adds a port; drag port to move; hover port for delete. Drag a link end to reattach.
+        Click a link to select it, then drag an end point. Select a device: + / drag ports; hover to delete.
       </p>
     </div>
 
     <div v-if="error" class="text-error text-sm">{{ error }}</div>
-    <div class="min-h-0 flex-1 rounded border border-default overflow-hidden relative">
-      <VueFlow
-        ref="flowRef"
-        v-model:nodes="nodes"
-        v-model:edges="edges"
-        :node-types="nodeTypes"
-        :edge-types="edgeTypes"
-        :nodes-draggable="editing"
-        :nodes-connectable="editing"
-        :connection-mode="ConnectionMode.Loose"
-        :connection-radius="36"
-        :edges-updatable="editing"
-        :elements-selectable="editing"
-        fit-view-on-init
-        @nodes-change="onNodesChange"
-        @connect="onConnect"
-        @edge-click="onEdgeClick"
-        @edge-update="onEdgeUpdate"
-        @pane-click="selectNode(null)"
-      >
-        <Background />
-        <Controls />
-      </VueFlow>
-      <div v-if="loading" class="absolute inset-0 flex items-center justify-center bg-default/60">
-        Loading…
+    <div class="min-h-0 flex-1 flex gap-0 overflow-hidden">
+      <div class="map-flow-shell relative min-w-0 min-h-0 flex-1 rounded border border-default overflow-hidden">
+        <VueFlow
+          ref="flowRef"
+          v-model:nodes="nodes"
+          v-model:edges="edges"
+          :node-types="nodeTypes"
+          :edge-types="edgeTypes"
+          :nodes-draggable="editing"
+          :nodes-connectable="editing"
+          :connection-mode="ConnectionMode.Loose"
+          :connection-radius="36"
+          :edges-updatable="editing"
+          :edge-updater-radius="10"
+          :elements-selectable="true"
+          fit-view-on-init
+          @nodes-change="onNodesChange"
+          @connect="onConnect"
+          @edge-click="onEdgeClick"
+          @edge-update="onEdgeUpdate"
+          @pane-click="clearCanvasSelection"
+        >
+          <Background />
+          <Controls />
+        </VueFlow>
+        <div v-if="loading" class="absolute inset-0 flex items-center justify-center bg-default/60">
+          Loading…
+        </div>
+        <div
+          v-else-if="!editing"
+          class="absolute top-2 right-2 rounded bg-default/90 px-2 py-1 text-xs text-muted"
+        >
+          View only
+        </div>
       </div>
-      <div
-        v-else-if="!editing"
-        class="absolute top-2 right-2 rounded bg-default/90 px-2 py-1 text-xs text-muted"
+
+      <aside
+        v-if="showSidebar"
+        class="relative flex shrink-0 flex-col overflow-hidden rounded border border-default bg-default"
+        :style="{ width: `${sidebarWidth}px` }"
       >
-        View only
-      </div>
+        <div
+          class="absolute inset-y-0 left-0 z-10 w-1.5 cursor-col-resize hover:bg-primary/30"
+          title="Drag to resize sidebar"
+          @pointerdown="startSidebarResize"
+        />
+        <div class="border-b border-default px-3 py-2 text-sm font-medium">
+          {{
+            selectedEdge
+              ? 'Connection'
+              : selectedNode
+                ? 'Device'
+                : 'Selection'
+          }}
+        </div>
+        <div class="min-h-0 flex-1 overflow-auto px-3 py-3 text-sm">
+          <template v-if="selectedNode">
+            <div class="font-medium truncate">{{ selectedNode.data?.label || selectedNode.id }}</div>
+            <dl class="mt-2 space-y-1 text-xs text-muted">
+              <div class="flex justify-between gap-2">
+                <dt>Device id</dt>
+                <dd>{{ selectedNode.data?.deviceId || '—' }}</dd>
+              </div>
+              <div class="flex justify-between gap-2">
+                <dt>Size</dt>
+                <dd>
+                  {{ Math.round(selectedNode.data?.width || DEFAULT_NODE_W) }}×{{
+                    Math.round(selectedNode.data?.height || DEFAULT_NODE_H)
+                  }}
+                </dd>
+              </div>
+              <div class="flex justify-between gap-2">
+                <dt>Ports</dt>
+                <dd>{{ (selectedNode.data?.ports || []).length }}</dd>
+              </div>
+              <div class="flex justify-between gap-2">
+                <dt>Status</dt>
+                <dd>{{ selectedNode.data?.live?.status?.state || '—' }}</dd>
+              </div>
+            </dl>
+            <p v-if="editing" class="mt-3 text-xs text-muted">
+              On the card: + adds a port, drag a port to move, hover for delete. SE corner resizes.
+            </p>
+          </template>
+
+          <template v-else-if="selectedEdge">
+            <div class="font-medium break-words">
+              {{ selectedEdge.data?.label || selectedEdge.id }}
+            </div>
+            <dl class="mt-2 space-y-1 text-xs text-muted">
+              <div class="flex justify-between gap-2">
+                <dt>From</dt>
+                <dd class="truncate">{{ nodeLabel(selectedEdge.source) }}</dd>
+              </div>
+              <div class="flex justify-between gap-2">
+                <dt>To</dt>
+                <dd class="truncate">{{ nodeLabel(selectedEdge.target) }}</dd>
+              </div>
+              <div class="flex justify-between gap-2">
+                <dt>From attach</dt>
+                <dd>
+                  {{
+                    attachLabel(selectedEdge.sourceHandle, selectedEdge.data?.attachSource)
+                  }}
+                </dd>
+              </div>
+              <div class="flex justify-between gap-2">
+                <dt>To attach</dt>
+                <dd>
+                  {{
+                    attachLabel(selectedEdge.targetHandle, selectedEdge.data?.attachTarget)
+                  }}
+                </dd>
+              </div>
+            </dl>
+            <p v-if="editing" class="mt-3 text-xs text-muted">
+              Drag a green end point on the link to reattach. Interfaces dialog opens only if you
+              drop onto a different device.
+            </p>
+            <div v-if="editing" class="mt-3 flex flex-wrap gap-2">
+              <UButton size="xs" label="Edit interfaces" @click="openSelectedEdgeDialog" />
+              <UButton
+                size="xs"
+                color="error"
+                variant="ghost"
+                label="Delete link"
+                @click="deleteSelectedLink"
+              />
+            </div>
+          </template>
+
+          <template v-else>
+            <p class="text-xs text-muted m-0">
+              Select a device or connection on the map. This panel will hold details and later
+              editable fields.
+            </p>
+          </template>
+        </div>
+      </aside>
     </div>
 
     <UModal
@@ -1242,3 +1432,22 @@ onUnmounted(() => {
     </UModal>
   </div>
 </template>
+
+<style scoped>
+/* Selected link: visible end connector points (Vue Flow edge updaters). */
+.map-flow-shell :deep(.vue-flow__edgeupdater) {
+  fill: transparent;
+  stroke: transparent;
+  pointer-events: none;
+}
+.map-flow-shell :deep(.vue-flow__edge.selected .vue-flow__edgeupdater) {
+  fill: var(--ui-primary);
+  stroke: var(--ui-bg, #fff);
+  stroke-width: 2px;
+  pointer-events: all;
+  cursor: grab;
+}
+.map-flow-shell :deep(.vue-flow__edge.selected .vue-flow__edgeupdater:active) {
+  cursor: grabbing;
+}
+</style>
