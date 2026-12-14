@@ -72,6 +72,26 @@ const cardStyle = computed(() => {
   return style
 })
 
+const labelStyle = computed(() => {
+  const style = {}
+  const fam = (props.data?.fontFamily || '').trim()
+  if (fam) style.fontFamily = fam
+  const size = Number(props.data?.fontSize)
+  if (Number.isFinite(size) && size > 0) style.fontSize = `${size}px`
+  if (props.data?.fontBold) style.fontWeight = '700'
+  else style.fontWeight = '500'
+  if (props.data?.fontItalic) style.fontStyle = 'italic'
+  const fc = (props.data?.fontColor || '').trim()
+  if (fc) style.color = fc
+  const bg = (props.data?.textBgColor || '').trim()
+  if (bg) {
+    style.backgroundColor = bg
+    style.borderRadius = '2px'
+    style.padding = '0 2px'
+  }
+  return style
+})
+
 const sideHandleClass =
   '!bg-primary !w-2.5 !h-2.5 !border-2 !border-default !z-20'
 
@@ -354,7 +374,7 @@ function onDeleteDevice(ev) {
     />
 
     <div class="relative z-0 pr-1 overflow-hidden h-full pointer-events-none">
-      <div class="whitespace-nowrap font-medium truncate">
+      <div class="whitespace-nowrap font-medium truncate" :style="labelStyle">
         {{ data.label || 'Device' }}
       </div>
       <div v-if="badge.text" class="text-[11px] mt-0.5" :class="badge.className">

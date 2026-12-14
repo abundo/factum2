@@ -44,6 +44,13 @@ type NodeData struct {
 	StrokeColor string `json:"strokeColor,omitempty"`
 	// StrokeStyle: solid | dotted (device border).
 	StrokeStyle string `json:"strokeStyle,omitempty"`
+	// Label typography (device name text).
+	FontFamily  string  `json:"fontFamily,omitempty"`
+	FontSize    float64 `json:"fontSize,omitempty"`
+	FontBold    bool    `json:"fontBold,omitempty"`
+	FontItalic  bool    `json:"fontItalic,omitempty"`
+	FontColor   string  `json:"fontColor,omitempty"`
+	TextBgColor string  `json:"textBgColor,omitempty"`
 }
 
 // NodePort is a user-placed connection point on a device box edge.
@@ -72,6 +79,13 @@ type Edge struct {
 	StrokeColor string `json:"strokeColor,omitempty"`
 	// StrokeStyle: solid | dotted (connector line).
 	StrokeStyle string `json:"strokeStyle,omitempty"`
+	// Label typography (connector label / live text).
+	FontFamily  string  `json:"fontFamily,omitempty"`
+	FontSize    float64 `json:"fontSize,omitempty"`
+	FontBold    bool    `json:"fontBold,omitempty"`
+	FontItalic  bool    `json:"fontItalic,omitempty"`
+	FontColor   string  `json:"fontColor,omitempty"`
+	TextBgColor string  `json:"textBgColor,omitempty"`
 }
 
 type EdgeBindSet struct {

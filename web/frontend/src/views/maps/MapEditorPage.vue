@@ -11,6 +11,7 @@ import { getConnectionPair } from '@/api/connections'
 import { getDevices } from '@/api/devices'
 import { getMap, getMapState, saveMap } from '@/api/maps'
 import BidirectionalLinkEdge from '@/components/maps/BidirectionalLinkEdge.vue'
+import MapColorSwatch from '@/components/maps/MapColorSwatch.vue'
 import MapDeviceNode from '@/components/maps/MapDeviceNode.vue'
 import { useConfirm } from '@/composables/useConfirm'
 import { confirmDiscard, useFormGuard, useUnsaved } from '@/composables/useFormGuard'
@@ -72,9 +73,24 @@ const selectedEdgeId = ref(null)
 const sidebarWidth = ref(280)
 const SIDEBAR_MIN = 220
 const SIDEBAR_MAX = 480
+/** Live preview while dragging a link end: { edgeId, which, x, y } in flow coords. */
+const edgeEndDrag = ref(null)
 
 const DEFAULT_NODE_W = 160
 const DEFAULT_NODE_H = 72
+
+const FONT_FAMILY_ITEMS = [
+  { label: 'Default', value: '' },
+  { label: 'Sans', value: 'ui-sans-serif, system-ui, sans-serif' },
+  { label: 'Serif', value: 'ui-serif, Georgia, Cambria, serif' },
+  { label: 'Mono', value: 'ui-monospace, SFMono-Regular, Menlo, monospace' },
+  { label: 'Display', value: 'Georgia, "Times New Roman", serif' },
+]
+
+const FONT_SIZE_ITEMS = [10, 11, 12, 13, 14, 16, 18, 20].map((n) => ({
+  label: `${n}px`,
+  value: n,
+}))
 
 const selectedNode = computed(() => nodes.value.find((n) => n.id === selectedNodeId.value) || null)
 const selectedEdge = computed(() => edges.value.find((e) => e.id === selectedEdgeId.value) || null)
@@ -115,6 +131,38 @@ function setSelectedNodeStyle(field, value) {
 function setSelectedEdgeStyle(field, value) {
   const id = selectedEdgeId.value
   if (!id || !editing.value) return
+  const v = typeof value === 'string' ? value.trim() : value
+  patchEdge(id, { [field]: v || undefined })
+}
+
+function setSelectedNodeFont(field, value) {
+  const id = selectedNodeId.value
+  if (!id || !editing.value) return
+  if (field === 'fontBold' || field === 'fontItalic') {
+    patchNode(id, { [field]: !!value })
+    return
+  }
+  if (field === 'fontSize') {
+    const n = Number(value)
+    patchNode(id, { fontSize: Number.isFinite(n) && n > 0 ? n : undefined })
+    return
+  }
+  const v = typeof value === 'string' ? value.trim() : value
+  patchNode(id, { [field]: v || undefined })
+}
+
+function setSelectedEdgeFont(field, value) {
+  const id = selectedEdgeId.value
+  if (!id || !editing.value) return
+  if (field === 'fontBold' || field === 'fontItalic') {
+    patchEdge(id, { [field]: !!value })
+    return
+  }
+  if (field === 'fontSize') {
+    const n = Number(value)
+    patchEdge(id, { fontSize: Number.isFinite(n) && n > 0 ? n : undefined })
+    return
+  }
   const v = typeof value === 'string' ? value.trim() : value
   patchEdge(id, { [field]: v || undefined })
 }
@@ -218,10 +266,37 @@ function onNodeResized() {
   dirty.value = true
 }
 
+function clientToFlow(clientX, clientY) {
+  const api = flowRef.value
+  if (typeof api?.screenToFlowCoordinate === 'function') {
+    return api.screenToFlowCoordinate({ x: clientX, y: clientY })
+  }
+  return { x: clientX, y: clientY }
+}
+
+function handleFlowPoint(nodeId, handleId) {
+  if (!nodeId) return null
+  if (handleId === 'body') {
+    const node = nodes.value.find((n) => n.id === nodeId)
+    if (!node) return null
+    const w = node.dimensions?.width || node.width || node.data?.width || DEFAULT_NODE_W
+    const h = node.dimensions?.height || node.height || node.data?.height || DEFAULT_NODE_H
+    const x = node.computedPosition?.x ?? node.position?.x ?? 0
+    const y = node.computedPosition?.y ?? node.position?.y ?? 0
+    return { x: x + w / 2, y: y + h / 2 }
+  }
+  const el = document.querySelector(
+    `.map-flow-shell .vue-flow__handle[data-nodeid="${CSS.escape(nodeId)}"][data-handleid="${CSS.escape(handleId || '')}"]`,
+  )
+  if (!el) return null
+  const box = el.getBoundingClientRect()
+  return clientToFlow(box.left + box.width / 2, box.top + box.height / 2)
+}
+
 /**
  * Custom HTML end grips (EdgeLabelRenderer) sit above nodes; Vue Flow's SVG
  * edge-updaters sit under the node DOM and vanish for center-attached ends.
- * Drag a grip, drop on any handle (port / side / body).
+ * Drag a grip, drop on any handle (port / side / body). Line follows pointer live.
  */
 function startEdgeEndDrag(edgeId, which, ev) {
   if (!editing.value || !edgeId || (which !== 'source' && which !== 'target')) return
@@ -237,8 +312,16 @@ function startEdgeEndDrag(edgeId, which, ev) {
   document.body.style.cursor = 'grabbing'
   if (grip) grip.style.pointerEvents = 'none'
 
-  const onMove = () => {
-    /* drop target resolved on up via elementFromPoint */
+  const updatePreview = (clientX, clientY) => {
+    const hit = findHandleAtPoint(clientX, clientY)
+    const snapped = hit ? handleFlowPoint(hit.nodeId, hit.handleId) : null
+    const pt = snapped || clientToFlow(clientX, clientY)
+    edgeEndDrag.value = { edgeId, which, x: pt.x, y: pt.y }
+  }
+  updatePreview(ev.clientX, ev.clientY)
+
+  const onMove = (e) => {
+    updatePreview(e.clientX, e.clientY)
   }
 
   const onUp = (e) => {
@@ -252,6 +335,7 @@ function startEdgeEndDrag(edgeId, which, ev) {
     window.removeEventListener('pointermove', onMove)
     window.removeEventListener('pointerup', onUp)
     window.removeEventListener('pointercancel', onUp)
+    edgeEndDrag.value = null
 
     const hit = findHandleAtPoint(e.clientX, e.clientY)
     if (!hit) {
@@ -323,8 +407,12 @@ provide('mapEditor', {
   canDeletePort,
   onNodeResized,
   startEdgeEndDrag,
-  deleteDevice: deleteSelectedDevice,
+  // Resolved at click time (defined later in this module).
+  deleteDevice: () => deleteSelectedDevice(),
   isEditing: () => editing.value,
+  // Ref so edge components track live preview updates.
+  edgeEndDrag,
+  getEdgeEndDrag: () => edgeEndDrag.value,
 })
 
 const linkDialogTitle = computed(() => (editingEdgeId.value ? 'Edit map link' : 'New map link'))
@@ -634,6 +722,12 @@ function applyDocument(doc) {
         fillColor: n.data?.fillColor || '',
         strokeColor: n.data?.strokeColor || '',
         strokeStyle: n.data?.strokeStyle === 'dotted' ? 'dotted' : 'solid',
+        fontFamily: n.data?.fontFamily || '',
+        fontSize: Number(n.data?.fontSize) || 0,
+        fontBold: !!n.data?.fontBold,
+        fontItalic: !!n.data?.fontItalic,
+        fontColor: n.data?.fontColor || '',
+        textBgColor: n.data?.textBgColor || '',
         editing: editing.value,
         selected: false,
         live: liveState.value?.nodes?.[n.id] || null,
@@ -681,6 +775,12 @@ function applyDocument(doc) {
         attach: center ? 'center' : 'side',
         strokeColor: e.strokeColor || '',
         strokeStyle: e.strokeStyle === 'dotted' ? 'dotted' : 'solid',
+        fontFamily: e.fontFamily || '',
+        fontSize: Number(e.fontSize) || 0,
+        fontBold: !!e.fontBold,
+        fontItalic: !!e.fontItalic,
+        fontColor: e.fontColor || '',
+        textBgColor: e.textBgColor || '',
         editing: editing.value,
         live: liveState.value?.edges?.[e.id] || null,
       },
@@ -767,6 +867,12 @@ function buildDocument() {
         fillColor: n.data.fillColor || undefined,
         strokeColor: n.data.strokeColor || undefined,
         strokeStyle: n.data.strokeStyle === 'dotted' ? 'dotted' : undefined,
+        fontFamily: n.data.fontFamily || undefined,
+        fontSize: n.data.fontSize || undefined,
+        fontBold: n.data.fontBold || undefined,
+        fontItalic: n.data.fontItalic || undefined,
+        fontColor: n.data.fontColor || undefined,
+        textBgColor: n.data.textBgColor || undefined,
       },
     })),
     edges: edges.value.map((e) => ({
@@ -785,6 +891,12 @@ function buildDocument() {
       label: e.data?.label,
       strokeColor: e.data?.strokeColor || undefined,
       strokeStyle: e.data?.strokeStyle === 'dotted' ? 'dotted' : undefined,
+      fontFamily: e.data?.fontFamily || undefined,
+      fontSize: e.data?.fontSize || undefined,
+      fontBold: e.data?.fontBold || undefined,
+      fontItalic: e.data?.fontItalic || undefined,
+      fontColor: e.data?.fontColor || undefined,
+      textBgColor: e.data?.textBgColor || undefined,
     })),
     layers: mapRow.value?.document?.layers || [
       { id: 'traffic', kind: 'utilization', enabled: true },
@@ -1125,6 +1237,12 @@ function saveCreate() {
       live: prev.live || null,
       strokeColor: prev.strokeColor || '',
       strokeStyle: prev.strokeStyle === 'dotted' ? 'dotted' : 'solid',
+      fontFamily: prev.fontFamily || '',
+      fontSize: prev.fontSize || 0,
+      fontBold: !!prev.fontBold,
+      fontItalic: !!prev.fontItalic,
+      fontColor: prev.fontColor || '',
+      textBgColor: prev.textBgColor || '',
     }
     edges.value = edges.value.map((e) => (e.id === exceptId ? next : e))
   } else {
@@ -1431,38 +1549,18 @@ onUnmounted(() => {
             </dl>
             <div v-if="editing" class="mt-4 space-y-3 border-t border-default pt-3">
               <UFormField label="Background color">
-                <div class="flex items-center gap-2">
-                  <input
-                    type="color"
-                    class="h-8 w-10 cursor-pointer rounded border border-default bg-transparent p-0.5"
-                    :value="selectedNode.data?.fillColor || '#ffffff'"
-                    @input="setSelectedNodeStyle('fillColor', $event.target.value)"
-                  />
-                  <UButton
-                    size="xs"
-                    variant="ghost"
-                    color="neutral"
-                    label="Clear"
-                    @click="setSelectedNodeStyle('fillColor', '')"
-                  />
-                </div>
+                <MapColorSwatch
+                  :model-value="selectedNode.data?.fillColor || ''"
+                  fallback="#ffffff"
+                  @update:model-value="setSelectedNodeStyle('fillColor', $event)"
+                />
               </UFormField>
               <UFormField label="Line color">
-                <div class="flex items-center gap-2">
-                  <input
-                    type="color"
-                    class="h-8 w-10 cursor-pointer rounded border border-default bg-transparent p-0.5"
-                    :value="selectedNode.data?.strokeColor || '#64748b'"
-                    @input="setSelectedNodeStyle('strokeColor', $event.target.value)"
-                  />
-                  <UButton
-                    size="xs"
-                    variant="ghost"
-                    color="neutral"
-                    label="Clear"
-                    @click="setSelectedNodeStyle('strokeColor', '')"
-                  />
-                </div>
+                <MapColorSwatch
+                  :model-value="selectedNode.data?.strokeColor || ''"
+                  fallback="#64748b"
+                  @update:model-value="setSelectedNodeStyle('strokeColor', $event)"
+                />
               </UFormField>
               <UFormField label="Line type">
                 <USelect
@@ -1473,6 +1571,52 @@ onUnmounted(() => {
                   ]"
                   class="w-full"
                   @update:model-value="setSelectedNodeStyle('strokeStyle', $event)"
+                />
+              </UFormField>
+              <UFormField label="Font family">
+                <USelect
+                  :model-value="selectedNode.data?.fontFamily || ''"
+                  :items="FONT_FAMILY_ITEMS"
+                  class="w-full"
+                  @update:model-value="setSelectedNodeFont('fontFamily', $event)"
+                />
+              </UFormField>
+              <UFormField label="Font size">
+                <USelect
+                  :model-value="selectedNode.data?.fontSize || 12"
+                  :items="FONT_SIZE_ITEMS"
+                  class="w-full"
+                  @update:model-value="setSelectedNodeFont('fontSize', $event)"
+                />
+              </UFormField>
+              <div class="flex flex-wrap gap-2">
+                <UButton
+                  size="xs"
+                  :variant="selectedNode.data?.fontBold ? 'solid' : 'outline'"
+                  color="neutral"
+                  label="Bold"
+                  @click="setSelectedNodeFont('fontBold', !selectedNode.data?.fontBold)"
+                />
+                <UButton
+                  size="xs"
+                  :variant="selectedNode.data?.fontItalic ? 'solid' : 'outline'"
+                  color="neutral"
+                  label="Italic"
+                  @click="setSelectedNodeFont('fontItalic', !selectedNode.data?.fontItalic)"
+                />
+              </div>
+              <UFormField label="Font color">
+                <MapColorSwatch
+                  :model-value="selectedNode.data?.fontColor || ''"
+                  fallback="#0f172a"
+                  @update:model-value="setSelectedNodeFont('fontColor', $event)"
+                />
+              </UFormField>
+              <UFormField label="Text background">
+                <MapColorSwatch
+                  :model-value="selectedNode.data?.textBgColor || ''"
+                  fallback="#ffffff"
+                  @update:model-value="setSelectedNodeFont('textBgColor', $event)"
                 />
               </UFormField>
             </div>
@@ -1524,21 +1668,11 @@ onUnmounted(() => {
             </dl>
             <div v-if="editing" class="mt-4 space-y-3 border-t border-default pt-3">
               <UFormField label="Line color">
-                <div class="flex items-center gap-2">
-                  <input
-                    type="color"
-                    class="h-8 w-10 cursor-pointer rounded border border-default bg-transparent p-0.5"
-                    :value="selectedEdge.data?.strokeColor || '#6366f1'"
-                    @input="setSelectedEdgeStyle('strokeColor', $event.target.value)"
-                  />
-                  <UButton
-                    size="xs"
-                    variant="ghost"
-                    color="neutral"
-                    label="Clear"
-                    @click="setSelectedEdgeStyle('strokeColor', '')"
-                  />
-                </div>
+                <MapColorSwatch
+                  :model-value="selectedEdge.data?.strokeColor || ''"
+                  fallback="#6366f1"
+                  @update:model-value="setSelectedEdgeStyle('strokeColor', $event)"
+                />
               </UFormField>
               <UFormField label="Line type">
                 <USelect
@@ -1549,6 +1683,52 @@ onUnmounted(() => {
                   ]"
                   class="w-full"
                   @update:model-value="setSelectedEdgeStyle('strokeStyle', $event)"
+                />
+              </UFormField>
+              <UFormField label="Font family">
+                <USelect
+                  :model-value="selectedEdge.data?.fontFamily || ''"
+                  :items="FONT_FAMILY_ITEMS"
+                  class="w-full"
+                  @update:model-value="setSelectedEdgeFont('fontFamily', $event)"
+                />
+              </UFormField>
+              <UFormField label="Font size">
+                <USelect
+                  :model-value="selectedEdge.data?.fontSize || 12"
+                  :items="FONT_SIZE_ITEMS"
+                  class="w-full"
+                  @update:model-value="setSelectedEdgeFont('fontSize', $event)"
+                />
+              </UFormField>
+              <div class="flex flex-wrap gap-2">
+                <UButton
+                  size="xs"
+                  :variant="selectedEdge.data?.fontBold ? 'solid' : 'outline'"
+                  color="neutral"
+                  label="Bold"
+                  @click="setSelectedEdgeFont('fontBold', !selectedEdge.data?.fontBold)"
+                />
+                <UButton
+                  size="xs"
+                  :variant="selectedEdge.data?.fontItalic ? 'solid' : 'outline'"
+                  color="neutral"
+                  label="Italic"
+                  @click="setSelectedEdgeFont('fontItalic', !selectedEdge.data?.fontItalic)"
+                />
+              </div>
+              <UFormField label="Font color">
+                <MapColorSwatch
+                  :model-value="selectedEdge.data?.fontColor || ''"
+                  fallback="#64748b"
+                  @update:model-value="setSelectedEdgeFont('fontColor', $event)"
+                />
+              </UFormField>
+              <UFormField label="Text background">
+                <MapColorSwatch
+                  :model-value="selectedEdge.data?.textBgColor || ''"
+                  fallback="#ffffff"
+                  @update:model-value="setSelectedEdgeFont('textBgColor', $event)"
                 />
               </UFormField>
             </div>

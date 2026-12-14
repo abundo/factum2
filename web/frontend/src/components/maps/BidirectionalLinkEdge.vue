@@ -35,6 +35,13 @@ function isBodyHandle(id) {
   return id === 'body'
 }
 
+const dragPreview = computed(() => {
+  // Prefer the provided ref so Vue tracks pointer moves.
+  const d = editor?.edgeEndDrag?.value ?? editor?.getEdgeEndDrag?.()
+  if (!d || d.edgeId !== props.id) return null
+  return d
+})
+
 const endpoints = computed(() => {
   let sourceX = props.sourceX
   let sourceY = props.sourceY
@@ -54,11 +61,24 @@ const endpoints = computed(() => {
       targetY = c.y
     }
   }
+  const drag = dragPreview.value
+  if (drag) {
+    if (drag.which === 'source') {
+      sourceX = drag.x
+      sourceY = drag.y
+    } else if (drag.which === 'target') {
+      targetX = drag.x
+      targetY = drag.y
+    }
+  }
   return { sourceX, sourceY, targetX, targetY }
 })
 
 const path = computed(() => {
   const { sourceX, sourceY, targetX, targetY } = endpoints.value
+  if (dragPreview.value) {
+    return getStraightPath({ sourceX, sourceY, targetX, targetY })
+  }
   const bothBody =
     (isBodyHandle(props.sourceHandleId) || props.data?.attachSource === 'center') &&
     (isBodyHandle(props.targetHandleId) || props.data?.attachTarget === 'center')
@@ -82,7 +102,7 @@ const labelY = computed(() => path.value[2])
 const fwd = computed(() => props.data?.live?.sourceToTarget || null)
 const rev = computed(() => props.data?.live?.targetToSource || null)
 const editing = computed(() => !!props.data?.editing || !!editor?.isEditing?.())
-const showEndGrips = computed(() => props.selected && editing.value)
+const showEndGrips = computed(() => props.selected && editing.value && !dragPreview.value)
 
 const strokeColor = computed(() => {
   if (props.data?.strokeColor) return props.data.strokeColor
@@ -95,7 +115,7 @@ const lineStyle = computed(() => {
   return {
     ...props.style,
     stroke: strokeColor.value,
-    strokeWidth: props.selected ? 3.5 : 2.5,
+    strokeWidth: props.selected || dragPreview.value ? 3.5 : 2.5,
     strokeDasharray: dotted ? '5 4' : dashFor(sample),
     opacity: opacityFor(sample),
   }
@@ -109,6 +129,24 @@ const label = computed(() => {
   if (b) parts.push(b)
   if (parts.length) return parts.join(' · ')
   return props.data?.label || ''
+})
+
+const labelStyle = computed(() => {
+  const style = {
+    position: 'absolute',
+    transform: `translate(-50%, -50%) translate(${labelX.value}px, ${labelY.value}px)`,
+  }
+  const fam = (props.data?.fontFamily || '').trim()
+  if (fam) style.fontFamily = fam
+  const size = Number(props.data?.fontSize)
+  if (Number.isFinite(size) && size > 0) style.fontSize = `${size}px`
+  if (props.data?.fontBold) style.fontWeight = '700'
+  if (props.data?.fontItalic) style.fontStyle = 'italic'
+  const fc = (props.data?.fontColor || '').trim()
+  if (fc) style.color = fc
+  const bg = (props.data?.textBgColor || '').trim()
+  if (bg) style.backgroundColor = bg
+  return style
 })
 
 function worseSample(a, b) {
@@ -185,17 +223,10 @@ function onEndPointerDown(which, ev) {
       <div
         v-if="label"
         class="nodrag nopan pointer-events-none rounded bg-default/90 px-1 text-xs text-muted"
-        :style="{
-          position: 'absolute',
-          transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
-        }"
+        :style="labelStyle"
       >
         {{ label }}
       </div>
-      <!--
-        HTML end grips sit above nodes (SVG edge-updaters sit under node DOM and
-        disappear for center-attached ends). Always show both ends when selected.
-      -->
       <div
         v-if="showEndGrips"
         class="nodrag nopan map-edge-end-grip"
@@ -218,6 +249,16 @@ function onEndPointerDown(which, ev) {
         }"
         @pointerdown.stop.prevent="onEndPointerDown('target', $event)"
       />
+      <!-- Floating grip follows pointer while dragging. -->
+      <div
+        v-if="dragPreview"
+        class="nodrag nopan map-edge-end-grip map-edge-end-grip--dragging"
+        :style="{
+          position: 'absolute',
+          transform: `translate(-50%, -50%) translate(${dragPreview.x}px, ${dragPreview.y}px)`,
+          zIndex: 1003,
+        }"
+      />
     </EdgeLabelRenderer>
   </g>
 </template>
@@ -233,7 +274,9 @@ function onEndPointerDown(which, ev) {
   cursor: grab;
   pointer-events: all;
 }
-.map-edge-end-grip:active {
+.map-edge-end-grip:active,
+.map-edge-end-grip--dragging {
   cursor: grabbing;
+  pointer-events: none;
 }
 </style>
