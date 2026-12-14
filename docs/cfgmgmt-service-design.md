@@ -13,13 +13,13 @@ product is still a follow-up.
 
 Related:
 
-| Piece | Where |
-| ----- | ----- |
-| Operator GUI | [user/config.md](user/config.md), [user/services.md](user/services.md) |
-| Tree architecture | [cfgmgmt-tree-objects.md](cfgmgmt-tree-objects.md) |
-| Product design | [cfgmgmt-service-definitions.md](cfgmgmt-service-definitions.md) |
-| Engine | `internal/cfgmgmt/` |
-| HTTP | `web/handler_config.go`, `web/handler_service.go` |
+| Piece             | Where                                                                  |
+| ----------------- | ---------------------------------------------------------------------- |
+| Operator GUI      | [user/config.md](user/config.md), [user/services.md](user/services.md) |
+| Tree architecture | [cfgmgmt-tree-objects.md](cfgmgmt-tree-objects.md)                     |
+| Product design    | [cfgmgmt-service-definitions.md](cfgmgmt-service-definitions.md)       |
+| Engine            | `internal/cfgmgmt/`                                                    |
+| HTTP              | `web/handler_config.go`, `web/handler_service.go`                      |
 
 ---
 
@@ -121,11 +121,11 @@ of the type.
 
 Example shapes (you create these; they are not shipped):
 
-| Product | `interfaces` | Typical fields |
-| ------- | ------------ | -------------- |
-| Point-to-point L2 | min=2 max=2 unique | service `bandwidth_mbps`; UNI `vlan` |
-| Multipoint L2 | min=0 max=0 | service `bandwidth_mbps`, `max_mac_addresses`; UNI `vlan`, `service_id` |
-| Internet / peering | min=0 max=0 | service prefix **lists** with `items.resource`; UNI `service_id` |
+| Product            | `interfaces`       | Typical fields                                                          |
+| ------------------ | ------------------ | ----------------------------------------------------------------------- |
+| Point-to-point L2  | min=2 max=2 unique | service `bandwidth_mbps`; UNI `vlan`                                    |
+| Multipoint L2      | min=0 max=0        | service `bandwidth_mbps`, `max_mac_addresses`; UNI `vlan`, `service_id` |
+| Internet / peering | min=0 max=0        | service prefix **lists** with `items.resource`; UNI `service_id`        |
 
 ---
 
@@ -156,9 +156,7 @@ mapping. There are no schema/roles JSON textareas.
       { "name": "bandwidth_mbps", "type": "int", "unit": "Mbps" }
     ]
   },
-  "connection_types": [
-    { "name": "nni-vlan", "sort_order": 0 }
-  ],
+  "connection_types": [{ "name": "nni-vlan", "sort_order": 0 }],
   "sync_source": "elan",
   "netbox_type": "vpls"
 }
@@ -168,11 +166,11 @@ The type is a catalog row, not a tree node. Creating it ensures
 `global/_catalog/cli/<Name>` exists. It does **not** create per-platform CLI
 objects.
 
-| Method | Path | Notes |
-| ------ | ---- | ----- |
-| GET/POST | `/api/config/service-types` | POST may include `connection_types` without ids. |
-| GET/PUT/DELETE | `/api/config/service-types/:id` | Any type may be renamed or deleted (`builtin` is unused). Delete **409** if any `services.service_type` equals the **current** name. Rename updates those rows and the `_catalog/cli/<old>` folder in the same transaction. |
-| PUT/GET | `/api/config/service-types/:id/connection-types/:ctid/image` | Write: 512KiB, PNG/WebP. Empty body clears. Read: `Content-Type` from the row + `X-Content-Type-Options: nosniff`. |
+| Method         | Path                                                         | Notes                                                                                                                                                                                                                       |
+| -------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET/POST       | `/api/config/service-types`                                  | POST may include `connection_types` without ids.                                                                                                                                                                            |
+| GET/PUT/DELETE | `/api/config/service-types/:id`                              | Any type may be renamed or deleted (`builtin` is unused). Delete **409** if any `services.service_type` equals the **current** name. Rename updates those rows and the `_catalog/cli/<old>` folder in the same transaction. |
+| PUT/GET        | `/api/config/service-types/:id/connection-types/:ctid/image` | Write: 512KiB, PNG/WebP. Empty body clears. Read: `Content-Type` from the row + `X-Content-Type-Options: nosniff`.                                                                                                          |
 
 ### FieldSchema
 
@@ -184,31 +182,31 @@ separately unique within `interfaces.fields`. `snpa` is accepted as an alias
 of `mac` and stored as `mac`. **No `regex` on definition strings** (regex
 stays on config-variable constraints). Nesting depth ≤ 8.
 
-| Field | Meaning |
-| ----- | ------- |
-| `name` | Key in `Service.Fields` / endpoint `Fields` and templates |
-| `type` | See table below |
-| `required` | Enforced on write (`ValidateServiceFields` / `ValidateEndpoints`). Empty interface fields still inherit a same-name service value at **render/push** |
-| `description` | Operator hint |
-| `min` / `max` | Inclusive. **int**: no bound if nil. **vlan**: default 1–4094. **list**: length bounds |
-| `unit` | int only; templates see `.FieldMeta.bandwidth_mbps.Unit` — not stored in the value |
-| `bool_true_label` / `bool_false_label` | Display; empty → Yes / No |
-| `enum` | `{label, value}[]`; required and unique `value`s when `type=enum` |
-| `items` | List element schema (`type=list` only; `items.type` must not be `list`) |
-| `resource` | Name of a `kind=resource` pool. Allowed on `prefix` / `ipv4_prefix` / `ipv6_prefix`, **including `items`**. Not on `type=list` itself. No existence check at definition save |
+| Field                                  | Meaning                                                                                                                                                                      |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`                                 | Key in `Service.Fields` / endpoint `Fields` and templates                                                                                                                    |
+| `type`                                 | See table below                                                                                                                                                              |
+| `required`                             | Enforced on write (`ValidateServiceFields` / `ValidateEndpoints`). Empty interface fields still inherit a same-name service value at **render/push**                         |
+| `description`                          | Operator hint                                                                                                                                                                |
+| `min` / `max`                          | Inclusive. **int**: no bound if nil. **vlan**: default 1–4094. **list**: length bounds                                                                                       |
+| `unit`                                 | int only; templates see `.FieldMeta.bandwidth_mbps.Unit` — not stored in the value                                                                                           |
+| `bool_true_label` / `bool_false_label` | Display; empty → Yes / No                                                                                                                                                    |
+| `enum`                                 | `{label, value}[]`; required and unique `value`s when `type=enum`                                                                                                            |
+| `items`                                | List element schema (`type=list` only; `items.type` must not be `list`)                                                                                                      |
+| `resource`                             | Name of a `kind=resource` pool. Allowed on `prefix` / `ipv4_prefix` / `ipv6_prefix`, **including `items`**. Not on `type=list` itself. No existence check at definition save |
 
-| Type | JSON | Notes |
-| ---- | ---- | ----- |
-| `string` | string | No regex |
-| `int` | number | Unit is metadata only |
-| `bool` | boolean | `false` is a value, not empty |
-| `enum` | string | Must match an `enum[].value` |
-| `vlan` | number | Bounds from min/max or 1–4094 |
-| `mac` | string | Stored canonical `aabb.ccdd.eeff`. Accepts colon/hyphen/Cisco/bare on write |
-| `ipv4` / `ipv6` / `ip` | string | `netip.ParseAddr`; family enforced for ipv4/ipv6 |
-| `ipv4_prefix` / `ipv6_prefix` / `prefix` | string | Stored `netip.ParsePrefix` then `Masked().String()`. Occupancy compares this form |
-| `service_id` | number (uint) | Commercial `services.id`. **`0` / omit / null = empty** for fill and required |
-| `list` | array | Each element checked against `items`. `[]` is a value, not empty |
+| Type                                     | JSON          | Notes                                                                             |
+| ---------------------------------------- | ------------- | --------------------------------------------------------------------------------- |
+| `string`                                 | string        | No regex                                                                          |
+| `int`                                    | number        | Unit is metadata only                                                             |
+| `bool`                                   | boolean       | `false` is a value, not empty                                                     |
+| `enum`                                   | string        | Must match an `enum[].value`                                                      |
+| `vlan`                                   | number        | Bounds from min/max or 1–4094                                                     |
+| `mac`                                    | string        | Stored canonical `aabb.ccdd.eeff`. Accepts colon/hyphen/Cisco/bare on write       |
+| `ipv4` / `ipv6` / `ip`                   | string        | `netip.ParseAddr`; family enforced for ipv4/ipv6                                  |
+| `ipv4_prefix` / `ipv6_prefix` / `prefix` | string        | Stored `netip.ParsePrefix` then `Masked().String()`. Occupancy compares this form |
+| `service_id`                             | number (uint) | Commercial `services.id`. **`0` / omit / null = empty** for fill and required     |
+| `list`                                   | array         | Each element checked against `items`. `[]` is a value, not empty                  |
 
 `service_numeric_id` (int) is copied to `.ServiceNumericID` when
 `PseudowireID` is unset.
@@ -216,7 +214,7 @@ stays on config-variable constraints). Nesting depth ≤ 8.
 ### Interfaces spec
 
 ```json
-{ "min": 2, "max": 2, "unique": true, "fields": [ { "name": "vlan", "type": "vlan", "required": true } ] }
+{ "min": 2, "max": 2, "unique": true, "fields": [{ "name": "vlan", "type": "vlan", "required": true }] }
 ```
 
 `Min >= 0`. If `Max > 0` then `Max >= Min`. Endpoint `Role` is always
@@ -263,12 +261,12 @@ picker always sends that category list. Stored value is the commercial
 
 `service_id` means three different things — do not overload them:
 
-| Key | Where | Meaning |
-| --- | ----- | ------- |
-| `service_id` | `models.Service` / list DTO | Commercial CN/CI **string** (`CN00012`) |
-| `service_id` | `ConfigScopeDTO` | Attach **pk** (`services.id`) |
-| `service_id` | `Fields` JSON, type `service_id` | Commercial **pk** (uint) |
-| `attach` | `ConfigScopeDTO.Attach` | Insert a **new** technical row |
+| Key          | Where                            | Meaning                                 |
+| ------------ | -------------------------------- | --------------------------------------- |
+| `service_id` | `models.Service` / list DTO      | Commercial CN/CI **string** (`CN00012`) |
+| `service_id` | `ConfigScopeDTO`                 | Attach **pk** (`services.id`)           |
+| `service_id` | `Fields` JSON, type `service_id` | Commercial **pk** (uint)                |
+| `attach`     | `ConfigScopeDTO.Attach`          | Insert a **new** technical row          |
 
 **Same-row realize** (typical point-to-point on an existing CN):
 
@@ -357,12 +355,12 @@ tree hides `_catalog`; rows are still stored at
 }
 ```
 
-| Field | Rule |
-| ----- | ---- |
-| `platform` | Lower-cased NetBox platform: `eos`, `ios-xr`, `sros`, `sros-md`, `vrp`, `ciscosmb`. Unique per type for translation objects. |
-| `payload_kind` | Default `cli`. `netconf` / `restconf` can be stored and previewed; **push requires `cli`**. |
-| `service_type_id` | Set for translation. Empty/zero = baseline CLI (applies when the object's **parent** is on the device ancestor chain). |
-| Context | Pattern language: `interface <name>`, `router bgp <as>` (not raw RE2). Empty / `global` = no wrap. When `enter` is set: one enter, remove, add, exit. `RemoveAtRoot` = remove unwrapped, then wrapped add. |
+| Field             | Rule                                                                                                                                                                                                       |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `platform`        | Lower-cased NetBox platform: `eos`, `ios-xr`, `sros`, `sros-md`, `vrp`, `ciscosmb`. Unique per type for translation objects.                                                                               |
+| `payload_kind`    | Default `cli`. `netconf` / `restconf` can be stored and previewed; **push requires `cli`**.                                                                                                                |
+| `service_type_id` | Set for translation. Empty/zero = baseline CLI (applies when the object's **parent** is on the device ancestor chain).                                                                                     |
+| Context           | Pattern language: `interface <name>`, `router bgp <as>` (not raw RE2). Empty / `global` = no wrap. When `enter` is set: one enter, remove, add, exit. `RemoveAtRoot` = remove unwrapped, then wrapped add. |
 
 Do **not** put golden/baseline CLI under `_catalog`. `_catalog` is a child of
 `global` but is **not** an ancestor of a PE under a site. Global baseline CLI
@@ -378,13 +376,13 @@ map keys render empty — guard with `{{ if }}` or `isset`. Output is split on
 newlines; blank lines are dropped. C-like expressions: `.Others[0].NeighborIP`,
 `.Current.Fields.vlan`, `.X == .Y`, ternary `.Vars.mtu ? .Vars.mtu : 9100`.
 
-| Func | Use |
-| ---- | --- |
-| `join` | `{{ join(",", list) }}` |
-| `include` | `{{ include "macro-name" }}` — `ConfigMacro`, nested at most 8 |
-| `eq` / `ne` | `eq(a, b)` via `fmt.Sprint`; prefer `==` / `!=` |
-| `sdpid` | `{{ sdpid(.Others[0].NeighborIP) }}` — SR OS SDP from neighbor last octet. Errors on empty/non-IPv4 |
-| `macColon` / `macHyphen` / `macCisco` | MAC display forms |
+| Func                                  | Use                                                                                                 |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `join`                                | `{{ join(",", list) }}`                                                                             |
+| `include`                             | `{{ include "macro-name" }}` — `ConfigMacro`, nested at most 8                                      |
+| `eq` / `ne`                           | `eq(a, b)` via `fmt.Sprint`; prefer `==` / `!=`                                                     |
+| `sdpid`                               | `{{ sdpid(.Others[0].NeighborIP) }}` — SR OS SDP from neighbor last octet. Errors on empty/non-IPv4 |
+| `macColon` / `macHyphen` / `macCisco` | MAC display forms                                                                                   |
 
 **Cleanup contract** (generic push, several endpoints on one device):
 
@@ -406,7 +404,7 @@ There is no `.Remote`, `.LocalVLAN`, `.PeerLocal*`, `.SDPID` field, or
 .Fields             map[string]any    Service.Fields
 .FieldMeta          map[string]FieldMeta
 .Vars               map[string]any    resolved config variables
-.Device             DCIMDevice
+.Device             DCIMDevice        includes .ConfigContext, the rendered NetBox config context
 .Interface          DCIMInterface
 .LocalIface         string            Interface.Name
 .Current            RenderEndpoint    this UNI (after same-name fill)
@@ -540,14 +538,14 @@ attach-only; Detach never deletes the DCIM row.
 
 ## Config variables vs service fields vs endpoint fields
 
-| Data | Lives on | Template | When to use |
-| ---- | -------- | -------- | ----------- |
-| Config variable | Parameter object | `.Vars.name` | Inherited (global → site → device → interface) |
-| Service field | `Service.Fields` / definition `schema` | `.Fields.name` | One value for the instance |
-| Interface field | `ServiceEndpoint.Fields` / `interfaces.fields` | `.Current.Fields.vlan` (filled from same-name service field if empty) | Varies per UNI |
-| Connection type | `services.connection_type_id` | `.ConnectionType` | One choice per instance |
-| Prefix pool | `kind=resource` CIDR list | value already in `.Fields` / `.Current.Fields` after Allocate | Named pool on the UNI’s ancestor chain |
-| Inventory | Device / interface row | `.Device` / `.Interface` / `.LocalIface` | Already in DCIM |
+| Data            | Lives on                                       | Template                                                              | When to use                                    |
+| --------------- | ---------------------------------------------- | --------------------------------------------------------------------- | ---------------------------------------------- |
+| Config variable | Parameter object                               | `.Vars.name`                                                          | Inherited (global → site → device → interface) |
+| Service field   | `Service.Fields` / definition `schema`         | `.Fields.name`                                                        | One value for the instance                     |
+| Interface field | `ServiceEndpoint.Fields` / `interfaces.fields` | `.Current.Fields.vlan` (filled from same-name service field if empty) | Varies per UNI                                 |
+| Connection type | `services.connection_type_id`                  | `.ConnectionType`                                                     | One choice per instance                        |
+| Prefix pool     | `kind=resource` CIDR list                      | value already in `.Fields` / `.Current.Fields` after Allocate         | Named pool on the UNI’s ancestor chain         |
+| Inventory       | Device / interface row                         | `.Device` / `.Interface` / `.LocalIface`                              | Already in DCIM                                |
 
 ---
 
@@ -580,32 +578,32 @@ When the CLI cannot express the service, that is a **driver** gap
 
 ## API map
 
-| Method | Path | Purpose |
-| ------ | ---- | ------- |
-| GET/POST | `/api/config/scopes` | List / create tree nodes (`kind`: folder, site, location, device, parameter, cli, service, resource, …) |
-| PUT/DELETE | `/api/config/scopes/:id` | Update / delete (service default = detach; device uses `/detach`) |
-| POST | `/api/config/scopes/:id/move` | Reparent |
-| POST | `/api/config/scopes/:id/detach` | Device only |
-| GET/POST | `/api/config/scopes/:id/features` | CLI features |
-| PUT/DELETE | `/api/config/features/:id` | Update / delete a feature |
-| GET | `/api/config/resources/free` | Free CIDRs (`interface_id`, `name`, `family`; optional `device_id`) |
-| GET/POST | `/api/config/service-types` | Definitions (`interfaces`, `connection_types`; not `endpoint_roles`) |
-| PUT/DELETE | `/api/config/service-types/:id` | Update / delete (409 if in use); rename cascades |
-| GET/PUT | `/api/config/service-types/:id/connection-types/:ctid/image` | Connection-type image |
-| GET/POST | `/api/config/variables` | Variable definition catalog |
-| GET/PUT | `/api/config/assignments` | Values on a parameter node |
-| GET/POST | `/api/config/macros` | Named `{{include}}` snippets |
-| POST | `/api/config/bundle/export` | JSON bundle of definitions, CLI, macros, parameter objects |
-| POST | `/api/config/bundle/import` | Upsert that bundle (one transaction) |
-| POST | `/api/config/render` | Preview device or service |
-| GET | `/api/service` | Commercial list. `q`, optional `category` (omit = all rows) |
-| PUT | `/api/service/:id/type` | Set definition + fields + `connection_type_id` (incl. Lime) |
-| GET/PUT | `/api/service/:id/endpoints` | Homogeneous endpoints; rebind teardown on PUT |
-| POST | `/api/service/:id/push` | Apply CLI (service translation only) |
-| POST | `/api/service/:id/unrealize` | Drop realization, keep commercial row |
-| DELETE | `/api/service/:id` | Delete row (Lime 403); cleanup flags for any definition |
-| PUT / POST | `/api/service/:id/eline`, `.../eline/push` | **410 Gone** |
-| * | `/api/config/platform-packs`, `/api/config/templates` | Gone (410); use CLI objects |
+| Method     | Path                                                         | Purpose                                                                                                 |
+| ---------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| GET/POST   | `/api/config/scopes`                                         | List / create tree nodes (`kind`: folder, site, location, device, parameter, cli, service, resource, …) |
+| PUT/DELETE | `/api/config/scopes/:id`                                     | Update / delete (service default = detach; device uses `/detach`)                                       |
+| POST       | `/api/config/scopes/:id/move`                                | Reparent                                                                                                |
+| POST       | `/api/config/scopes/:id/detach`                              | Device only                                                                                             |
+| GET/POST   | `/api/config/scopes/:id/features`                            | CLI features                                                                                            |
+| PUT/DELETE | `/api/config/features/:id`                                   | Update / delete a feature                                                                               |
+| GET        | `/api/config/resources/free`                                 | Free CIDRs (`interface_id`, `name`, `family`; optional `device_id`)                                     |
+| GET/POST   | `/api/config/service-types`                                  | Definitions (`interfaces`, `connection_types`; not `endpoint_roles`)                                    |
+| PUT/DELETE | `/api/config/service-types/:id`                              | Update / delete (409 if in use); rename cascades                                                        |
+| GET/PUT    | `/api/config/service-types/:id/connection-types/:ctid/image` | Connection-type image                                                                                   |
+| GET/POST   | `/api/config/variables`                                      | Variable definition catalog                                                                             |
+| GET/PUT    | `/api/config/assignments`                                    | Values on a parameter node                                                                              |
+| GET/POST   | `/api/config/macros`                                         | Named `{{include}}` snippets                                                                            |
+| POST       | `/api/config/bundle/export`                                  | JSON bundle of definitions, CLI, macros, parameter objects                                              |
+| POST       | `/api/config/bundle/import`                                  | Upsert that bundle (one transaction)                                                                    |
+| POST       | `/api/config/render`                                         | Preview device or service                                                                               |
+| GET        | `/api/service`                                               | Commercial list. `q`, optional `category` (omit = all rows)                                             |
+| PUT        | `/api/service/:id/type`                                      | Set definition + fields + `connection_type_id` (incl. Lime)                                             |
+| GET/PUT    | `/api/service/:id/endpoints`                                 | Homogeneous endpoints; rebind teardown on PUT                                                           |
+| POST       | `/api/service/:id/push`                                      | Apply CLI (service translation only)                                                                    |
+| POST       | `/api/service/:id/unrealize`                                 | Drop realization, keep commercial row                                                                   |
+| DELETE     | `/api/service/:id`                                           | Delete row (Lime 403); cleanup flags for any definition                                                 |
+| PUT / POST | `/api/service/:id/eline`, `.../eline/push`                   | **410 Gone**                                                                                            |
+| *          | `/api/config/platform-packs`, `/api/config/templates`        | Gone (410); use CLI objects                                                                             |
 
 Write routes need `RequireWrite`. Config seed runs from
 `util.MigrateDatabase` → goose then `cfgmgmt.Seed` (no built-in products).

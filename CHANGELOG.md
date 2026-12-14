@@ -5,8 +5,17 @@ here (`dev/release-notes.sh`); the full list is `git log <previous tag>..<tag>`.
 
 ## Unreleased
 
+### New
+
+- NetBox sync stores each device's rendered config context. Jet templates
+  read it as `.Device.ConfigContext`. `netconf.port` in that object is
+  still the port Open ROADM, EOS, IOS-XR, and SR OS dial.
+
 ### Changed
 
+- NETCONF dials `netconf.port` from the device's rendered NetBox config
+  context. Unset stays on 830. Open ROADM, EOS, IOS-XR, and SR OS use
+  it. SSH platforms do not.
 - Device sync no longer prints `connecting` for each device, or a line for
   each interface whose fields were updated. It still prints when the run
   starts and how many NetBox writes it made, plus warnings, errors, and
@@ -145,7 +154,6 @@ here (`dev/release-notes.sh`); the full list is `git log <previous tag>..<tag>`.
 - A packet capture can be started again right after it is stopped.
   Factum waits until the switch has removed the previous mirror, and
   the new capture runs.
-
 
 ## v1.6.0
 

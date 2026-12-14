@@ -1,6 +1,9 @@
 package netboxtool
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 type NBModel struct {
 	ID        uint      `json:"id" gorm:"primarykey"`
@@ -62,6 +65,11 @@ type NBDevice struct {
 	// SNMPCommunity is the first snmp.community_ro value in the rendered
 	// config context. Empty when the context has no community.
 	SNMPCommunity string `json:"snmp_community"`
+	// NetconfPort is netconf.port from that context. 0 when unset.
+	NetconfPort int `json:"netconf_port"`
+	// ConfigContext is the rendered NetBox config context. Empty when
+	// the device has none.
+	ConfigContext json.RawMessage `json:"config_context"`
 	// VirtualChassisID is the NetBox dcim.VirtualChassis id, 0 if this
 	// device is not a member. VMs are never members.
 	VirtualChassisID uint `json:"virtual_chassis_id"`

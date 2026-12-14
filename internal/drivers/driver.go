@@ -8,6 +8,7 @@ package drivers
 import (
 	"errors"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/abundo/factum2/internal/factum"
@@ -180,6 +181,22 @@ func DeviceFQDN(name string, defaultDomain string) string {
 	return name + "." + defaultDomain
 }
 
+// NetconfDialPort is the TCP port a NETCONF driver should dial. port is
+// the device's NetBox config-context value (netconf.port). An unset or
+// invalid port, and any platform that does not speak NETCONF, returns ""
+// so the dial stays on 830 and an SSH session stays on 22.
+func NetconfDialPort(platform string, port int) string {
+	if port < 1 || port > 65535 {
+		return ""
+	}
+	switch strings.ToLower(strings.TrimSpace(platform)) {
+	case "openroadm", "eos", "ios-xr", "sros", "sros-md":
+		return strconv.Itoa(port)
+	default:
+		return ""
+	}
+}
+
 // commitCommentMax is a conservative length for `commit comment ...` text.
 // Nokia MD-CLI comments are historically 80 characters; EOS and XR allow
 // more, so 80 is the common floor.
@@ -247,6 +264,7 @@ func NewDriverName(factumConfig *util.ConfigFactum, name string, username string
 	}
 	p := DriverParam{
 		Name:     DeviceFQDN(device.Name, common.DefaultDomain),
+		Port:     NetconfDialPort(device.Platform, device.NetconfPort),
 		Platform: strings.ToLower(device.Platform),
 		Username: username,
 		Password: password,

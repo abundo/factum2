@@ -169,6 +169,18 @@ const router = createRouter({
           component: () => import('@/views/dcim/ConnectionsPage.vue'),
         },
         {
+          path: '/maps',
+          name: 'maps',
+          meta: { title: 'Weathermaps', requiresRead: true },
+          component: () => import('@/views/maps/MapsListPage.vue'),
+        },
+        {
+          path: '/maps/:id',
+          name: 'map-editor',
+          meta: { title: 'Weathermap', requiresRead: true },
+          component: () => import('@/views/maps/MapEditorPage.vue'),
+        },
+        {
           path: '/oxidized',
           name: 'oxidized',
           meta: { title: 'Oxidized', requiresRead: true, requiresOxidized: true },

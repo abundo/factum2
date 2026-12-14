@@ -1,6 +1,7 @@
 package cfgmgmt
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/netip"
@@ -22,6 +23,9 @@ type DCIMDevice struct {
 	Status       string `json:"status"`
 	PrimaryIPv4  string `json:"primary_ipv4"`
 	PrimaryIPv6  string `json:"primary_ipv6"`
+	// ConfigContext is the rendered NetBox config context. Empty map
+	// when the device has none. Missing keys render as empty.
+	ConfigContext map[string]any `json:"config_context"`
 }
 
 // DCIMInterface is the read-only interface fragment templates may use.
@@ -44,7 +48,57 @@ func DCIMFromDevice(d *models.Device) DCIMDevice {
 		ID: d.ID, Name: d.Name, Platform: d.Platform, Site: d.Site,
 		Role: d.Role, ModelName: d.ModelName, Manufacturer: d.Manufacturer,
 		Status: d.Status, PrimaryIPv4: d.PrimaryIPv4, PrimaryIPv6: d.PrimaryIPv6,
+		ConfigContext: configContextMap(d.ConfigContext),
 	}
+}
+
+// configContextMap decodes a rendered config context for Jet. Whole
+// numbers stay integers so {{ .Device.ConfigContext.netconf.port }}
+// prints 2022.
+func configContextMap(raw json.RawMessage) map[string]any {
+	b := bytes.TrimSpace(raw)
+	if len(b) == 0 || !json.Valid(b) {
+		return map[string]any{}
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	var m map[string]any
+	if err := dec.Decode(&m); err != nil || m == nil {
+		return map[string]any{}
+	}
+	walkJSONNumbers(m)
+	return m
+}
+
+func walkJSONNumbers(v any) {
+	switch t := v.(type) {
+	case map[string]any:
+		for k, val := range t {
+			if n, ok := val.(json.Number); ok {
+				t[k] = jsonNumber(n)
+				continue
+			}
+			walkJSONNumbers(val)
+		}
+	case []any:
+		for i, val := range t {
+			if n, ok := val.(json.Number); ok {
+				t[i] = jsonNumber(n)
+				continue
+			}
+			walkJSONNumbers(val)
+		}
+	}
+}
+
+func jsonNumber(n json.Number) any {
+	if i, err := n.Int64(); err == nil {
+		return i
+	}
+	if f, err := n.Float64(); err == nil {
+		return f
+	}
+	return n.String()
 }
 
 func DCIMFromInterface(iface *models.Interface) DCIMInterface {

@@ -563,10 +563,14 @@ also offers a description push.
 
 Open ROADM MSA devices speak NETCONF against the native
 `org-openroadm-device` YANG model (`http://org/openroadm/device`), not
-OpenConfig. This driver is **read-only**: `netconfGet` (`<get>`, so config
-and state) of the whole device tree, decoded once per driver instance and
-reused by every read method. Every write (`SetInterfaceDescription(s)`,
-`SetInterfaceVLANs`, `Exec`, `RunningConfigSave`) returns an error.
+OpenConfig. The session is NETCONF-over-SSH. An empty port dials 830.
+`netconf.port` in the device's rendered NetBox config context replaces
+that for Open ROADM, EOS, IOS-XR, and SR OS. This driver is **read-only**:
+`netconfGet`
+(`<get>`, so config and state) of the whole device tree, decoded once per
+driver instance and reused by every read method. Every write
+(`SetInterfaceDescription(s)`, `SetInterfaceVLANs`, `Exec`,
+`RunningConfigSave`) returns an error.
 
 Reads:
 

@@ -432,6 +432,7 @@ func (ds *DeviceSync) connectDevice(nbDevice *models.Device) *devicePair {
 	platform := strings.ToLower(full.Platform)
 	driver, err := drivers.NewDriver(drivers.WithActor(drivers.DriverParam{
 		Name:            drivers.DeviceFQDN(full.Name, ds.cfg.DefaultDomain),
+		Port:            drivers.NetconfDialPort(platform, full.NetconfPort),
 		Platform:        platform,
 		Username:        auth.Username,
 		Password:        auth.Password,

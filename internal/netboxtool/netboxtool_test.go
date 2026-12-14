@@ -517,6 +517,16 @@ func TestSNMPCommunityFromContext(t *testing.T) {
 	assert.Equal(t, "", SNMPCommunityFromContext([]byte(`{"dns":{"servers":["1.1.1.1"]}}`)))
 }
 
+func TestNetconfPortFromContext(t *testing.T) {
+	assert.Equal(t, 0, NetconfPortFromContext(nil))
+	assert.Equal(t, 0, NetconfPortFromContext([]byte("null")))
+	assert.Equal(t, 2022, NetconfPortFromContext([]byte(`{"netconf":{"port":2022}}`)))
+	assert.Equal(t, 2022, NetconfPortFromContext([]byte(`{"netconf":{"port":"2022"}}`)))
+	assert.Equal(t, 0, NetconfPortFromContext([]byte(`{"netconf":{"port":0}}`)))
+	assert.Equal(t, 0, NetconfPortFromContext([]byte(`{"netconf":{"port":"shelf"}}`)))
+	assert.Equal(t, 0, NetconfPortFromContext([]byte(`{"snmp":{"community_ro":"only"}}`)))
+}
+
 func TestParseDevices_SNMPCommunity(t *testing.T) {
 	nb := &NetboxClient{}
 	devices, err := nb.parseDevices([]JSONDevice{{
