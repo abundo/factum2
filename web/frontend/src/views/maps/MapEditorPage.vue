@@ -61,8 +61,12 @@ const pickB = ref(null)
 const createLoading = ref(false)
 /** Handles from the last @connect (body vs edge); used when saving a new link. */
 const pendingConnect = ref({ sourceHandle: null, targetHandle: null })
-/** Preferred attach mode for the link dialog: 'center' | 'side' | null (infer). */
-const linkAttachMode = ref(null)
+/**
+ * Per-end attach in the link dialog.
+ * Values: 'center' | 'nearest' | 'left'|'right'|'top'|'bottom' | 'port-…'
+ */
+const sourceAttach = ref('nearest')
+const targetAttach = ref('nearest')
 const selectedNodeId = ref(null)
 
 const DEFAULT_NODE_W = 160
@@ -147,7 +151,8 @@ const { close: closeCreateGuard } = useFormGuard(createForm, createGuardOpen, ()
   pickA.value = null
   pickB.value = null
   pendingConnect.value = { sourceHandle: null, targetHandle: null }
-  linkAttachMode.value = null
+  sourceAttach.value = 'nearest'
+  targetAttach.value = 'nearest'
 })
 
 watch(createOpen, async (open) => {
@@ -309,54 +314,101 @@ function isCenterLink(sourceHandle, targetHandle) {
   return sourceHandle === 'body' && targetHandle === 'body'
 }
 
-function isPinnedHandle(handle) {
-  return handle === 'body' || isCustomPortHandle(handle)
+function isSideHandle(handle) {
+  return handle === 'left' || handle === 'right' || handle === 'top' || handle === 'bottom'
 }
 
-/** Center stays on body; custom ports stay pinned; free edge dots use nearest sides. */
+/** Infer dialog attach value from a stored handle. */
+function inferAttachFromHandle(handle) {
+  if (handle === 'body') return 'center'
+  if (isCustomPortHandle(handle)) return handle
+  if (isSideHandle(handle)) return handle
+  return 'nearest'
+}
+
+/** Persist routing mode for one end (controls auto-reroute on node move). */
+function attachModeFromChoice(choice, handle) {
+  if (choice === 'nearest') return 'nearest'
+  if (choice === 'center' || handle === 'body') return 'center'
+  return 'fixed'
+}
+
+function handleFromAttachChoice(sourceId, targetId, choice, role) {
+  if (choice === 'center') return 'body'
+  if (choice === 'nearest') {
+    const nearest = nearestSideHandles(sourceId, targetId)
+    return role === 'source' ? nearest.sourceHandle : nearest.targetHandle
+  }
+  return normalizeHandle(choice) || (role === 'source' ? 'right' : 'left')
+}
+
+function endShouldAutoRoute(handle, mode) {
+  if (mode === 'nearest') return true
+  if (mode === 'center' || mode === 'fixed') return false
+  // Legacy edges without per-end mode: mid-sides auto-route; body/ports stay.
+  return isSideHandle(handle) && !isCustomPortHandle(handle)
+}
+
+/** Resolve handles from preferred ids (connect drag) without whole-link forcing. */
 function resolveEdgeHandles(sourceId, targetId, preferred = {}) {
   const src = normalizeHandle(preferred.sourceHandle)
   const tgt = normalizeHandle(preferred.targetHandle)
-  if (isCenterLink(src, tgt)) {
-    return { sourceHandle: 'body', targetHandle: 'body' }
+  const nearest = nearestSideHandles(sourceId, targetId)
+  return {
+    sourceHandle: src || nearest.sourceHandle,
+    targetHandle: tgt || nearest.targetHandle,
   }
-  if (isPinnedHandle(src) || isPinnedHandle(tgt)) {
-    const nearest = nearestSideHandles(sourceId, targetId)
-    return {
-      sourceHandle: src || nearest.sourceHandle,
-      targetHandle: tgt || nearest.targetHandle,
-    }
-  }
-  return nearestSideHandles(sourceId, targetId)
 }
 
 function applyNearestHandlesToEdges() {
   edges.value = edges.value.map((e) => {
-    if (isCenterLink(e.sourceHandle, e.targetHandle)) {
-      if (e.data?.attach === 'center') return e
-      return { ...e, data: { ...e.data, attach: 'center' } }
-    }
-    // Keep links on custom ports (and mixed body+port) where the user placed them.
-    if (isCustomPortHandle(e.sourceHandle) || isCustomPortHandle(e.targetHandle)) {
-      return e
-    }
-    if (e.data?.attach === 'center') {
-      return { ...e, sourceHandle: 'body', targetHandle: 'body' }
-    }
-    const handles = nearestSideHandles(e.source, e.target)
+    const nearest = nearestSideHandles(e.source, e.target)
+    const srcAuto = endShouldAutoRoute(e.sourceHandle, e.data?.attachSource)
+    const tgtAuto = endShouldAutoRoute(e.targetHandle, e.data?.attachTarget)
+    const sourceHandle = srcAuto ? nearest.sourceHandle : e.sourceHandle
+    const targetHandle = tgtAuto ? nearest.targetHandle : e.targetHandle
+    const center = isCenterLink(sourceHandle, targetHandle)
+    const attach = center ? 'center' : 'side'
     if (
-      e.sourceHandle === handles.sourceHandle &&
-      e.targetHandle === handles.targetHandle &&
-      e.data?.attach !== 'center'
+      sourceHandle === e.sourceHandle &&
+      targetHandle === e.targetHandle &&
+      e.data?.attach === attach
     ) {
       return e
     }
     return {
       ...e,
-      ...handles,
-      data: { ...e.data, attach: 'side' },
+      sourceHandle,
+      targetHandle,
+      data: { ...e.data, attach },
     }
   })
+}
+
+function attachOptions(nodeId) {
+  const n = nodes.value.find((row) => row.id === nodeId)
+  const items = [
+    { label: 'Center', value: 'center' },
+    { label: 'Nearest edge', value: 'nearest' },
+    { label: 'Left mid', value: 'left' },
+    { label: 'Right mid', value: 'right' },
+    { label: 'Top mid', value: 'top' },
+    { label: 'Bottom mid', value: 'bottom' },
+  ]
+  for (const p of n?.data?.ports || []) {
+    const pct = Math.round(clampPortOffset(p.offset) * 100)
+    items.push({
+      label: `${p.side} port @ ${pct}%`,
+      value: p.id,
+    })
+  }
+  return items
+}
+
+function clampPortOffset(v) {
+  const n = Number(v)
+  if (Number.isNaN(n)) return 0.5
+  return Math.min(0.92, Math.max(0.08, n))
 }
 
 function applyDocument(doc) {
@@ -393,6 +445,20 @@ function applyDocument(doc) {
       targetHandle: e.targetHandle,
     })
     const center = isCenterLink(handles.sourceHandle, handles.targetHandle)
+    const attachSource =
+      e.attachSource ||
+      (handles.sourceHandle === 'body'
+        ? 'center'
+        : isCustomPortHandle(handles.sourceHandle)
+          ? 'fixed'
+          : 'nearest')
+    const attachTarget =
+      e.attachTarget ||
+      (handles.targetHandle === 'body'
+        ? 'center'
+        : isCustomPortHandle(handles.targetHandle)
+          ? 'fixed'
+          : 'nearest')
     return {
       id: e.id,
       type: 'bidirectional-link',
@@ -401,7 +467,7 @@ function applyDocument(doc) {
       sourceHandle: handles.sourceHandle,
       targetHandle: handles.targetHandle,
       selectable: editing.value,
-      updatable: false,
+      updatable: editing.value,
       data: {
         label: e.label || '',
         kind: e.kind || 'bidirectional-link',
@@ -409,12 +475,14 @@ function applyDocument(doc) {
         bindings: e.bindings,
         capacityBps: e.capacityBps,
         capacityMode: e.capacityMode,
+        attachSource,
+        attachTarget,
         attach: center ? 'center' : 'side',
         live: liveState.value?.edges?.[e.id] || null,
       },
     }
   })
-  // Re-route free edge-dot links from geometry; center/port links stay put.
+  // Re-route only ends marked nearest; center/fixed ports stay put.
   applyNearestHandlesToEdges()
 }
 
@@ -500,6 +568,8 @@ function buildDocument() {
       target: e.target,
       sourceHandle: e.sourceHandle || 'right',
       targetHandle: e.targetHandle || 'left',
+      attachSource: e.data?.attachSource || undefined,
+      attachTarget: e.data?.attachTarget || undefined,
       kind: e.data?.kind || 'bidirectional-link',
       topologyRef: e.data?.topologyRef,
       bindings: e.data?.bindings,
@@ -595,9 +665,8 @@ function makeLinkEdge({
   sourceIfaceId,
   targetIfaceId,
   id = null,
-  sourceHandle = null,
-  targetHandle = null,
-  attachMode = null,
+  sourceAttachChoice = 'nearest',
+  targetAttachChoice = 'nearest',
 }) {
   const bindings = {
     sourceToTarget: { resourceId: sourceIfaceId, metric: 'interface_tx_bps' },
@@ -605,28 +674,24 @@ function makeLinkEdge({
   }
   const srcName = ifaceNameOnDevice(nodeDeviceId(source), sourceIfaceId)
   const dstName = ifaceNameOnDevice(nodeDeviceId(target), targetIfaceId)
-  let handles
-  if (attachMode === 'center') {
-    handles = { sourceHandle: 'body', targetHandle: 'body' }
-  } else if (attachMode === 'side') {
-    handles = nearestSideHandles(source, target)
-  } else {
-    handles = resolveEdgeHandles(source, target, { sourceHandle, targetHandle })
-  }
-  const center = isCenterLink(handles.sourceHandle, handles.targetHandle)
+  const sourceHandle = handleFromAttachChoice(source, target, sourceAttachChoice, 'source')
+  const targetHandle = handleFromAttachChoice(source, target, targetAttachChoice, 'target')
+  const center = isCenterLink(sourceHandle, targetHandle)
   return {
     id: id || `e-${source}-${target}-${sourceIfaceId}-${targetIfaceId}-${Date.now()}`,
     type: 'bidirectional-link',
     source,
     target,
-    sourceHandle: handles.sourceHandle,
-    targetHandle: handles.targetHandle,
+    sourceHandle,
+    targetHandle,
     selectable: true,
-    updatable: false,
+    updatable: true,
     data: {
       label: `${srcName} ↔ ${dstName}`,
       kind: 'bidirectional-link',
       bindings,
+      attachSource: attachModeFromChoice(sourceAttachChoice, sourceHandle),
+      attachTarget: attachModeFromChoice(targetAttachChoice, targetHandle),
       attach: center ? 'center' : 'side',
     },
   }
@@ -665,8 +730,8 @@ function onConnect(params) {
     sourceHandle: params.sourceHandle || null,
     targetHandle: params.targetHandle || null,
   }
-  // null keeps the dragged handles (incl. custom ports); only force when user converts.
-  linkAttachMode.value = isCenterLink(params.sourceHandle, params.targetHandle) ? 'center' : null
+  sourceAttach.value = inferAttachFromHandle(params.sourceHandle)
+  targetAttach.value = inferAttachFromHandle(params.targetHandle)
   openLinkDialog({ fromNodeId: source, toNodeId: target })
 }
 
@@ -679,6 +744,84 @@ function onEdgeClick({ edge }) {
     sourceIfaceId: edge.data?.bindings?.sourceToTarget?.resourceId || null,
     targetIfaceId: edge.data?.bindings?.targetToSource?.resourceId || null,
   })
+}
+
+/** Drag a link endpoint onto another port/center (same or other device). */
+function onEdgeUpdate({ edge, connection }) {
+  if (!editing.value || !edge?.id || !connection?.source || !connection?.target) return
+  if (connection.source === connection.target) {
+    toast.add({
+      color: 'warning',
+      title: 'Different devices',
+      description: 'A link must connect two devices.',
+    })
+    return
+  }
+
+  const nextSource = connection.source
+  const nextTarget = connection.target
+  const nextSrcH = connection.sourceHandle || 'body'
+  const nextTgtH = connection.targetHandle || 'body'
+
+  const oldSrcDev = nodeDeviceId(edge.source)
+  const oldTgtDev = nodeDeviceId(edge.target)
+  const newSrcDev = nodeDeviceId(nextSource)
+  const newTgtDev = nodeDeviceId(nextTarget)
+
+  let sourceIface = edge.data?.bindings?.sourceToTarget?.resourceId || null
+  let targetIface = edge.data?.bindings?.targetToSource?.resourceId || null
+  const ifaceByDev = {
+    [oldSrcDev]: sourceIface,
+    [oldTgtDev]: targetIface,
+  }
+  sourceIface = ifaceByDev[newSrcDev] || null
+  targetIface = ifaceByDev[newTgtDev] || null
+
+  const devicesChanged = newSrcDev !== oldSrcDev || newTgtDev !== oldTgtDev
+  const needsIface = !sourceIface || !targetIface
+
+  edges.value = edges.value.map((e) => {
+    if (e.id !== edge.id) return e
+    const center = isCenterLink(nextSrcH, nextTgtH)
+    return {
+      ...e,
+      source: nextSource,
+      target: nextTarget,
+      sourceHandle: nextSrcH,
+      targetHandle: nextTgtH,
+      data: {
+        ...e.data,
+        attachSource: attachModeFromChoice(inferAttachFromHandle(nextSrcH), nextSrcH),
+        attachTarget: attachModeFromChoice(inferAttachFromHandle(nextTgtH), nextTgtH),
+        attach: center ? 'center' : 'side',
+        bindings:
+          sourceIface && targetIface
+            ? {
+                sourceToTarget: { resourceId: sourceIface, metric: 'interface_tx_bps' },
+                targetToSource: { resourceId: targetIface, metric: 'interface_rx_bps' },
+              }
+            : e.data?.bindings,
+        label:
+          sourceIface && targetIface
+            ? `${ifaceNameOnDevice(newSrcDev, sourceIface)} ↔ ${ifaceNameOnDevice(newTgtDev, targetIface)}`
+            : e.data?.label,
+      },
+    }
+  })
+  dirty.value = true
+
+  if (devicesChanged || needsIface) {
+    sourceAttach.value = inferAttachFromHandle(nextSrcH)
+    targetAttach.value = inferAttachFromHandle(nextTgtH)
+    pendingConnect.value = { sourceHandle: nextSrcH, targetHandle: nextTgtH }
+    openLinkDialog({
+      fromNodeId: nextSource,
+      toNodeId: nextTarget,
+      edgeId: edge.id,
+      sourceIfaceId: sourceIface,
+      targetIfaceId: targetIface,
+    })
+  }
 }
 
 function openLinkDialog({ fromNodeId, toNodeId, edgeId = null, sourceIfaceId = null, targetIfaceId = null }) {
@@ -697,19 +840,23 @@ function openLinkDialog({ fromNodeId, toNodeId, edgeId = null, sourceIfaceId = n
   createToDevice.value = null
   if (edgeId) {
     const existing = edges.value.find((e) => e.id === edgeId)
-    if (
-      existing?.data?.attach === 'center' ||
-      isCenterLink(existing?.sourceHandle, existing?.targetHandle)
-    ) {
-      linkAttachMode.value = 'center'
-    } else if (
-      isCustomPortHandle(existing?.sourceHandle) ||
-      isCustomPortHandle(existing?.targetHandle)
-    ) {
-      linkAttachMode.value = null
-    } else {
-      linkAttachMode.value = 'side'
-    }
+    const srcMode = existing?.data?.attachSource
+    const tgtMode = existing?.data?.attachTarget
+    sourceAttach.value =
+      srcMode === 'nearest'
+        ? 'nearest'
+        : srcMode === 'center'
+          ? 'center'
+          : inferAttachFromHandle(existing?.sourceHandle)
+    targetAttach.value =
+      tgtMode === 'nearest'
+        ? 'nearest'
+        : tgtMode === 'center'
+          ? 'center'
+          : inferAttachFromHandle(existing?.targetHandle)
+  } else if (!pendingConnect.value.sourceHandle && !pendingConnect.value.targetHandle) {
+    sourceAttach.value = 'nearest'
+    targetAttach.value = 'nearest'
   }
   createOpen.value = true
   createLoading.value = true
@@ -726,7 +873,8 @@ function openLinkDialog({ fromNodeId, toNodeId, edgeId = null, sourceIfaceId = n
       })
       createOpen.value = false
       editingEdgeId.value = null
-      linkAttachMode.value = null
+      sourceAttach.value = 'nearest'
+      targetAttach.value = 'nearest'
     })
     .finally(() => {
       createLoading.value = false
@@ -746,24 +894,14 @@ function saveCreate() {
     toast.add({ color: 'warning', title: 'Link already on the map' })
     return
   }
-  // Prefer explicit center/edge convert; else keep existing or last connect handles.
-  let preferred = pendingConnect.value
-  if (exceptId) {
-    const existing = edges.value.find((e) => e.id === exceptId)
-    preferred = {
-      sourceHandle: existing?.sourceHandle || null,
-      targetHandle: existing?.targetHandle || null,
-    }
-  }
   const next = makeLinkEdge({
     source,
     target,
     sourceIfaceId: pickA.value,
     targetIfaceId: pickB.value,
     id: exceptId || undefined,
-    sourceHandle: preferred.sourceHandle,
-    targetHandle: preferred.targetHandle,
-    attachMode: linkAttachMode.value,
+    sourceAttachChoice: sourceAttach.value || 'nearest',
+    targetAttachChoice: targetAttach.value || 'nearest',
   })
   if (exceptId) {
     const live = edges.value.find((e) => e.id === exceptId)?.data?.live || null
@@ -781,7 +919,8 @@ function saveCreate() {
   createFromDevice.value = null
   createToDevice.value = null
   pendingConnect.value = { sourceHandle: null, targetHandle: null }
-  linkAttachMode.value = null
+  sourceAttach.value = 'nearest'
+  targetAttach.value = 'nearest'
 }
 
 async function deleteLink() {
@@ -844,7 +983,7 @@ watch(editing, (on) => {
     selectable: on,
     data: { ...n.data, editing: on, selected: false },
   }))
-  edges.value = edges.value.map((e) => ({ ...e, selectable: on }))
+  edges.value = edges.value.map((e) => ({ ...e, selectable: on, updatable: on }))
 })
 
 onMounted(() => {
@@ -927,9 +1066,8 @@ onUnmounted(() => {
           <li>View mode is read-only. Edit mode needs operator or admin.</li>
           <li>Adding a device does not import inventory cables.</li>
           <li>Drag the card to move; SE corner to resize. Select a device to add/move/delete edge connection points.</li>
-          <li>Center disc → center; edge dots / custom ports stay where placed. Convert attach in the link dialog.</li>
-          <li>Click a link to change interfaces, convert edge↔center, or delete (map edge only).</li>
-          <li>Save writes Factum2 DB only — not LibreNMS / Icinga / Prometheus.</li>
+          <li>Per end: set Center / Nearest edge / a port in the link dialog. Drag a link endpoint onto another port or center to reattach.</li>
+          <li>Click a link to change interfaces or delete (map edge only). Save is Factum2 DB only.</li>
         </ul>
       </InfoPopover>
     </div>
@@ -947,7 +1085,7 @@ onUnmounted(() => {
       </UFormField>
       <UButton label="Add" size="sm" @click="addDevice" />
       <p class="text-sm text-muted self-center m-0">
-        Select a device: + adds ports, drag ports to move, right-click deletes; SE corner resizes.
+        Select a device: bold + on each side adds a port; drag port to move; × deletes. Drag a link end to reattach.
       </p>
     </div>
 
@@ -963,12 +1101,13 @@ onUnmounted(() => {
         :nodes-connectable="editing"
         :connection-mode="ConnectionMode.Loose"
         :connection-radius="36"
-        :edges-updatable="false"
+        :edges-updatable="editing"
         :elements-selectable="editing"
         fit-view-on-init
         @nodes-change="onNodesChange"
         @connect="onConnect"
         @edge-click="onEdgeClick"
+        @edge-update="onEdgeUpdate"
         @pane-click="selectNode(null)"
       >
         <Background />
@@ -994,41 +1133,26 @@ onUnmounted(() => {
     >
       <template #body>
         <p class="mb-3 text-sm text-muted">
-          Pick one interface on each device. Interfaces already used on this map cannot take
-          another link. This stores a map binding only — it does not create or delete inventory
-          cables.
+          Pick one interface on each device. Set Connect at per end (center, nearest edge, or a
+          port). You can also drag a link endpoint on the canvas onto another port or center.
+          Map binding only — no inventory cable changes.
         </p>
-        <div class="mb-3 flex flex-wrap items-center gap-2">
-          <span class="text-sm text-muted">Attach</span>
-          <UButton
-            size="xs"
-            label="Center"
-            :variant="linkAttachMode === 'center' ? 'solid' : 'outline'"
-            :color="linkAttachMode === 'center' ? 'primary' : 'neutral'"
-            @click="linkAttachMode = 'center'"
-          />
-          <UButton
-            size="xs"
-            label="Nearest edge"
-            :variant="linkAttachMode === 'side' ? 'solid' : 'outline'"
-            :color="linkAttachMode === 'side' ? 'primary' : 'neutral'"
-            @click="linkAttachMode = 'side'"
-          />
-          <span v-if="linkAttachMode == null" class="text-xs text-muted">Keeping placed ports</span>
-        </div>
         <div v-if="createLoading" class="text-sm text-muted">Loading interfaces…</div>
         <div v-else class="grid gap-4 sm:grid-cols-2">
-          <div
-            v-for="dev in [createFromDevice, createToDevice]"
-            :key="dev?.id || 'x'"
-            class="min-w-0"
-          >
+          <div class="min-w-0">
             <div class="mb-2 truncate text-sm font-medium">
-              {{ dev?.name || deviceName(dev?.id) }}
+              {{ createFromDevice?.name || deviceName(createFromDevice?.id) || nodeLabel(createFromNode) }}
             </div>
-            <div class="flex max-h-80 flex-col gap-1 overflow-auto">
+            <UFormField label="Connect at" class="mb-2">
+              <USelect
+                v-model="sourceAttach"
+                :items="attachOptions(createFromNode)"
+                class="w-full"
+              />
+            </UFormField>
+            <div class="flex max-h-72 flex-col gap-1 overflow-auto">
               <button
-                v-for="iface in dialogPorts(dev)"
+                v-for="iface in dialogPorts(createFromDevice)"
                 :key="iface.id"
                 type="button"
                 class="rounded border px-2 py-1 text-left"
@@ -1036,11 +1160,11 @@ onUnmounted(() => {
                 :class="
                   iface.disabled
                     ? 'cursor-not-allowed border-transparent opacity-60'
-                    : pickedId(dev.id) === iface.id
+                    : pickA === iface.id
                       ? 'border-primary bg-primary/10'
                       : 'border-transparent hover:bg-elevated'
                 "
-                @click="chooseIface(dev.id, iface)"
+                @click="createFromDevice && chooseIface(createFromDevice.id, iface)"
               >
                 <div class="font-mono text-xs">{{ iface.name }}</div>
                 <div v-if="iface.description" class="truncate text-[11px] text-muted">
@@ -1050,7 +1174,47 @@ onUnmounted(() => {
                   {{ iface.connectedText }}
                 </div>
               </button>
-              <div v-if="dev && !dialogPorts(dev).length" class="text-xs text-muted">
+              <div v-if="createFromDevice && !dialogPorts(createFromDevice).length" class="text-xs text-muted">
+                No physical interfaces.
+              </div>
+            </div>
+          </div>
+          <div class="min-w-0">
+            <div class="mb-2 truncate text-sm font-medium">
+              {{ createToDevice?.name || deviceName(createToDevice?.id) || nodeLabel(createToNode) }}
+            </div>
+            <UFormField label="Connect at" class="mb-2">
+              <USelect
+                v-model="targetAttach"
+                :items="attachOptions(createToNode)"
+                class="w-full"
+              />
+            </UFormField>
+            <div class="flex max-h-72 flex-col gap-1 overflow-auto">
+              <button
+                v-for="iface in dialogPorts(createToDevice)"
+                :key="iface.id"
+                type="button"
+                class="rounded border px-2 py-1 text-left"
+                :disabled="iface.disabled"
+                :class="
+                  iface.disabled
+                    ? 'cursor-not-allowed border-transparent opacity-60'
+                    : pickB === iface.id
+                      ? 'border-primary bg-primary/10'
+                      : 'border-transparent hover:bg-elevated'
+                "
+                @click="createToDevice && chooseIface(createToDevice.id, iface)"
+              >
+                <div class="font-mono text-xs">{{ iface.name }}</div>
+                <div v-if="iface.description" class="truncate text-[11px] text-muted">
+                  {{ iface.description }}
+                </div>
+                <div v-if="iface.connectedText" class="truncate text-[11px] text-muted">
+                  {{ iface.connectedText }}
+                </div>
+              </button>
+              <div v-if="createToDevice && !dialogPorts(createToDevice).length" class="text-xs text-muted">
                 No physical interfaces.
               </div>
             </div>

@@ -53,6 +53,9 @@ type Edge struct {
 	Target       string       `json:"target"`
 	SourceHandle string       `json:"sourceHandle,omitempty"`
 	TargetHandle string       `json:"targetHandle,omitempty"`
+	// AttachSource/Target: center | nearest | fixed (per-end routing; omit = infer).
+	AttachSource string       `json:"attachSource,omitempty"`
+	AttachTarget string       `json:"attachTarget,omitempty"`
 	Kind         string       `json:"kind"`
 	TopologyRef  string       `json:"topologyRef,omitempty"`
 	Bindings     *EdgeBindSet `json:"bindings,omitempty"`
