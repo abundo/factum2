@@ -12,6 +12,7 @@ export {}
 declare module 'vue' {
   export interface GlobalComponents {
     AttachServiceDialog: typeof import('./src/components/AttachServiceDialog.vue')['default']
+    BidirectionalLinkEdge: typeof import('./src/components/maps/BidirectionalLinkEdge.vue')['default']
     BuildInfo: typeof import('./src/components/BuildInfo.vue')['default']
     ConfigBundleDialog: typeof import('./src/components/ConfigBundleDialog.vue')['default']
     ConfigNodeInspector: typeof import('./src/components/ConfigNodeInspector.vue')['default']
@@ -41,6 +42,8 @@ declare module 'vue' {
     IpamPrefixTree: typeof import('./src/components/IpamPrefixTree.vue')['default']
     LabelInfo: typeof import('./src/components/LabelInfo.vue')['default']
     LdapTreeBrowser: typeof import('./src/components/LdapTreeBrowser.vue')['default']
+    MapDeviceNode: typeof import('./src/components/maps/MapDeviceNode.vue')['default']
+    MetricChart: typeof import('./src/components/monitoring/MetricChart.vue')['default']
     OxidizedNodeDialog: typeof import('./src/components/OxidizedNodeDialog.vue')['default']
     OxidizedNodePanel: typeof import('./src/components/OxidizedNodePanel.vue')['default']
     PacketList: typeof import('./src/components/capture/PacketList.vue')['default']

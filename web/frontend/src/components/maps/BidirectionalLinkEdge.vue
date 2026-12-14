@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, inject } from 'vue'
 import { BaseEdge, EdgeLabelRenderer, getBezierPath, getStraightPath } from '@vue-flow/core'
 
 const props = defineProps({
@@ -20,7 +20,8 @@ const props = defineProps({
   style: { type: Object, default: undefined },
 })
 
-/** True geometric center of a Vue Flow node (for body/center attachments). */
+const editor = inject('mapEditor', null)
+
 function nodeCenter(node) {
   if (!node) return null
   const w = node.dimensions?.width || node.width || 160
@@ -39,8 +40,6 @@ const endpoints = computed(() => {
   let sourceY = props.sourceY
   let targetX = props.targetX
   let targetY = props.targetY
-  // Belt-and-suspenders: even if handle bounds use Position.Top, body ends
-  // must sit on the device box center.
   if (isBodyHandle(props.sourceHandleId) || props.data?.attachSource === 'center') {
     const c = nodeCenter(props.sourceNode)
     if (c) {
@@ -82,14 +81,22 @@ const labelY = computed(() => path.value[2])
 
 const fwd = computed(() => props.data?.live?.sourceToTarget || null)
 const rev = computed(() => props.data?.live?.targetToSource || null)
+const editing = computed(() => !!props.data?.editing || !!editor?.isEditing?.())
+const showEndGrips = computed(() => props.selected && editing.value)
+
+const strokeColor = computed(() => {
+  if (props.data?.strokeColor) return props.data.strokeColor
+  return strokeFor(worseSample(fwd.value, rev.value))
+})
 
 const lineStyle = computed(() => {
   const sample = worseSample(fwd.value, rev.value)
+  const dotted = props.data?.strokeStyle === 'dotted'
   return {
     ...props.style,
-    stroke: strokeFor(sample),
+    stroke: strokeColor.value,
     strokeWidth: props.selected ? 3.5 : 2.5,
-    strokeDasharray: dashFor(sample),
+    strokeDasharray: dotted ? '5 4' : dashFor(sample),
     opacity: opacityFor(sample),
   }
 })
@@ -165,6 +172,10 @@ function formatBps(v) {
   if (abs >= 1e3) return `${(n / 1e3).toFixed(0)}k`
   return `${n.toFixed(0)}`
 }
+
+function onEndPointerDown(which, ev) {
+  editor?.startEdgeEndDrag?.(props.id, which, ev)
+}
 </script>
 
 <template>
@@ -181,6 +192,48 @@ function formatBps(v) {
       >
         {{ label }}
       </div>
+      <!--
+        HTML end grips sit above nodes (SVG edge-updaters sit under node DOM and
+        disappear for center-attached ends). Always show both ends when selected.
+      -->
+      <div
+        v-if="showEndGrips"
+        class="nodrag nopan map-edge-end-grip"
+        title="Drag to reattach this end"
+        :style="{
+          position: 'absolute',
+          transform: `translate(-50%, -50%) translate(${endpoints.sourceX}px, ${endpoints.sourceY}px)`,
+          zIndex: 1002,
+        }"
+        @pointerdown.stop.prevent="onEndPointerDown('source', $event)"
+      />
+      <div
+        v-if="showEndGrips"
+        class="nodrag nopan map-edge-end-grip"
+        title="Drag to reattach this end"
+        :style="{
+          position: 'absolute',
+          transform: `translate(-50%, -50%) translate(${endpoints.targetX}px, ${endpoints.targetY}px)`,
+          zIndex: 1002,
+        }"
+        @pointerdown.stop.prevent="onEndPointerDown('target', $event)"
+      />
     </EdgeLabelRenderer>
   </g>
 </template>
+
+<style scoped>
+.map-edge-end-grip {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: var(--ui-primary);
+  border: 2px solid var(--ui-bg, #fff);
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--ui-primary) 40%, transparent);
+  cursor: grab;
+  pointer-events: all;
+}
+.map-edge-end-grip:active {
+  cursor: grabbing;
+}
+</style>

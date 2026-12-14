@@ -96,6 +96,29 @@ function patchNode(nodeId, dataPatch, stylePatch = null) {
   dirty.value = true
 }
 
+function patchEdge(edgeId, dataPatch) {
+  if (!editing.value || !edgeId) return
+  edges.value = edges.value.map((e) => {
+    if (e.id !== edgeId) return e
+    return { ...e, data: { ...e.data, ...dataPatch } }
+  })
+  dirty.value = true
+}
+
+function setSelectedNodeStyle(field, value) {
+  const id = selectedNodeId.value
+  if (!id || !editing.value) return
+  const v = typeof value === 'string' ? value.trim() : value
+  patchNode(id, { [field]: v || undefined })
+}
+
+function setSelectedEdgeStyle(field, value) {
+  const id = selectedEdgeId.value
+  if (!id || !editing.value) return
+  const v = typeof value === 'string' ? value.trim() : value
+  patchEdge(id, { [field]: v || undefined })
+}
+
 function clearCanvasSelection() {
   selectedNodeId.value = null
   selectedEdgeId.value = null
@@ -195,11 +218,113 @@ function onNodeResized() {
   dirty.value = true
 }
 
+/**
+ * Custom HTML end grips (EdgeLabelRenderer) sit above nodes; Vue Flow's SVG
+ * edge-updaters sit under the node DOM and vanish for center-attached ends.
+ * Drag a grip, drop on any handle (port / side / body).
+ */
+function startEdgeEndDrag(edgeId, which, ev) {
+  if (!editing.value || !edgeId || (which !== 'source' && which !== 'target')) return
+  if (ev?.button != null && ev.button !== 0) return
+  const edge = edges.value.find((e) => e.id === edgeId)
+  if (!edge) return
+  const grip = ev.currentTarget
+  try {
+    grip?.setPointerCapture?.(ev.pointerId)
+  } catch {
+    /* ignore */
+  }
+  document.body.style.cursor = 'grabbing'
+  if (grip) grip.style.pointerEvents = 'none'
+
+  const onMove = () => {
+    /* drop target resolved on up via elementFromPoint */
+  }
+
+  const onUp = (e) => {
+    document.body.style.cursor = ''
+    if (grip) grip.style.pointerEvents = ''
+    try {
+      grip?.releasePointerCapture?.(e.pointerId)
+    } catch {
+      /* ignore */
+    }
+    window.removeEventListener('pointermove', onMove)
+    window.removeEventListener('pointerup', onUp)
+    window.removeEventListener('pointercancel', onUp)
+
+    const hit = findHandleAtPoint(e.clientX, e.clientY)
+    if (!hit) {
+      toast.add({
+        color: 'warning',
+        title: 'Drop on a connection point',
+        description: 'Release over a device center, edge, or port.',
+      })
+      return
+    }
+    const connection =
+      which === 'source'
+        ? {
+            source: hit.nodeId,
+            sourceHandle: hit.handleId,
+            target: edge.target,
+            targetHandle: edge.targetHandle,
+          }
+        : {
+            source: edge.source,
+            sourceHandle: edge.sourceHandle,
+            target: hit.nodeId,
+            targetHandle: hit.handleId,
+          }
+    onEdgeUpdate({ edge, connection })
+  }
+
+  window.addEventListener('pointermove', onMove)
+  window.addEventListener('pointerup', onUp)
+  window.addEventListener('pointercancel', onUp)
+}
+
+function findHandleAtPoint(clientX, clientY) {
+  const stack = document.elementsFromPoint?.(clientX, clientY) || []
+  for (const el of stack) {
+    const handle = el?.closest?.('.vue-flow__handle')
+    if (!handle) continue
+    const nodeId = handle.getAttribute('data-nodeid')
+    const handleId = handle.getAttribute('data-handleid') || 'body'
+    if (nodeId) return { nodeId, handleId }
+  }
+  // Nearest handle within connection radius (center discs are small).
+  const handles = document.querySelectorAll('.map-flow-shell .vue-flow__handle')
+  let best = null
+  let bestDist = 56
+  for (const handle of handles) {
+    const box = handle.getBoundingClientRect()
+    if (!box.width && !box.height) continue
+    const cx = box.left + box.width / 2
+    const cy = box.top + box.height / 2
+    // Body handle is 2×2; use its ::before ring (~32px) as effective radius.
+    const isBody = handle.getAttribute('data-handleid') === 'body'
+    const hitR = isBody ? 20 : Math.max(box.width, box.height) / 2 + 8
+    const dist = Math.hypot(clientX - cx, clientY - cy)
+    if (dist <= hitR && dist < bestDist) {
+      bestDist = dist
+      best = {
+        nodeId: handle.getAttribute('data-nodeid'),
+        handleId: handle.getAttribute('data-handleid') || 'body',
+      }
+    }
+  }
+  return best?.nodeId ? best : null
+}
+
 provide('mapEditor', {
   patchNode,
   selectNode,
   canDeletePort,
   onNodeResized,
+  startEdgeEndDrag,
+  deleteDevice: deleteSelectedDevice,
+  isEditing: () => editing.value,
 })
 
 const linkDialogTitle = computed(() => (editingEdgeId.value ? 'Edit map link' : 'New map link'))
@@ -506,6 +631,9 @@ function applyDocument(doc) {
         width: w,
         height: h,
         ports,
+        fillColor: n.data?.fillColor || '',
+        strokeColor: n.data?.strokeColor || '',
+        strokeStyle: n.data?.strokeStyle === 'dotted' ? 'dotted' : 'solid',
         editing: editing.value,
         selected: false,
         live: liveState.value?.nodes?.[n.id] || null,
@@ -551,6 +679,9 @@ function applyDocument(doc) {
         attachSource,
         attachTarget,
         attach: center ? 'center' : 'side',
+        strokeColor: e.strokeColor || '',
+        strokeStyle: e.strokeStyle === 'dotted' ? 'dotted' : 'solid',
+        editing: editing.value,
         live: liveState.value?.edges?.[e.id] || null,
       },
     }
@@ -575,7 +706,7 @@ function applyLiveOverlay(state) {
   }))
   edges.value = edges.value.map((e) => ({
     ...e,
-    data: { ...e.data, live: edgeLive[e.id] || null },
+    data: { ...e.data, live: edgeLive[e.id] || null, editing: editing.value },
   }))
 }
 
@@ -633,6 +764,9 @@ function buildDocument() {
         width: n.data.width || DEFAULT_NODE_W,
         height: n.data.height || DEFAULT_NODE_H,
         ports: Array.isArray(n.data.ports) ? n.data.ports : [],
+        fillColor: n.data.fillColor || undefined,
+        strokeColor: n.data.strokeColor || undefined,
+        strokeStyle: n.data.strokeStyle === 'dotted' ? 'dotted' : undefined,
       },
     })),
     edges: edges.value.map((e) => ({
@@ -649,6 +783,8 @@ function buildDocument() {
       capacityBps: e.data?.capacityBps,
       capacityMode: e.data?.capacityMode,
       label: e.data?.label,
+      strokeColor: e.data?.strokeColor || undefined,
+      strokeStyle: e.data?.strokeStyle === 'dotted' ? 'dotted' : undefined,
     })),
     layers: mapRow.value?.document?.layers || [
       { id: 'traffic', kind: 'utilization', enabled: true },
@@ -726,6 +862,9 @@ function addDevice() {
         width: DEFAULT_NODE_W,
         height: DEFAULT_NODE_H,
         ports: [],
+        fillColor: '',
+        strokeColor: '',
+        strokeStyle: 'solid',
         editing: true,
         selected: false,
       },
@@ -769,6 +908,9 @@ function makeLinkEdge({
       attachSource: attachModeFromChoice(sourceAttachChoice, sourceHandle),
       attachTarget: attachModeFromChoice(targetAttachChoice, targetHandle),
       attach: center ? 'center' : 'side',
+      strokeColor: '',
+      strokeStyle: 'solid',
+      editing: true,
     },
   }
 }
@@ -977,8 +1119,13 @@ function saveCreate() {
     targetAttachChoice: targetAttach.value || 'nearest',
   })
   if (exceptId) {
-    const live = edges.value.find((e) => e.id === exceptId)?.data?.live || null
-    next.data = { ...next.data, live }
+    const prev = edges.value.find((e) => e.id === exceptId)?.data || {}
+    next.data = {
+      ...next.data,
+      live: prev.live || null,
+      strokeColor: prev.strokeColor || '',
+      strokeStyle: prev.strokeStyle === 'dotted' ? 'dotted' : 'solid',
+    }
     edges.value = edges.value.map((e) => (e.id === exceptId ? next : e))
   } else {
     edges.value = [...edges.value, next]
@@ -1020,6 +1167,23 @@ async function deleteSelectedLink() {
   if (!selectedEdgeId.value || !editing.value) return
   editingEdgeId.value = selectedEdgeId.value
   await deleteLink()
+}
+
+async function deleteSelectedDevice() {
+  const node = selectedNode.value
+  if (!node || !editing.value) return
+  const label = (node.data?.label || '').trim() || 'device'
+  const linkCount = edges.value.filter((e) => e.source === node.id || e.target === node.id).length
+  const detail =
+    linkCount > 0
+      ? `Removes this device from the map and ${linkCount} connected link${linkCount === 1 ? '' : 's'}. Inventory is not changed.`
+      : 'Removes this device from the map. Inventory is not changed.'
+  if (!(await confirmDelete(label, detail))) return
+  const id = node.id
+  edges.value = edges.value.filter((e) => e.source !== id && e.target !== id)
+  nodes.value = nodes.value.filter((n) => n.id !== id)
+  selectedNodeId.value = null
+  dirty.value = true
 }
 
 async function persist() {
@@ -1078,6 +1242,7 @@ watch(editing, (on) => {
     selectable: true,
     selected: false,
     updatable: on,
+    data: { ...e.data, editing: on },
   }))
 })
 
@@ -1179,7 +1344,7 @@ onUnmounted(() => {
       </UFormField>
       <UButton label="Add" size="sm" @click="addDevice" />
       <p class="text-sm text-muted self-center m-0">
-        Click a link to select it, then drag an end point. Select a device: + / drag ports; hover to delete.
+        Click a link → drag either end point (including center). Select a device → Delete device in the sidebar.
       </p>
     </div>
 
@@ -1264,9 +1429,67 @@ onUnmounted(() => {
                 <dd>{{ selectedNode.data?.live?.status?.state || '—' }}</dd>
               </div>
             </dl>
+            <div v-if="editing" class="mt-4 space-y-3 border-t border-default pt-3">
+              <UFormField label="Background color">
+                <div class="flex items-center gap-2">
+                  <input
+                    type="color"
+                    class="h-8 w-10 cursor-pointer rounded border border-default bg-transparent p-0.5"
+                    :value="selectedNode.data?.fillColor || '#ffffff'"
+                    @input="setSelectedNodeStyle('fillColor', $event.target.value)"
+                  />
+                  <UButton
+                    size="xs"
+                    variant="ghost"
+                    color="neutral"
+                    label="Clear"
+                    @click="setSelectedNodeStyle('fillColor', '')"
+                  />
+                </div>
+              </UFormField>
+              <UFormField label="Line color">
+                <div class="flex items-center gap-2">
+                  <input
+                    type="color"
+                    class="h-8 w-10 cursor-pointer rounded border border-default bg-transparent p-0.5"
+                    :value="selectedNode.data?.strokeColor || '#64748b'"
+                    @input="setSelectedNodeStyle('strokeColor', $event.target.value)"
+                  />
+                  <UButton
+                    size="xs"
+                    variant="ghost"
+                    color="neutral"
+                    label="Clear"
+                    @click="setSelectedNodeStyle('strokeColor', '')"
+                  />
+                </div>
+              </UFormField>
+              <UFormField label="Line type">
+                <USelect
+                  :model-value="selectedNode.data?.strokeStyle === 'dotted' ? 'dotted' : 'solid'"
+                  :items="[
+                    { label: 'Filled', value: 'solid' },
+                    { label: 'Dotted', value: 'dotted' },
+                  ]"
+                  class="w-full"
+                  @update:model-value="setSelectedNodeStyle('strokeStyle', $event)"
+                />
+              </UFormField>
+            </div>
             <p v-if="editing" class="mt-3 text-xs text-muted">
               On the card: + adds a port, drag a port to move, hover for delete. SE corner resizes.
             </p>
+            <div v-if="editing" class="mt-4 border-t border-default pt-3">
+              <UButton
+                block
+                size="sm"
+                color="error"
+                variant="soft"
+                icon="i-lucide-trash-2"
+                label="Delete device"
+                @click="deleteSelectedDevice"
+              />
+            </div>
           </template>
 
           <template v-else-if="selectedEdge">
@@ -1299,16 +1522,47 @@ onUnmounted(() => {
                 </dd>
               </div>
             </dl>
+            <div v-if="editing" class="mt-4 space-y-3 border-t border-default pt-3">
+              <UFormField label="Line color">
+                <div class="flex items-center gap-2">
+                  <input
+                    type="color"
+                    class="h-8 w-10 cursor-pointer rounded border border-default bg-transparent p-0.5"
+                    :value="selectedEdge.data?.strokeColor || '#6366f1'"
+                    @input="setSelectedEdgeStyle('strokeColor', $event.target.value)"
+                  />
+                  <UButton
+                    size="xs"
+                    variant="ghost"
+                    color="neutral"
+                    label="Clear"
+                    @click="setSelectedEdgeStyle('strokeColor', '')"
+                  />
+                </div>
+              </UFormField>
+              <UFormField label="Line type">
+                <USelect
+                  :model-value="selectedEdge.data?.strokeStyle === 'dotted' ? 'dotted' : 'solid'"
+                  :items="[
+                    { label: 'Filled', value: 'solid' },
+                    { label: 'Dotted', value: 'dotted' },
+                  ]"
+                  class="w-full"
+                  @update:model-value="setSelectedEdgeStyle('strokeStyle', $event)"
+                />
+              </UFormField>
+            </div>
             <p v-if="editing" class="mt-3 text-xs text-muted">
-              Drag a green end point on the link to reattach. Interfaces dialog opens only if you
-              drop onto a different device.
+              Drag an end point on the link to reattach (works for center ends too). Interfaces
+              dialog opens only if you drop onto a different device.
             </p>
             <div v-if="editing" class="mt-3 flex flex-wrap gap-2">
               <UButton size="xs" label="Edit interfaces" @click="openSelectedEdgeDialog" />
               <UButton
                 size="xs"
                 color="error"
-                variant="ghost"
+                variant="soft"
+                icon="i-lucide-trash-2"
                 label="Delete link"
                 @click="deleteSelectedLink"
               />
@@ -1445,20 +1699,13 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-/* Selected link: visible end connector points (Vue Flow edge updaters). */
+/*
+  Native SVG edge-updaters sit under node DOM and disappear for center-attached
+  ends. End grips are HTML in BidirectionalLinkEdge (EdgeLabelRenderer).
+*/
 .map-flow-shell :deep(.vue-flow__edgeupdater) {
   fill: transparent;
   stroke: transparent;
   pointer-events: none;
-}
-.map-flow-shell :deep(.vue-flow__edge.selected .vue-flow__edgeupdater) {
-  fill: var(--ui-primary);
-  stroke: var(--ui-bg, #fff);
-  stroke-width: 2px;
-  pointer-events: all;
-  cursor: grab;
-}
-.map-flow-shell :deep(.vue-flow__edge.selected .vue-flow__edgeupdater:active) {
-  cursor: grabbing;
 }
 </style>

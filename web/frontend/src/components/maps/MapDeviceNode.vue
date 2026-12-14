@@ -33,7 +33,20 @@ const badge = computed(() => {
   return { text: s.state || 'unknown', className: 'text-muted' }
 })
 
+const customStroke = computed(() => {
+  const c = (props.data?.strokeColor || '').trim()
+  return c || null
+})
+
+const customFill = computed(() => {
+  const c = (props.data?.fillColor || '').trim()
+  return c || null
+})
+
+const dottedBorder = computed(() => props.data?.strokeStyle === 'dotted')
+
 const borderClass = computed(() => {
+  if (customStroke.value) return ''
   const s = status.value
   if (!s) return 'border-default'
   if (s.quality === 'error') return 'border-error'
@@ -41,6 +54,22 @@ const borderClass = computed(() => {
   if (s.state === 'down' || s.state === 'critical' || s.state === 'unreachable') return 'border-error'
   if (s.state === 'ok' || s.state === 'up') return 'border-success'
   return 'border-default'
+})
+
+const cardStyle = computed(() => {
+  const style = {
+    width: `${width.value}px`,
+    height: `${height.value}px`,
+  }
+  if (customFill.value) style.backgroundColor = customFill.value
+  if (customStroke.value) {
+    style.borderColor = customStroke.value
+    style.borderWidth = '2px'
+    style.borderStyle = dottedBorder.value ? 'dotted' : 'solid'
+  } else if (dottedBorder.value) {
+    style.borderStyle = 'dotted'
+  }
+  return style
 })
 
 const sideHandleClass =
@@ -242,13 +271,20 @@ function startResize(ev) {
 function onSelect() {
   editor?.selectNode?.(nodeId)
 }
+
+function onDeleteDevice(ev) {
+  ev?.stopPropagation?.()
+  ev?.preventDefault?.()
+  editor?.selectNode?.(nodeId)
+  editor?.deleteDevice?.()
+}
 </script>
 
 <template>
   <div
     class="relative rounded border bg-default px-3 py-2 text-sm shadow-sm cursor-grab active:cursor-grabbing box-border"
     :class="[borderClass, selected ? 'ring-2 ring-primary/50' : '']"
-    :style="{ width: `${width}px`, height: `${height}px` }"
+    :style="cardStyle"
     @click.stop="onSelect"
   >
     <Handle
@@ -334,6 +370,15 @@ function onSelect() {
     </div>
 
     <template v-if="editing && selected">
+      <button
+        type="button"
+        class="nodrag nopan absolute -right-2 -top-2 z-50 flex size-7 items-center justify-center rounded-full border border-error bg-error text-sm font-bold leading-none text-white shadow-sm hover:brightness-110"
+        title="Delete device from map"
+        @pointerdown.stop.prevent
+        @click.stop="onDeleteDevice"
+      >
+        ×
+      </button>
       <!--
         nodrag + pointerdown.stop: Vue Flow starts node drag on pointerdown,
         so click.stop alone is not enough for the + controls.

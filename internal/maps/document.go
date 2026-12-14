@@ -38,6 +38,12 @@ type NodeData struct {
 	Width       float64    `json:"width,omitempty"`
 	Height      float64    `json:"height,omitempty"`
 	Ports       []NodePort `json:"ports,omitempty"`
+	// FillColor is the device card background (CSS color).
+	FillColor string `json:"fillColor,omitempty"`
+	// StrokeColor is the device border color (CSS color).
+	StrokeColor string `json:"strokeColor,omitempty"`
+	// StrokeStyle: solid | dotted (device border).
+	StrokeStyle string `json:"strokeStyle,omitempty"`
 }
 
 // NodePort is a user-placed connection point on a device box edge.
@@ -62,6 +68,10 @@ type Edge struct {
 	CapacityBps  int64        `json:"capacityBps,omitempty"`
 	CapacityMode string       `json:"capacityMode,omitempty"`
 	Label        string       `json:"label,omitempty"`
+	// StrokeColor overrides utilization color when set (CSS color).
+	StrokeColor string `json:"strokeColor,omitempty"`
+	// StrokeStyle: solid | dotted (connector line).
+	StrokeStyle string `json:"strokeStyle,omitempty"`
 }
 
 type EdgeBindSet struct {
