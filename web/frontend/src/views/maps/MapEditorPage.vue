@@ -92,6 +92,22 @@ const FONT_SIZE_ITEMS = [10, 11, 12, 13, 14, 16, 18, 20].map((n) => ({
   value: n,
 }))
 
+const EDGE_PATH_ITEMS = [
+  { label: 'Bezier (default)', value: 'bezier' },
+  { label: 'Simple bezier', value: 'simplebezier' },
+  { label: 'Straight', value: 'straight' },
+  { label: 'Step', value: 'step' },
+  { label: 'Smooth step', value: 'smoothstep' },
+]
+
+function normalizeEdgePathType(raw) {
+  const t = (raw || '').toLowerCase()
+  if (t === 'default' || t === 'bezier' || t === '') return 'bezier'
+  if (t === 'simplebezier' || t === 'simple-bezier') return 'simplebezier'
+  if (t === 'straight' || t === 'step' || t === 'smoothstep') return t
+  return 'bezier'
+}
+
 const selectedNode = computed(() => nodes.value.find((n) => n.id === selectedNodeId.value) || null)
 const selectedEdge = computed(() => edges.value.find((e) => e.id === selectedEdgeId.value) || null)
 const showSidebar = computed(() => !!(selectedNodeId.value || selectedEdgeId.value || editing.value))
@@ -775,6 +791,7 @@ function applyDocument(doc) {
         attach: center ? 'center' : 'side',
         strokeColor: e.strokeColor || '',
         strokeStyle: e.strokeStyle === 'dotted' ? 'dotted' : 'solid',
+        pathType: normalizeEdgePathType(e.pathType),
         fontFamily: e.fontFamily || '',
         fontSize: Number(e.fontSize) || 0,
         fontBold: !!e.fontBold,
@@ -891,6 +908,10 @@ function buildDocument() {
       label: e.data?.label,
       strokeColor: e.data?.strokeColor || undefined,
       strokeStyle: e.data?.strokeStyle === 'dotted' ? 'dotted' : undefined,
+      pathType:
+        e.data?.pathType && e.data.pathType !== 'bezier'
+          ? normalizeEdgePathType(e.data.pathType)
+          : undefined,
       fontFamily: e.data?.fontFamily || undefined,
       fontSize: e.data?.fontSize || undefined,
       fontBold: e.data?.fontBold || undefined,
@@ -1022,6 +1043,7 @@ function makeLinkEdge({
       attach: center ? 'center' : 'side',
       strokeColor: '',
       strokeStyle: 'solid',
+      pathType: 'bezier',
       editing: true,
     },
   }
@@ -1237,6 +1259,7 @@ function saveCreate() {
       live: prev.live || null,
       strokeColor: prev.strokeColor || '',
       strokeStyle: prev.strokeStyle === 'dotted' ? 'dotted' : 'solid',
+      pathType: normalizeEdgePathType(prev.pathType),
       fontFamily: prev.fontFamily || '',
       fontSize: prev.fontSize || 0,
       fontBold: !!prev.fontBold,
@@ -1620,9 +1643,6 @@ onUnmounted(() => {
                 />
               </UFormField>
             </div>
-            <p v-if="editing" class="mt-3 text-xs text-muted">
-              On the card: + adds a port, drag a port to move, hover for delete. SE corner resizes.
-            </p>
             <div v-if="editing" class="mt-4 border-t border-default pt-3">
               <UButton
                 block
@@ -1667,6 +1687,14 @@ onUnmounted(() => {
               </div>
             </dl>
             <div v-if="editing" class="mt-4 space-y-3 border-t border-default pt-3">
+              <UFormField label="Path">
+                <USelect
+                  :model-value="normalizeEdgePathType(selectedEdge.data?.pathType)"
+                  :items="EDGE_PATH_ITEMS"
+                  class="w-full"
+                  @update:model-value="setSelectedEdgeStyle('pathType', $event)"
+                />
+              </UFormField>
               <UFormField label="Line color">
                 <MapColorSwatch
                   :model-value="selectedEdge.data?.strokeColor || ''"

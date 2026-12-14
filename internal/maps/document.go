@@ -79,6 +79,8 @@ type Edge struct {
 	StrokeColor string `json:"strokeColor,omitempty"`
 	// StrokeStyle: solid | dotted (connector line).
 	StrokeStyle string `json:"strokeStyle,omitempty"`
+	// PathType: bezier | simplebezier | straight | step | smoothstep (Vue Flow path geometry).
+	PathType string `json:"pathType,omitempty"`
 	// Label typography (connector label / live text).
 	FontFamily  string  `json:"fontFamily,omitempty"`
 	FontSize    float64 `json:"fontSize,omitempty"`

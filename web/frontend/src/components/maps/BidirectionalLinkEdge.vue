@@ -1,6 +1,13 @@
 <script setup>
 import { computed, inject } from 'vue'
-import { BaseEdge, EdgeLabelRenderer, getBezierPath, getStraightPath } from '@vue-flow/core'
+import {
+  BaseEdge,
+  EdgeLabelRenderer,
+  getBezierPath,
+  getSimpleBezierPath,
+  getSmoothStepPath,
+  getStraightPath,
+} from '@vue-flow/core'
 
 const props = defineProps({
   id: { type: String, required: true },
@@ -74,25 +81,51 @@ const endpoints = computed(() => {
   return { sourceX, sourceY, targetX, targetY }
 })
 
+function normalizePathType(raw) {
+  const t = (raw || '').toLowerCase()
+  if (t === 'default' || t === 'bezier' || t === '') return 'bezier'
+  if (t === 'simplebezier' || t === 'simple-bezier') return 'simplebezier'
+  if (t === 'straight' || t === 'step' || t === 'smoothstep') return t
+  return 'bezier'
+}
+
 const path = computed(() => {
   const { sourceX, sourceY, targetX, targetY } = endpoints.value
-  if (dragPreview.value) {
-    return getStraightPath({ sourceX, sourceY, targetX, targetY })
-  }
-  const bothBody =
-    (isBodyHandle(props.sourceHandleId) || props.data?.attachSource === 'center') &&
-    (isBodyHandle(props.targetHandleId) || props.data?.attachTarget === 'center')
-  if (bothBody || props.data?.attach === 'center') {
-    return getStraightPath({ sourceX, sourceY, targetX, targetY })
-  }
-  return getBezierPath({
+  const base = {
     sourceX,
     sourceY,
     targetX,
     targetY,
     sourcePosition: props.sourcePosition,
     targetPosition: props.targetPosition,
-  })
+  }
+  // Live drag always follows the pointer with a straight rubber band.
+  if (dragPreview.value) {
+    return getStraightPath({ sourceX, sourceY, targetX, targetY })
+  }
+  const bothBody =
+    (isBodyHandle(props.sourceHandleId) || props.data?.attachSource === 'center') &&
+    (isBodyHandle(props.targetHandleId) || props.data?.attachTarget === 'center')
+  // Explicit pathType wins; otherwise keep prior center→straight / else bezier default.
+  const explicit = (props.data?.pathType || '').trim()
+  const pathType = explicit
+    ? normalizePathType(explicit)
+    : bothBody || props.data?.attach === 'center'
+      ? 'straight'
+      : 'bezier'
+  switch (pathType) {
+    case 'straight':
+      return getStraightPath({ sourceX, sourceY, targetX, targetY })
+    case 'simplebezier':
+      return getSimpleBezierPath(base)
+    case 'step':
+      return getSmoothStepPath({ ...base, borderRadius: 0 })
+    case 'smoothstep':
+      return getSmoothStepPath(base)
+    case 'bezier':
+    default:
+      return getBezierPath(base)
+  }
 })
 
 const edgePath = computed(() => path.value[0])

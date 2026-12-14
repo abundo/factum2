@@ -381,12 +381,6 @@ function onDeleteDevice(ev) {
         {{ badge.text }}
       </div>
       <div v-if="libre?.state" class="text-[11px] text-muted">LNMS {{ libre.state }}</div>
-      <div
-        v-if="editing && selected"
-        class="mt-1 text-[10px] leading-tight text-muted"
-      >
-        + adds a port · drag a port to move it · hover port to delete
-      </div>
     </div>
 
     <template v-if="editing && selected">
