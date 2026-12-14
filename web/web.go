@@ -12,6 +12,7 @@ import (
 	"github.com/abundo/factum2/internal/dns"
 	"github.com/abundo/factum2/internal/drivers"
 	"github.com/abundo/factum2/internal/jobscheduler"
+	"github.com/abundo/factum2/internal/maps"
 	"github.com/abundo/factum2/internal/util"
 	"github.com/abundo/factum2/internal/worker"
 	"github.com/abundo/factum2/models"
@@ -60,6 +61,9 @@ type Controller struct {
 	// into one shared quiet period, then syncs the queued devices one at
 	// a time. Zero value uses the default 3s delay.
 	netboxDeviceSyncDebounce netboxWebhookDebouncer
+	// mapLiveDepsFn, if set, replaces Settings-backed Prometheus/Icinga/
+	// LibreNMS read clients for GET /api/maps/:id/state (tests).
+	mapLiveDepsFn func() (maps.LiveDeps, error)
 }
 
 // ----- GUI -----
@@ -405,6 +409,7 @@ func GUI(p *GuiParams) error {
 	api.PUT("/dcim/connection-view-layouts/:scope", ctrl.ApiDCIMConnectionLayoutPut, ctrl.RequireAPIAuth, ctrl.RequireWrite)
 	api.GET("/maps", ctrl.ApiMapsList, ctrl.RequireAPIAuth, ctrl.RequireRead)
 	api.POST("/maps", ctrl.ApiMapsCreate, ctrl.RequireAPIAuth, ctrl.RequireWrite)
+	api.GET("/maps/:id/state", ctrl.ApiMapsState, ctrl.RequireAPIAuth, ctrl.RequireRead)
 	api.GET("/maps/:id", ctrl.ApiMapsGet, ctrl.RequireAPIAuth, ctrl.RequireRead)
 	api.PUT("/maps/:id", ctrl.ApiMapsPut, ctrl.RequireAPIAuth, ctrl.RequireWrite)
 	api.GET("/connections", ctrl.ApiGetConnections, ctrl.RequireAPIAuth, ctrl.RequireRead)

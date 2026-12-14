@@ -15,3 +15,8 @@ export function getMap(id) {
 export function saveMap(id, payload) {
   return http.put(`/maps/${id}`, payload).then((res) => res.data)
 }
+
+/** Live utilization/status snapshot (poll). Never stored in map layout JSON. */
+export function getMapState(id) {
+  return http.get(`/maps/${id}/state`).then((res) => res.data)
+}
