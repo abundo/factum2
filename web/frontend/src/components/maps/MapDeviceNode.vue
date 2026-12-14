@@ -283,57 +283,64 @@ function onSelect() {
     </div>
 
     <template v-if="editing && selected">
-      <!-- Always-visible add buttons when selected. -->
+      <!--
+        nodrag + pointerdown.stop: Vue Flow starts node drag on pointerdown,
+        so click.stop alone is not enough for the + controls.
+      -->
       <button
         type="button"
-        class="absolute -left-3.5 top-1/2 z-40 flex size-6 -translate-y-1/2 items-center justify-center rounded-full border-2 border-primary bg-default text-xs font-bold text-primary shadow-sm hover:bg-primary/10"
+        class="nodrag nopan absolute -left-3.5 top-1/2 z-40 flex size-6 -translate-y-1/2 items-center justify-center rounded-full border-2 border-primary bg-default text-xs font-bold text-primary shadow-sm hover:bg-primary/10"
         title="Add connection point on left edge"
+        @pointerdown.stop.prevent
         @click.stop="addPort('left')"
       >
         +
       </button>
       <button
         type="button"
-        class="absolute -right-3.5 top-1/2 z-40 flex size-6 -translate-y-1/2 items-center justify-center rounded-full border-2 border-primary bg-default text-xs font-bold text-primary shadow-sm hover:bg-primary/10"
+        class="nodrag nopan absolute -right-3.5 top-1/2 z-40 flex size-6 -translate-y-1/2 items-center justify-center rounded-full border-2 border-primary bg-default text-xs font-bold text-primary shadow-sm hover:bg-primary/10"
         title="Add connection point on right edge"
+        @pointerdown.stop.prevent
         @click.stop="addPort('right')"
       >
         +
       </button>
       <button
         type="button"
-        class="absolute left-1/2 -top-3.5 z-40 flex size-6 -translate-x-1/2 items-center justify-center rounded-full border-2 border-primary bg-default text-xs font-bold text-primary shadow-sm hover:bg-primary/10"
+        class="nodrag nopan absolute left-1/2 -top-3.5 z-40 flex size-6 -translate-x-1/2 items-center justify-center rounded-full border-2 border-primary bg-default text-xs font-bold text-primary shadow-sm hover:bg-primary/10"
         title="Add connection point on top edge"
+        @pointerdown.stop.prevent
         @click.stop="addPort('top')"
       >
         +
       </button>
       <button
         type="button"
-        class="absolute left-1/2 -bottom-3.5 z-40 flex size-6 -translate-x-1/2 items-center justify-center rounded-full border-2 border-primary bg-default text-xs font-bold text-primary shadow-sm hover:bg-primary/10"
+        class="nodrag nopan absolute left-1/2 -bottom-3.5 z-40 flex size-6 -translate-x-1/2 items-center justify-center rounded-full border-2 border-primary bg-default text-xs font-bold text-primary shadow-sm hover:bg-primary/10"
         title="Add connection point on bottom edge"
+        @pointerdown.stop.prevent
         @click.stop="addPort('bottom')"
       >
         +
       </button>
 
-      <!-- Explicit delete control per custom port. -->
       <button
         v-for="port in ports"
         :key="`del-${port.id}`"
         type="button"
-        class="absolute z-40 flex size-4 items-center justify-center rounded-full bg-error text-[10px] font-bold leading-none text-white shadow-sm hover:opacity-90"
+        class="nodrag nopan absolute z-40 flex size-4 items-center justify-center rounded-full bg-error text-[10px] font-bold leading-none text-white shadow-sm hover:opacity-90"
         :style="portDeleteStyle(port)"
         title="Delete this connection point"
+        @pointerdown.stop.prevent
         @click.stop="removePort(port.id, $event)"
       >
         ×
       </button>
 
       <div
-        class="absolute bottom-0 right-0 z-40 size-3.5 cursor-se-resize rounded-sm bg-primary/50 hover:bg-primary/80"
+        class="nodrag nopan absolute bottom-0 right-0 z-40 size-3.5 cursor-se-resize rounded-sm bg-primary/50 hover:bg-primary/80"
         title="Drag to resize device"
-        @pointerdown="startResize"
+        @pointerdown.stop="startResize"
       />
     </template>
   </div>
