@@ -1,5 +1,5 @@
 // factum2-collector is the dedicated collector plane binary (ADR-08).
-// For the M3 lab slice it polls assignments from PostgreSQL (same embed
+// For the lab slice it polls assignments from PostgreSQL (same embed
 // path as factum2-monitor). Remote ConfigSnapshot/ObservationBatch transport
 // is later; do not overload the worker hub command frame.
 package main
@@ -17,13 +17,14 @@ import (
 	cmdbase "github.com/abundo/factum2/cmd"
 	"github.com/abundo/factum2/internal/buildinfo"
 	"github.com/abundo/factum2/internal/collector"
+	"github.com/abundo/factum2/internal/collector/active"
 	"github.com/abundo/factum2/internal/metrics/vm"
 	"github.com/abundo/factum2/internal/util"
 )
 
 type startCmd struct {
 	cmdbase.Params `embed:""`
-	Interval       time.Duration `default:"60s" help:"SNMP poll interval"`
+	Interval       time.Duration `default:"60s" help:"SNMP / active poll interval"`
 	CollectorID    string        `default:"local" help:"Collector id matching monitor_assignments.collector_id"`
 	Once           bool          `help:"Poll once and exit"`
 }
@@ -53,22 +54,68 @@ func (c *startCmd) Run() error {
 		CollectorID:  c.CollectorID,
 		SeriesBudget: budget,
 	})
+	activeRunner := active.NewRunner(db, writer, active.RunnerOptions{
+		CollectorID: c.CollectorID,
+		PluginDirs:  settings.ActiveCheckPluginDirs,
+	})
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	if c.Once {
-		return poller.RunOnce(ctx)
+	runOnce := func() error {
+		var first error
+		if err := poller.RunOnce(ctx); err != nil {
+			first = err
+		}
+		if settings.ActiveChecksEnabled != nil && *settings.ActiveChecksEnabled {
+			staleAfter := time.Duration(settings.ActiveCheckStaleAfterSeconds) * time.Second
+			if staleAfter <= 0 {
+				staleAfter = 180 * time.Second
+			}
+			if _, err := active.MarkStaleForLostCollectors(ctx, db, staleAfter, time.Now()); err != nil && first == nil {
+				first = err
+			}
+			if err := activeRunner.RunOnce(ctx); err != nil && first == nil {
+				first = err
+			}
+		}
+		return first
 	}
-	return poller.Loop(ctx, c.Interval)
+
+	if c.Once {
+		return runOnce()
+	}
+	if err := runOnce(); err != nil {
+		fmt.Fprintf(os.Stderr, "collector initial poll: %v\n", err)
+	}
+	t := time.NewTicker(c.Interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-t.C:
+			// Refresh settings each tick for flag / plugin dirs.
+			if s, err := util.GetOrCreateSettings(db); err == nil {
+				settings = s
+				activeRunner = active.NewRunner(db, writer, active.RunnerOptions{
+					CollectorID: c.CollectorID,
+					PluginDirs:  settings.ActiveCheckPluginDirs,
+				})
+			}
+			if err := runOnce(); err != nil {
+				fmt.Fprintf(os.Stderr, "collector poll: %v\n", err)
+			}
+		}
+	}
 }
 
 type CLI struct {
 	Version    kong.VersionFlag      `short:"v" help:"Print version and quit"`
 	ShowConfig cmdbase.ShowConfigCmd `cmd:"" help:"Show configuration"`
-	Start      startCmd              `cmd:"" help:"Poll assigned SNMP IF-MIB checks into VictoriaMetrics"`
+	Start      startCmd              `cmd:"" help:"Poll assigned SNMP and active checks into VictoriaMetrics"`
 }
 
 func main() {
-	cmdbase.Run(&CLI{}, os.Args[1:], "factum2-collector", "Dedicated native metrics collector (IF-MIB vertical slice)", buildinfo.Version)
+	cmdbase.Run(&CLI{}, os.Args[1:], "factum2-collector", "Dedicated native metrics and active-check collector", buildinfo.Version)
 }

@@ -59,10 +59,11 @@ func (c *MonitorCheck) BeforeCreate(tx *gorm.DB) error {
 }
 
 // MonitorAssignment leases a check to a collector perspective.
+// Unique on (check_id, collector_id) so independent perspectives do not collapse.
 type MonitorAssignment struct {
 	FactumModel
-	CheckID          uint       `json:"check_id" gorm:"not null;uniqueIndex:idx_monitor_assignments_check"`
-	CollectorID      string     `json:"collector_id" gorm:"type:varchar(128);not null;default:local;index"`
+	CheckID          uint       `json:"check_id" gorm:"not null;uniqueIndex:idx_monitor_assignments_check_collector"`
+	CollectorID      string     `json:"collector_id" gorm:"type:varchar(128);not null;default:local;uniqueIndex:idx_monitor_assignments_check_collector;index"`
 	LeaseUntil       *time.Time `json:"lease_until"`
 	Epoch            uint64     `json:"epoch" gorm:"not null;default:1"`
 	ConfigGeneration uint64     `json:"config_generation" gorm:"not null;default:1"`
@@ -116,4 +117,25 @@ type MonitorIfaceMap struct {
 	IfIndex     int        `json:"if_index" gorm:"not null;default:0;index:idx_monitor_iface_maps_device_ifindex"`
 	IfName      string     `json:"if_name" gorm:"type:varchar(255);not null;default:''"`
 	LastSeen    *time.Time `json:"last_seen"`
+}
+
+// MonitorCollector is a registered collector perspective (heartbeat / lease owner).
+type MonitorCollector struct {
+	FactumModel
+	CollectorID       string     `json:"collector_id" gorm:"type:varchar(128);not null;uniqueIndex:idx_monitor_collectors_collector_id"`
+	Site              string     `json:"site" gorm:"type:varchar(128);not null;default:''"`
+	Capabilities      string     `json:"capabilities" gorm:"type:text;not null;default:''"`
+	LastSeen          *time.Time `json:"last_seen" gorm:"index"`
+	Version           string     `json:"version" gorm:"type:varchar(64);not null;default:''"`
+	DesiredGeneration uint64     `json:"desired_generation" gorm:"not null;default:1"`
+}
+
+func (c *MonitorCollector) BeforeCreate(tx *gorm.DB) error {
+	if c.CollectorID == "" {
+		c.CollectorID = "local"
+	}
+	if c.DesiredGeneration == 0 {
+		c.DesiredGeneration = 1
+	}
+	return nil
 }

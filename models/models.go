@@ -389,7 +389,16 @@ type Settings struct {
 	// NativeMonitorSeriesBudget is the max IF-MIB series written per device
 	// poll (enforced by the collector). Default 500 when unset in DB.
 	NativeMonitorSeriesBudget int `gorm:"column:native_monitor_series_budget" form:"native_monitor_series_budget" json:"native_monitor_series_budget"`
-	DeviceSyncEnabled         *bool `gorm:"column:device_sync_enabled" form:"device_sync_enabled" json:"device_sync_enabled"`
+	// ActiveChecksEnabled gates ICMP/TCP/HTTP/DNS/plugin active checks (M4).
+	// Off by default. Requires NativeMonitorEnabled for the monitor loop.
+	ActiveChecksEnabled *bool `gorm:"column:active_checks_enabled" form:"active_checks_enabled" json:"active_checks_enabled"`
+	// ActiveCheckPluginDirs is a colon-separated allowlist of absolute
+	// directories under which Nagios-compatible plugins may run. Empty = no plugins.
+	ActiveCheckPluginDirs string `gorm:"column:active_check_plugin_dirs;type:text" form:"active_check_plugin_dirs" json:"active_check_plugin_dirs"`
+	// ActiveCheckStaleAfterSeconds marks perspective states stale when the
+	// collector heartbeat is older than this. Default 180. Stale ≠ down.
+	ActiveCheckStaleAfterSeconds int `gorm:"column:active_check_stale_after_seconds" form:"active_check_stale_after_seconds" json:"active_check_stale_after_seconds"`
+	DeviceSyncEnabled            *bool `gorm:"column:device_sync_enabled" form:"device_sync_enabled" json:"device_sync_enabled"`
 	// CertsEnabled gates the Certificates GUI, /api/certs/*, and the
 	// dest "certs" sync (factum2-certs writes .lego.yaml/.env and runs lego).
 	CertsEnabled *bool `gorm:"column:certs_enabled" form:"certs_enabled" json:"certs_enabled"`

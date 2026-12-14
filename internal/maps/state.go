@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/abundo/factum2/internal/collector/active"
+	"github.com/abundo/factum2/internal/monitor"
 	"github.com/abundo/factum2/internal/providers/catalog"
 	"github.com/abundo/factum2/internal/providers/icingastatus"
 	"github.com/abundo/factum2/internal/providers/librenmsstatus"
@@ -72,6 +74,9 @@ type NodeState struct {
 	Status     *StatusSample  `json:"status,omitempty"`
 	LibrenmsID uint           `json:"librenms_id,omitempty"`
 	LibreNMS   *StatusSample  `json:"librenms,omitempty"`
+	// Native is active-check / SNMP check state from factum2-monitor (M4).
+	// Independent of Icinga Status; stale ≠ down.
+	Native *StatusSample `json:"native,omitempty"`
 }
 
 // EdgeState holds directional live metrics for a link.
@@ -149,6 +154,7 @@ func State(ctx context.Context, db *gorm.DB, id uint, deps LiveDeps) (*StateSnap
 	out.Providers["prometheus"] = queryEdgeMetrics(ctx, deps.PromQL, dto.Document, ifaceByID, deviceByID, settings.DefaultDomain, rateWindow, now, freshFor, out.Edges, preferNative)
 	out.Providers["icinga"] = queryNodeIcinga(ctx, deps.Icinga, dto.Document, deviceByID, settings.DefaultDomain, out.Nodes)
 	out.Providers["librenms"] = queryNodeLibreNMS(ctx, deps.LibreNMS, dto.Document, deviceByID, out.Nodes)
+	out.Providers["native_checks"] = queryNodeNativeChecks(ctx, db, settings, dto.Document, deviceByID, out.Nodes)
 	return out, nil
 }
 
@@ -720,6 +726,82 @@ func queryNodeLibreNMS(
 		return ProviderHealth{OK: false, Optional: optional, Error: lastErr}
 	}
 	return ProviderHealth{OK: true, Optional: optional, Error: lastErr}
+}
+
+// queryNodeNativeChecks attaches per-device active/SNMP check summaries.
+// Multiple perspectives are preserved in the message; worst non-stale state
+// is used for StatusSample.State. Stale-only → quality stale, not down.
+func queryNodeNativeChecks(
+	ctx context.Context,
+	db *gorm.DB,
+	settings *models.Settings,
+	doc Document,
+	deviceByID map[uint]models.Device,
+	nodes map[string]NodeState,
+) ProviderHealth {
+	enabled := settings.NativeMonitorEnabled != nil && *settings.NativeMonitorEnabled
+	activeOn := settings.ActiveChecksEnabled != nil && *settings.ActiveChecksEnabled
+	if !enabled && !activeOn {
+		return ProviderHealth{OK: true, Skipped: true, Optional: true, Error: "native/active checks disabled"}
+	}
+	ensureNodes(doc, nodes, deviceByID)
+	any := false
+	for _, n := range doc.Nodes {
+		devID := deviceIDOf(n)
+		if devID == 0 {
+			continue
+		}
+		st, err := monitor.ResourceCheckStatus(ctx, db, "device", devID)
+		if err != nil {
+			ns := nodes[n.ID]
+			ns.Native = &StatusSample{
+				State:    active.StateUnknown,
+				Quality:  QualityError,
+				Provider: "native",
+				Message:  err.Error(),
+			}
+			nodes[n.ID] = ns
+			continue
+		}
+		if len(st.Checks) == 0 {
+			continue
+		}
+		any = true
+		quality := QualityFresh
+		state := st.Summary.WorstState
+		if st.Summary.PerspectiveN == 0 {
+			quality = QualityMissing
+			state = active.StateUnknown
+		} else if st.Summary.StaleN > 0 && st.Summary.StaleN == st.Summary.PerspectiveN {
+			quality = QualityStale
+			state = active.StateStale
+		}
+		msg := st.Summary.Note
+		parts := make([]string, 0, st.Summary.PerspectiveN)
+		for _, ch := range st.Checks {
+			for _, p := range ch.Perspectives {
+				parts = append(parts, ch.CheckType+"@"+p.PerspectiveID+"="+p.State)
+			}
+		}
+		if len(parts) > 0 {
+			if msg != "" {
+				msg += "; "
+			}
+			msg += strings.Join(parts, ", ")
+		}
+		ns := nodes[n.ID]
+		ns.Native = &StatusSample{
+			State:    state,
+			Quality:  quality,
+			Provider: "native",
+			Message:  msg,
+		}
+		nodes[n.ID] = ns
+	}
+	if !any {
+		return ProviderHealth{OK: true, Skipped: true, Optional: true, Error: "no native checks for map devices"}
+	}
+	return ProviderHealth{OK: true, Optional: true}
 }
 
 func ensureNodes(doc Document, nodes map[string]NodeState, deviceByID map[uint]models.Device) {

@@ -229,6 +229,41 @@ function testEmail() {
               class="w-full"
             />
           </UFormField>
+          <div v-if="settings.native_monitor_enabled" class="flex items-center gap-2">
+            <USwitch
+              :model-value="!!settings.active_checks_enabled"
+              id="active_checks_enabled"
+              @update:model-value="settings.active_checks_enabled = $event"
+            />
+            <LabelInfo label="Active checks (lab)" for-id="active_checks_enabled" inline>
+              <ul>
+                <li>ICMP, TCP, HTTP/TLS, DNS, and allowlisted Nagios plugins.</li>
+                <li>Results are per collector perspective; stale ≠ down.</li>
+                <li>Off by default. Requires native monitoring.</li>
+              </ul>
+            </LabelInfo>
+          </div>
+          <UFormField
+            v-if="settings.native_monitor_enabled && settings.active_checks_enabled"
+            label="Plugin allowlist dirs"
+            help="Colon-separated absolute directories for Nagios-compatible plugins (e.g. /usr/lib/nagios/plugins). Empty disables plugins."
+            class="w-full max-w-xl"
+          >
+            <UInput id="active_check_plugin_dirs" v-model="settings.active_check_plugin_dirs" class="w-full" />
+          </UFormField>
+          <UFormField
+            v-if="settings.native_monitor_enabled && settings.active_checks_enabled"
+            label="Stale after (seconds)"
+            help="Mark perspective state stale when collector heartbeat is older than this. Does not mean down."
+            class="w-full max-w-xs"
+          >
+            <UInput
+              id="active_check_stale_after_seconds"
+              v-model.number="settings.active_check_stale_after_seconds"
+              type="number"
+              class="w-full"
+            />
+          </UFormField>
           <div>
             <LabelInfo label="Header logo">
               <ul>

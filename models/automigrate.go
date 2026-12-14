@@ -37,6 +37,7 @@ func AutoMigrateAll(db *gorm.DB) error {
 		&MonitorAssignment{},
 		&MonitorCheckState{},
 		&MonitorIfaceMap{},
+		&MonitorCollector{},
 		&Platform{},
 		&DeviceRole{},
 		&InterfaceType{},
