@@ -441,6 +441,29 @@ services:
   # Grafana, Alertmanager, and snmp-exporter sit next to it: snmp_exporter
   # walks if_mib+system+snmp_engine, Prometheus alerts into Alertmanager,
   # Grafana shows a LibreNMS-style device/VM dashboard.
+  # VictoriaMetrics OSS for native IF-MIB samples (M3). Feature flag off by
+  # default; weathermaps keep using Prometheus until native_monitor_enabled.
+  victoriametrics:
+    <<: *lab-restart
+    image: docker.io/victoriametrics/victoria-metrics:v1.110.0
+    hostname: victoriametrics
+    command:
+      - --storageDataPath=/victoria-metrics-data
+      - --httpListenAddr=:8428
+      - --retentionPeriod=30d
+    ports:
+      - "18428:8428"
+    volumes:
+      - victoriametrics-data:/victoria-metrics-data
+    environment:
+      TZ: UTC
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8428/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 256m
+
   prometheus:
     <<: *lab-restart
     image: factum-dev-prometheus:local
@@ -736,6 +759,7 @@ volumes:
   prometheus-data:
   alertmanager-data:
   grafana-data:
+  victoriametrics-data:
   storage-run:
   openldap-data:
   openldap-config:

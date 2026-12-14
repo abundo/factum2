@@ -194,6 +194,41 @@ function testEmail() {
               </ul>
             </LabelInfo>
           </div>
+          <div class="flex items-center gap-2">
+            <USwitch
+              :model-value="!!settings.native_monitor_enabled"
+              id="native_monitor_enabled"
+              @update:model-value="settings.native_monitor_enabled = $event"
+            />
+            <LabelInfo label="Native monitoring (lab)" for-id="native_monitor_enabled" inline>
+              <ul>
+                <li>Enables factum2-monitor SNMP IF-MIB collection into Victoria.</li>
+                <li>Weathermaps prefer native series when present; Prometheus remains the fallback.</li>
+                <li>Off by default. Lab only until production enablement.</li>
+              </ul>
+            </LabelInfo>
+          </div>
+          <UFormField
+            v-if="settings.native_monitor_enabled"
+            label="VictoriaMetrics URL"
+            help="Base URL for write and PromQL (e.g. http://127.0.0.1:18428). Lab compose publishes 18428."
+            class="w-full max-w-xl"
+          >
+            <UInput id="victoria_metrics_url" v-model="settings.victoria_metrics_url" class="w-full" />
+          </UFormField>
+          <UFormField
+            v-if="settings.native_monitor_enabled"
+            label="Series budget per device"
+            help="Max IF-MIB series written per poll. Overflow is dropped and counted."
+            class="w-full max-w-xs"
+          >
+            <UInput
+              id="native_monitor_series_budget"
+              v-model.number="settings.native_monitor_series_budget"
+              type="number"
+              class="w-full"
+            />
+          </UFormField>
           <div>
             <LabelInfo label="Header logo">
               <ul>

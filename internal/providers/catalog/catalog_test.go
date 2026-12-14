@@ -40,3 +40,20 @@ func TestMatcherRequiresIdentity(t *testing.T) {
 		t.Fatal("expected unknown metric")
 	}
 }
+
+func TestNativeInstantQuery(t *testing.T) {
+	alias, q, err := NativeInstantQuery(MetricInterfaceTxBps, 123, "5m")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if alias != MetricInterfaceTxBps {
+		t.Fatalf("alias %s", alias)
+	}
+	want := `8 * rate(factum_interface_transmit_bytes_total{resource_id="123"}[5m])`
+	if q != want {
+		t.Fatalf("got %s want %s", q, want)
+	}
+	if _, _, err := NativeInstantQuery(MetricInterfaceRxBps, 0, ""); err == nil {
+		t.Fatal("expected error for resource_id 0")
+	}
+}

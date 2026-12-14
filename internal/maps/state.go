@@ -33,6 +33,12 @@ type LiveDeps struct {
 	PromQL   *promql.Client
 	Icinga   *icingastatus.Client
 	LibreNMS *librenmsstatus.Client
+	// Native is a PromQL-compatible client pointed at VictoriaMetrics.
+	// Used when Settings.NativeMonitorEnabled is on; falls back to PromQL.
+	Native *promql.Client
+	// PreferNative forces native-first even when Settings flag is unset
+	// (tests). Production path reads the Settings flag inside State.
+	PreferNative bool
 	// Now overrides time.Now in tests.
 	Now func() time.Time
 	// FreshFor overrides DefaultFreshFor.
@@ -135,7 +141,12 @@ func State(ctx context.Context, db *gorm.DB, id uint, deps LiveDeps) (*StateSnap
 		return nil, err
 	}
 
-	out.Providers["prometheus"] = queryEdgeMetrics(ctx, deps.PromQL, dto.Document, ifaceByID, deviceByID, settings.DefaultDomain, rateWindow, now, freshFor, out.Edges)
+	preferNative := deps.PreferNative
+	if settings.NativeMonitorEnabled != nil && *settings.NativeMonitorEnabled {
+		preferNative = true
+	}
+	out.Providers["native"] = queryEdgeMetricsNative(ctx, deps.Native, preferNative, dto.Document, rateWindow, now, freshFor, out.Edges)
+	out.Providers["prometheus"] = queryEdgeMetrics(ctx, deps.PromQL, dto.Document, ifaceByID, deviceByID, settings.DefaultDomain, rateWindow, now, freshFor, out.Edges, preferNative)
 	out.Providers["icinga"] = queryNodeIcinga(ctx, deps.Icinga, dto.Document, deviceByID, settings.DefaultDomain, out.Nodes)
 	out.Providers["librenms"] = queryNodeLibreNMS(ctx, deps.LibreNMS, dto.Document, deviceByID, out.Nodes)
 	return out, nil
@@ -189,6 +200,65 @@ func loadInventoryForDoc(db *gorm.DB, doc Document) (map[uint]models.Interface, 
 	return ifaceByID, deviceByID, nil
 }
 
+func queryEdgeMetricsNative(
+	ctx context.Context,
+	client *promql.Client,
+	enabled bool,
+	doc Document,
+	rateWindow string,
+	now time.Time,
+	freshFor time.Duration,
+	edges map[string]EdgeState,
+) ProviderHealth {
+	if !enabled {
+		return ProviderHealth{OK: true, Skipped: true, Optional: true, Error: "native monitor feature flag is off"}
+	}
+	if client == nil || client.BaseURL == "" {
+		return ProviderHealth{OK: false, Skipped: true, Optional: true, Error: "victoria metrics URL is not configured"}
+	}
+	providerErr := ""
+	okAny := false
+	filled := 0
+	for _, e := range doc.Edges {
+		if e.Bindings == nil {
+			continue
+		}
+		es := edges[e.ID]
+		if b := e.Bindings.SourceToTarget; b != nil {
+			if s := resolveNativeMetric(ctx, client, b, e.CapacityBps, e.CapacityMode, rateWindow, now, freshFor, &providerErr, &okAny); s != nil && hasUsableSample(s) {
+				es.SourceToTarget = s
+				filled++
+			}
+		}
+		if b := e.Bindings.TargetToSource; b != nil {
+			if s := resolveNativeMetric(ctx, client, b, e.CapacityBps, e.CapacityMode, rateWindow, now, freshFor, &providerErr, &okAny); s != nil && hasUsableSample(s) {
+				es.TargetToSource = s
+				filled++
+			}
+		}
+		if es.SourceToTarget != nil || es.TargetToSource != nil {
+			edges[e.ID] = es
+		}
+	}
+	if filled == 0 && providerErr != "" {
+		return ProviderHealth{OK: false, Optional: true, Error: providerErr}
+	}
+	if filled == 0 {
+		return ProviderHealth{OK: true, Optional: true, Skipped: true, Error: "no native series for map bindings"}
+	}
+	if providerErr != "" {
+		return ProviderHealth{OK: true, Optional: true, Error: providerErr}
+	}
+	return ProviderHealth{OK: true, Optional: true}
+}
+
+func hasUsableSample(s *MetricSample) bool {
+	if s == nil {
+		return false
+	}
+	return s.Quality == QualityFresh || s.Quality == QualityStale
+}
+
 func queryEdgeMetrics(
 	ctx context.Context,
 	client *promql.Client,
@@ -200,17 +270,18 @@ func queryEdgeMetrics(
 	now time.Time,
 	freshFor time.Duration,
 	edges map[string]EdgeState,
+	skipFilledByNative bool,
 ) ProviderHealth {
 	if client == nil || client.BaseURL == "" {
 		for _, e := range doc.Edges {
 			if e.Bindings == nil {
 				continue
 			}
-			es := EdgeState{}
-			if e.Bindings.SourceToTarget != nil {
+			es := edges[e.ID]
+			if e.Bindings.SourceToTarget != nil && es.SourceToTarget == nil {
 				es.SourceToTarget = metricError(e.Bindings.SourceToTarget, "prometheus query URL is not configured")
 			}
-			if e.Bindings.TargetToSource != nil {
+			if e.Bindings.TargetToSource != nil && es.TargetToSource == nil {
 				es.TargetToSource = metricError(e.Bindings.TargetToSource, "prometheus query URL is not configured")
 			}
 			if es.SourceToTarget != nil || es.TargetToSource != nil {
@@ -226,12 +297,16 @@ func queryEdgeMetrics(
 		if e.Bindings == nil {
 			continue
 		}
-		es := EdgeState{}
+		es := edges[e.ID]
 		if b := e.Bindings.SourceToTarget; b != nil {
-			es.SourceToTarget = resolveMetric(ctx, client, b, e.CapacityBps, e.CapacityMode, ifaceByID, deviceByID, defaultDomain, rateWindow, now, freshFor, &providerErr, &okAny)
+			if !(skipFilledByNative && hasUsableSample(es.SourceToTarget)) {
+				es.SourceToTarget = resolveMetric(ctx, client, b, e.CapacityBps, e.CapacityMode, ifaceByID, deviceByID, defaultDomain, rateWindow, now, freshFor, &providerErr, &okAny)
+			}
 		}
 		if b := e.Bindings.TargetToSource; b != nil {
-			es.TargetToSource = resolveMetric(ctx, client, b, e.CapacityBps, e.CapacityMode, ifaceByID, deviceByID, defaultDomain, rateWindow, now, freshFor, &providerErr, &okAny)
+			if !(skipFilledByNative && hasUsableSample(es.TargetToSource)) {
+				es.TargetToSource = resolveMetric(ctx, client, b, e.CapacityBps, e.CapacityMode, ifaceByID, deviceByID, defaultDomain, rateWindow, now, freshFor, &providerErr, &okAny)
+			}
 		}
 		if es.SourceToTarget != nil || es.TargetToSource != nil {
 			edges[e.ID] = es
@@ -244,6 +319,98 @@ func queryEdgeMetrics(
 		return ProviderHealth{OK: true, Error: providerErr}
 	}
 	return ProviderHealth{OK: true}
+}
+
+func resolveNativeMetric(
+	ctx context.Context,
+	client *promql.Client,
+	b *MetricBinding,
+	capacityBps int64,
+	capacityMode string,
+	rateWindow string,
+	now time.Time,
+	freshFor time.Duration,
+	providerErr *string,
+	okAny *bool,
+) *MetricSample {
+	alias, query, err := catalog.NativeInstantQuery(b.Metric, b.ResourceID, rateWindow)
+	if err != nil {
+		return &MetricSample{
+			Quality:    QualityError,
+			Provider:   "native",
+			Message:    err.Error(),
+			Metric:     b.Metric,
+			ResourceID: b.ResourceID,
+		}
+	}
+	res, err := client.Instant(ctx, query, time.Time{})
+	if err != nil {
+		*providerErr = err.Error()
+		return &MetricSample{
+			Quality:    QualityError,
+			Provider:   "native",
+			Message:    err.Error(),
+			Metric:     alias,
+			ResourceID: b.ResourceID,
+		}
+	}
+	*okAny = true
+	if len(res.Samples) == 0 {
+		return &MetricSample{
+			Quality:    QualityMissing,
+			Provider:   "native",
+			Message:    "no matching native series",
+			Metric:     alias,
+			ResourceID: b.ResourceID,
+			Unit:       catalog.UnitFor(alias),
+		}
+	}
+	s := res.Samples[0]
+	val := s.Value
+	obs := s.Timestamp
+	quality := QualityFresh
+	if obs.IsZero() {
+		obs = now
+	}
+	if now.Sub(obs) > freshFor {
+		quality = QualityStale
+	}
+	out := &MetricSample{
+		Value:      &val,
+		Unit:       catalog.UnitFor(alias),
+		Quality:    quality,
+		Provider:   "native",
+		ObservedAt: &obs,
+		Metric:     alias,
+		ResourceID: b.ResourceID,
+	}
+	if isRateMetric(alias) {
+		cap := capacityBps
+		if capacityMode != "override" || cap <= 0 {
+			cap = lookupNativeSpeed(ctx, client, b.ResourceID, rateWindow)
+		}
+		if cap > 0 && !math.IsNaN(val) && !math.IsInf(val, 0) {
+			pct := 100 * val / float64(cap)
+			out.UtilizationPct = &pct
+		}
+	}
+	return out
+}
+
+func lookupNativeSpeed(ctx context.Context, client *promql.Client, resourceID uint, rateWindow string) int64 {
+	_, query, err := catalog.NativeInstantQuery(catalog.MetricInterfaceSpeed, resourceID, rateWindow)
+	if err != nil {
+		return 0
+	}
+	res, err := client.Instant(ctx, query, time.Time{})
+	if err != nil || len(res.Samples) == 0 {
+		return 0
+	}
+	v := res.Samples[0].Value
+	if v <= 0 || math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0
+	}
+	return int64(v)
 }
 
 func resolveMetric(

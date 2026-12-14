@@ -96,6 +96,7 @@ at **Documentation** (`/doc`).
 - [Reverse proxy](reverse-proxy.md) — Caddy (or Traefik / Apache) in front
   of `factum2-web`
 - [Worker nodes](workers.md) — DNS, Icinga, LibreNMS, Oxidized, Prometheus
+- [Native monitoring](monitoring.md) — lab Victoria + factum2-monitor / collector (M3)
   hosts
 - [SSH session daemon](ssh-session.md) — opt-in `factum2-driver start`
   (unix on the primary, or a jump host)
