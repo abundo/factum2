@@ -11,26 +11,66 @@ const props = defineProps({
   sourcePosition: { type: String, required: true },
   targetPosition: { type: String, required: true },
   selected: { type: Boolean, default: false },
+  sourceNode: { type: Object, default: null },
+  targetNode: { type: Object, default: null },
+  sourceHandleId: { type: String, default: null },
+  targetHandleId: { type: String, default: null },
   data: { type: Object, default: () => ({}) },
   markerEnd: { type: String, default: undefined },
   style: { type: Object, default: undefined },
 })
 
+/** True geometric center of a Vue Flow node (for body/center attachments). */
+function nodeCenter(node) {
+  if (!node) return null
+  const w = node.dimensions?.width || node.width || 160
+  const h = node.dimensions?.height || node.height || 72
+  const x = node.computedPosition?.x ?? node.position?.x ?? 0
+  const y = node.computedPosition?.y ?? node.position?.y ?? 0
+  return { x: x + w / 2, y: y + h / 2 }
+}
+
+function isBodyHandle(id) {
+  return id === 'body'
+}
+
+const endpoints = computed(() => {
+  let sourceX = props.sourceX
+  let sourceY = props.sourceY
+  let targetX = props.targetX
+  let targetY = props.targetY
+  // Belt-and-suspenders: even if handle bounds use Position.Top, body ends
+  // must sit on the device box center.
+  if (isBodyHandle(props.sourceHandleId) || props.data?.attachSource === 'center') {
+    const c = nodeCenter(props.sourceNode)
+    if (c) {
+      sourceX = c.x
+      sourceY = c.y
+    }
+  }
+  if (isBodyHandle(props.targetHandleId) || props.data?.attachTarget === 'center') {
+    const c = nodeCenter(props.targetNode)
+    if (c) {
+      targetX = c.x
+      targetY = c.y
+    }
+  }
+  return { sourceX, sourceY, targetX, targetY }
+})
+
 const path = computed(() => {
-  // Center-disc links: straight center-to-center. Edge-dot links: bezier by side.
-  if (props.data?.attach === 'center') {
-    return getStraightPath({
-      sourceX: props.sourceX,
-      sourceY: props.sourceY,
-      targetX: props.targetX,
-      targetY: props.targetY,
-    })
+  const { sourceX, sourceY, targetX, targetY } = endpoints.value
+  const bothBody =
+    (isBodyHandle(props.sourceHandleId) || props.data?.attachSource === 'center') &&
+    (isBodyHandle(props.targetHandleId) || props.data?.attachTarget === 'center')
+  if (bothBody || props.data?.attach === 'center') {
+    return getStraightPath({ sourceX, sourceY, targetX, targetY })
   }
   return getBezierPath({
-    sourceX: props.sourceX,
-    sourceY: props.sourceY,
-    targetX: props.targetX,
-    targetY: props.targetY,
+    sourceX,
+    sourceY,
+    targetX,
+    targetY,
     sourcePosition: props.sourcePosition,
     targetPosition: props.targetPosition,
   })
@@ -43,7 +83,6 @@ const labelY = computed(() => path.value[2])
 const fwd = computed(() => props.data?.live?.sourceToTarget || null)
 const rev = computed(() => props.data?.live?.targetToSource || null)
 
-// One stroke for editor presentation; live color prefers the busier direction.
 const lineStyle = computed(() => {
   const sample = worseSample(fwd.value, rev.value)
   return {

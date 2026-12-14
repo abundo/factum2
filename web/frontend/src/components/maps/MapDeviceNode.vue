@@ -49,39 +49,30 @@ const sideHandleClass =
 const portHandleClass =
   '!bg-primary !w-3.5 !h-3.5 !border-2 !border-default !z-30'
 
-/** True geometric center — inline style beats Vue Flow Position defaults. */
-const bodyHandleStyle = computed(() => {
-  const base = {
-    left: '50%',
-    top: '50%',
-    right: 'auto',
-    bottom: 'auto',
-    margin: '0',
-    transform: 'translate(-50%, -50%)',
-    borderRadius: '9999px',
-    zIndex: 10,
-  }
-  if (!editing.value) {
-    return {
-      ...base,
-      width: '4px',
-      height: '4px',
-      opacity: 0,
-      border: 'none',
-      background: 'transparent',
-      pointerEvents: 'none',
-    }
-  }
-  return {
-    ...base,
-    width: '32px',
-    height: '32px',
-    opacity: 1,
-    border: '2px solid color-mix(in oklab, var(--ui-primary) 50%, transparent)',
-    background: 'color-mix(in oklab, var(--ui-primary) 20%, transparent)',
-    pointerEvents: 'auto',
-  }
-})
+/*
+  Vue Flow Position.Top attaches edges to the TOP of the handle rect, so a
+  32px disc would sit ~16px above true center. Keep a 2×2 geometry handle at
+  the box center; ::before draws the ring and expands the hit target without
+  changing offsetWidth/offsetHeight used for endpoint math.
+*/
+const bodyHandleStyle = computed(() => ({
+  left: '50%',
+  top: '50%',
+  right: 'auto',
+  bottom: 'auto',
+  margin: '0',
+  transform: 'translate(-50%, -50%)',
+  width: '2px',
+  height: '2px',
+  minWidth: '2px',
+  minHeight: '2px',
+  border: 'none',
+  borderRadius: '0',
+  background: 'transparent',
+  opacity: 1,
+  zIndex: 25,
+  pointerEvents: editing.value ? 'auto' : 'none',
+}))
 
 function sidePosition(side) {
   if (side === 'left') return Position.Left
@@ -309,12 +300,19 @@ function onSelect() {
       :title="selected ? undefined : 'Drag to connect from this point'"
     />
 
-    <!-- Body/center: true box center; ring only while editing. -->
+    <!--
+      Body/center geometry handle (2×2 at true center). Visual ring + hit area
+      via ::before (see scoped CSS) so links and edge-updater drops land on center.
+    -->
     <Handle
       id="body"
       type="source"
       :position="Position.Top"
       :connectable="editing"
+      :connectable-start="editing"
+      :connectable-end="editing"
+      class="map-device-body-handle"
+      :class="editing ? 'map-device-body-handle--edit' : 'map-device-body-handle--view'"
       :style="bodyHandleStyle"
       title="Drag to connect from center"
     />
@@ -416,3 +414,23 @@ function onSelect() {
     </template>
   </div>
 </template>
+
+<style scoped>
+/* ::before is painted/hit-tested but not part of offsetWidth used for edge math. */
+.map-device-body-handle.map-device-body-handle--edit::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 32px;
+  height: 32px;
+  transform: translate(-50%, -50%);
+  border-radius: 9999px;
+  border: 2px solid color-mix(in oklab, var(--ui-primary) 50%, transparent);
+  background: color-mix(in oklab, var(--ui-primary) 20%, transparent);
+  pointer-events: auto;
+}
+.map-device-body-handle.map-device-body-handle--view::before {
+  content: none;
+}
+</style>

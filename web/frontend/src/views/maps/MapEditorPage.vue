@@ -13,7 +13,7 @@ import { getMap, getMapState, saveMap } from '@/api/maps'
 import BidirectionalLinkEdge from '@/components/maps/BidirectionalLinkEdge.vue'
 import MapDeviceNode from '@/components/maps/MapDeviceNode.vue'
 import { useConfirm } from '@/composables/useConfirm'
-import { useFormGuard } from '@/composables/useFormGuard'
+import { confirmDiscard, useFormGuard, useUnsaved } from '@/composables/useFormGuard'
 import { useAuthStore } from '@/stores/auth'
 import { wideModal } from '@/utils/form'
 import { compareInterfaceName } from '@/utils/interfaceNames'
@@ -677,7 +677,10 @@ function load() {
     })
 }
 
-function setMode(mode) {
+async function setMode(mode) {
+  if (editing.value && mode !== 'edit' && dirty.value) {
+    if (!(await confirmDiscard())) return
+  }
   const query = { ...route.query }
   if (mode === 'edit') query.mode = 'edit'
   else delete query.mode
@@ -1019,38 +1022,46 @@ async function deleteSelectedLink() {
   await deleteLink()
 }
 
-function persist() {
-  if (!editing.value || !canWrite.value) return
+async function persist() {
+  if (!editing.value || !canWrite.value) return false
   saving.value = true
-  const document = buildDocument()
-  saveMap(mapId.value, {
-    revision: revision.value,
-    name: name.value.trim(),
-    document,
-  })
-    .then((row) => {
-      mapRow.value = row
-      name.value = row.name
-      revision.value = row.current_revision
-      applyDocument(row.document || {})
-      dirty.value = false
-      toast.add({ color: 'success', title: 'Map saved' })
+  try {
+    const row = await saveMap(mapId.value, {
+      revision: revision.value,
+      name: name.value.trim(),
+      document: buildDocument(),
     })
-    .catch((err) => {
-      if (err.response?.status === 409) {
-        toast.add({
-          color: 'warning',
-          title: 'Map conflict',
-          description: 'Reload to get the saved layout. Inventory was not changed.',
-        })
-        return
-      }
+    mapRow.value = row
+    name.value = row.name
+    revision.value = row.current_revision
+    applyDocument(row.document || {})
+    dirty.value = false
+    toast.add({ color: 'success', title: 'Map saved' })
+    return true
+  } catch (err) {
+    if (err.response?.status === 409) {
+      toast.add({
+        color: 'warning',
+        title: 'Map conflict',
+        description: 'Reload to get the saved layout. Inventory was not changed.',
+      })
+    } else {
       toast.add({ color: 'error', title: 'Could not save map', description: errMsg(err) })
-    })
-    .finally(() => {
-      saving.value = false
-    })
+    }
+    return false
+  } finally {
+    saving.value = false
+  }
 }
+
+// beforeunload + router leave: Save / Discard / Cancel when this map is dirty.
+useUnsaved(
+  () => dirty.value,
+  () => {
+    dirty.value = false
+  },
+  () => persist(),
+)
 
 watch(editing, (on) => {
   selectedNodeId.value = null
@@ -1184,7 +1195,7 @@ onUnmounted(() => {
           :nodes-draggable="editing"
           :nodes-connectable="editing"
           :connection-mode="ConnectionMode.Loose"
-          :connection-radius="36"
+          :connection-radius="56"
           :edges-updatable="editing"
           :edge-updater-radius="10"
           :elements-selectable="true"
