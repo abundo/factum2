@@ -1085,7 +1085,7 @@ onUnmounted(() => {
       </UFormField>
       <UButton label="Add" size="sm" @click="addDevice" />
       <p class="text-sm text-muted self-center m-0">
-        Select a device: bold + on each side adds a port; drag port to move; × deletes. Drag a link end to reattach.
+        Select a device: + adds a port; drag port to move; hover port for delete. Drag a link end to reattach.
       </p>
     </div>
 

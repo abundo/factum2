@@ -144,6 +144,24 @@ function removePort(portId, ev) {
 }
 
 const draggingPortId = ref(null)
+const hoveredPortId = ref(null)
+let hoverLeaveTimer = null
+
+function enterPort(portId) {
+  if (hoverLeaveTimer) {
+    clearTimeout(hoverLeaveTimer)
+    hoverLeaveTimer = null
+  }
+  hoveredPortId.value = portId
+}
+
+function leavePort() {
+  if (hoverLeaveTimer) clearTimeout(hoverLeaveTimer)
+  hoverLeaveTimer = setTimeout(() => {
+    hoveredPortId.value = null
+    hoverLeaveTimer = null
+  }, 180)
+}
 
 function startPortDrag(port, ev) {
   if (!editing.value || !selected.value) return
@@ -249,9 +267,11 @@ function onSelect() {
       :style="portStyle(port)"
       :title="
         selected
-          ? 'Drag along the edge to move this connection point'
+          ? 'Drag along the edge to move · hover for delete'
           : 'Drag to connect from this point'
       "
+      @pointerenter="selected && enterPort(port.id)"
+      @pointerleave="selected && leavePort()"
       @pointerdown="selected ? startPortDrag(port, $event) : undefined"
       @contextmenu="removePort(port.id, $event)"
     />
@@ -278,7 +298,7 @@ function onSelect() {
         v-if="editing && selected"
         class="mt-1 text-[10px] leading-tight text-muted"
       >
-        + adds a port · drag port to move · × deletes
+        + adds a port · drag a port to move it · hover port to delete
       </div>
     </div>
 
@@ -324,13 +344,17 @@ function onSelect() {
         +
       </button>
 
+      <!-- × only while hovering that port — drag-to-move stays the primary action. -->
       <button
         v-for="port in ports"
+        v-show="hoveredPortId === port.id"
         :key="`del-${port.id}`"
         type="button"
-        class="nodrag nopan absolute z-40 flex size-4 items-center justify-center rounded-full bg-error text-[10px] font-bold leading-none text-white shadow-sm hover:opacity-90"
+        class="nodrag nopan absolute z-40 flex size-4 items-center justify-center rounded-full bg-error text-[10px] font-bold leading-none text-white shadow-sm"
         :style="portDeleteStyle(port)"
-        title="Delete this connection point"
+        title="Delete connection point"
+        @pointerenter="enterPort(port.id)"
+        @pointerleave="leavePort()"
         @pointerdown.stop.prevent
         @click.stop="removePort(port.id, $event)"
       >
