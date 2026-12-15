@@ -74,6 +74,7 @@ exclude_docs: |
   wdm-roadm-optical-model.md
   ssh-session-service.md
   factum2-datacenter-implementation-plan.md
+  factum2-inventory-without-netbox-plan.md
   generated/**
   generated/sbom.md
 
