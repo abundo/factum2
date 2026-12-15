@@ -77,6 +77,25 @@ const diamondPoints = computed(() => {
   return `${w / 2},${pad} ${w - pad},${h / 2} ${w / 2},${h - pad} ${pad},${h / 2}`
 })
 
+/** Wide invisible stroke so the border is easy to grab without covering device centers. */
+const hitStrokeWidth = computed(() => Math.max(16, strokeWidth.value + 12))
+
+const shapeGeom = computed(() => {
+  const sw = strokeWidth.value
+  const w = width.value
+  const h = height.value
+  return {
+    x: sw / 2,
+    y: sw / 2,
+    w: w - sw,
+    h: h - sw,
+    cx: w / 2,
+    cy: h / 2,
+    rx: (w - sw) / 2,
+    ry: (h - sw) / 2,
+  }
+})
+
 function patch(dataPatch, stylePatch = null, positionPatch = null) {
   editor?.patchNode?.(nodeId, dataPatch, stylePatch, positionPatch)
 }
@@ -156,71 +175,169 @@ function onDelete(ev) {
 </script>
 
 <template>
+  <!--
+    Fill is non-interactive so device center handles under a city rectangle
+    stay reachable. Grab the border (wide hit stroke), label, or grips to move.
+  -->
   <div
-    class="relative box-border cursor-grab active:cursor-grabbing"
+    class="relative box-border pointer-events-none"
     :class="selected ? 'ring-2 ring-primary/50 ring-offset-1' : ''"
     :style="boxStyle"
-    @click.stop="onSelect($event)"
   >
     <svg
-      class="absolute inset-0 pointer-events-none overflow-visible"
+      class="absolute inset-0 overflow-visible"
       :width="width"
       :height="height"
       aria-hidden="true"
+      style="pointer-events: none"
     >
+      <!-- Fill only (clicks pass through to devices). -->
       <rect
         v-if="shape === 'rectangle' || shape === 'square'"
-        :x="strokeWidth / 2"
-        :y="strokeWidth / 2"
-        :width="width - strokeWidth"
-        :height="height - strokeWidth"
+        :x="shapeGeom.x"
+        :y="shapeGeom.y"
+        :width="shapeGeom.w"
+        :height="shapeGeom.h"
         :fill="fillColor"
         :fill-opacity="fillOpacity"
-        :stroke="strokeColor"
-        :stroke-width="strokeWidth"
-        :stroke-dasharray="dotted ? '6 4' : undefined"
+        stroke="none"
       />
       <rect
         v-else-if="shape === 'rounded'"
-        :x="strokeWidth / 2"
-        :y="strokeWidth / 2"
-        :width="width - strokeWidth"
-        :height="height - strokeWidth"
+        :x="shapeGeom.x"
+        :y="shapeGeom.y"
+        :width="shapeGeom.w"
+        :height="shapeGeom.h"
         rx="18"
         ry="18"
         :fill="fillColor"
         :fill-opacity="fillOpacity"
-        :stroke="strokeColor"
-        :stroke-width="strokeWidth"
-        :stroke-dasharray="dotted ? '6 4' : undefined"
+        stroke="none"
       />
       <ellipse
         v-else-if="shape === 'circle' || shape === 'ellipse'"
-        :cx="width / 2"
-        :cy="height / 2"
-        :rx="(width - strokeWidth) / 2"
-        :ry="(height - strokeWidth) / 2"
+        :cx="shapeGeom.cx"
+        :cy="shapeGeom.cy"
+        :rx="shapeGeom.rx"
+        :ry="shapeGeom.ry"
         :fill="fillColor"
         :fill-opacity="fillOpacity"
-        :stroke="strokeColor"
-        :stroke-width="strokeWidth"
-        :stroke-dasharray="dotted ? '6 4' : undefined"
+        stroke="none"
       />
       <polygon
         v-else-if="shape === 'diamond'"
         :points="diamondPoints"
         :fill="fillColor"
         :fill-opacity="fillOpacity"
-        :stroke="strokeColor"
-        :stroke-width="strokeWidth"
-        :stroke-dasharray="dotted ? '6 4' : undefined"
+        stroke="none"
       />
+
+      <!-- Wide transparent hit stroke, then visible border (both grab/select). -->
+      <template v-if="shape === 'rectangle' || shape === 'square'">
+        <rect
+          class="map-shape-hit"
+          :x="shapeGeom.x"
+          :y="shapeGeom.y"
+          :width="shapeGeom.w"
+          :height="shapeGeom.h"
+          fill="none"
+          stroke="transparent"
+          :stroke-width="hitStrokeWidth"
+          @click.stop="onSelect($event)"
+        />
+        <rect
+          class="map-shape-hit"
+          :x="shapeGeom.x"
+          :y="shapeGeom.y"
+          :width="shapeGeom.w"
+          :height="shapeGeom.h"
+          fill="none"
+          :stroke="strokeColor"
+          :stroke-width="strokeWidth"
+          :stroke-dasharray="dotted ? '6 4' : undefined"
+          @click.stop="onSelect($event)"
+        />
+      </template>
+      <template v-else-if="shape === 'rounded'">
+        <rect
+          class="map-shape-hit"
+          :x="shapeGeom.x"
+          :y="shapeGeom.y"
+          :width="shapeGeom.w"
+          :height="shapeGeom.h"
+          rx="18"
+          ry="18"
+          fill="none"
+          stroke="transparent"
+          :stroke-width="hitStrokeWidth"
+          @click.stop="onSelect($event)"
+        />
+        <rect
+          class="map-shape-hit"
+          :x="shapeGeom.x"
+          :y="shapeGeom.y"
+          :width="shapeGeom.w"
+          :height="shapeGeom.h"
+          rx="18"
+          ry="18"
+          fill="none"
+          :stroke="strokeColor"
+          :stroke-width="strokeWidth"
+          :stroke-dasharray="dotted ? '6 4' : undefined"
+          @click.stop="onSelect($event)"
+        />
+      </template>
+      <template v-else-if="shape === 'circle' || shape === 'ellipse'">
+        <ellipse
+          class="map-shape-hit"
+          :cx="shapeGeom.cx"
+          :cy="shapeGeom.cy"
+          :rx="shapeGeom.rx"
+          :ry="shapeGeom.ry"
+          fill="none"
+          stroke="transparent"
+          :stroke-width="hitStrokeWidth"
+          @click.stop="onSelect($event)"
+        />
+        <ellipse
+          class="map-shape-hit"
+          :cx="shapeGeom.cx"
+          :cy="shapeGeom.cy"
+          :rx="shapeGeom.rx"
+          :ry="shapeGeom.ry"
+          fill="none"
+          :stroke="strokeColor"
+          :stroke-width="strokeWidth"
+          :stroke-dasharray="dotted ? '6 4' : undefined"
+          @click.stop="onSelect($event)"
+        />
+      </template>
+      <template v-else-if="shape === 'diamond'">
+        <polygon
+          class="map-shape-hit"
+          :points="diamondPoints"
+          fill="none"
+          stroke="transparent"
+          :stroke-width="hitStrokeWidth"
+          @click.stop="onSelect($event)"
+        />
+        <polygon
+          class="map-shape-hit"
+          :points="diamondPoints"
+          fill="none"
+          :stroke="strokeColor"
+          :stroke-width="strokeWidth"
+          :stroke-dasharray="dotted ? '6 4' : undefined"
+          @click.stop="onSelect($event)"
+        />
+      </template>
     </svg>
 
     <div
       v-if="data.label"
-      class="absolute inset-x-2 top-2 z-[1] truncate text-center text-sm pointer-events-none"
+      class="map-shape-chrome absolute inset-x-2 top-2 z-[1] cursor-grab truncate text-center text-sm active:cursor-grabbing"
       :style="labelStyle"
+      @click.stop="onSelect($event)"
     >
       {{ data.label }}
     </div>
@@ -228,54 +345,66 @@ function onDelete(ev) {
     <template v-if="editing && selected">
       <button
         type="button"
-        class="nodrag nopan absolute -right-2 -top-2 z-50 flex size-7 items-center justify-center rounded-full border border-error bg-error text-sm font-bold leading-none text-white shadow-sm hover:brightness-110"
+        class="map-shape-chrome nodrag nopan absolute -right-2 -top-2 z-50 flex size-7 items-center justify-center rounded-full border border-error bg-error text-sm font-bold leading-none text-white shadow-sm hover:brightness-110"
         title="Delete shape"
         @pointerdown.stop.prevent
         @click.stop="onDelete"
       >
         ×
       </button>
-      <!-- Edge / corner resize grips -->
       <div
-        class="nodrag nopan absolute left-2 right-2 top-0 z-40 h-1.5 -translate-y-1/2 cursor-ns-resize rounded-sm bg-primary/40 hover:bg-primary/70"
+        class="map-shape-chrome nodrag nopan absolute left-2 right-2 top-0 z-40 h-1.5 -translate-y-1/2 cursor-ns-resize rounded-sm bg-primary/40 hover:bg-primary/70"
         title="Resize top"
         @pointerdown.stop="startResize('n', $event)"
       />
       <div
-        class="nodrag nopan absolute bottom-0 left-2 right-2 z-40 h-1.5 translate-y-1/2 cursor-ns-resize rounded-sm bg-primary/40 hover:bg-primary/70"
+        class="map-shape-chrome nodrag nopan absolute bottom-0 left-2 right-2 z-40 h-1.5 translate-y-1/2 cursor-ns-resize rounded-sm bg-primary/40 hover:bg-primary/70"
         title="Resize bottom"
         @pointerdown.stop="startResize('s', $event)"
       />
       <div
-        class="nodrag nopan absolute top-2 bottom-2 left-0 z-40 w-1.5 -translate-x-1/2 cursor-ew-resize rounded-sm bg-primary/40 hover:bg-primary/70"
+        class="map-shape-chrome nodrag nopan absolute top-2 bottom-2 left-0 z-40 w-1.5 -translate-x-1/2 cursor-ew-resize rounded-sm bg-primary/40 hover:bg-primary/70"
         title="Resize left"
         @pointerdown.stop="startResize('w', $event)"
       />
       <div
-        class="nodrag nopan absolute top-2 bottom-2 right-0 z-40 w-1.5 translate-x-1/2 cursor-ew-resize rounded-sm bg-primary/40 hover:bg-primary/70"
+        class="map-shape-chrome nodrag nopan absolute top-2 bottom-2 right-0 z-40 w-1.5 translate-x-1/2 cursor-ew-resize rounded-sm bg-primary/40 hover:bg-primary/70"
         title="Resize right"
         @pointerdown.stop="startResize('e', $event)"
       />
       <div
-        class="nodrag nopan absolute left-0 top-0 z-40 size-2.5 -translate-x-1/2 -translate-y-1/2 cursor-nwse-resize rounded-sm bg-primary/70"
+        class="map-shape-chrome nodrag nopan absolute left-0 top-0 z-40 size-2.5 -translate-x-1/2 -translate-y-1/2 cursor-nwse-resize rounded-sm bg-primary/70"
         title="Resize top-left"
         @pointerdown.stop="startResize('nw', $event)"
       />
       <div
-        class="nodrag nopan absolute right-0 top-0 z-40 size-2.5 translate-x-1/2 -translate-y-1/2 cursor-nesw-resize rounded-sm bg-primary/70"
+        class="map-shape-chrome nodrag nopan absolute right-0 top-0 z-40 size-2.5 translate-x-1/2 -translate-y-1/2 cursor-nesw-resize rounded-sm bg-primary/70"
         title="Resize top-right"
         @pointerdown.stop="startResize('ne', $event)"
       />
       <div
-        class="nodrag nopan absolute bottom-0 left-0 z-40 size-2.5 -translate-x-1/2 translate-y-1/2 cursor-nesw-resize rounded-sm bg-primary/70"
+        class="map-shape-chrome nodrag nopan absolute bottom-0 left-0 z-40 size-2.5 -translate-x-1/2 translate-y-1/2 cursor-nesw-resize rounded-sm bg-primary/70"
         title="Resize bottom-left"
         @pointerdown.stop="startResize('sw', $event)"
       />
       <div
-        class="nodrag nopan absolute bottom-0 right-0 z-40 size-2.5 translate-x-1/2 translate-y-1/2 cursor-nwse-resize rounded-sm bg-primary/70"
+        class="map-shape-chrome nodrag nopan absolute bottom-0 right-0 z-40 size-2.5 translate-x-1/2 translate-y-1/2 cursor-nwse-resize rounded-sm bg-primary/70"
         title="Resize bottom-right"
         @pointerdown.stop="startResize('se', $event)"
       />
     </template>
   </div>
 </template>
+
+<style scoped>
+.map-shape-hit {
+  pointer-events: stroke;
+  cursor: grab;
+}
+.map-shape-hit:active {
+  cursor: grabbing;
+}
+.map-shape-chrome {
+  pointer-events: auto;
+}
+</style>

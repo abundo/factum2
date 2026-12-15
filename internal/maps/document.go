@@ -26,8 +26,12 @@ type Node struct {
 	ID       string     `json:"id"`
 	Kind     string     `json:"kind"`
 	Resource *Resource  `json:"resource,omitempty"`
-	Position Position   `json:"position"`
-	Label    string     `json:"label,omitempty"`
+	// Position is canvas coords, or relative to ParentID when set (Vue Flow parentNode).
+	Position Position `json:"position"`
+	Label    string   `json:"label,omitempty"`
+	// ParentID nests this node under a shape so moving the shape moves children.
+	// Parent must be kind=shape; empty means top-level. Position is then relative.
+	ParentID string `json:"parentId,omitempty"`
 	// ZIndex is paint order (higher draws above). Omitted/0 is fine for legacy docs.
 	ZIndex int      `json:"zIndex,omitempty"`
 	Data   NodeData `json:"data,omitempty"`
@@ -216,6 +220,10 @@ func normalizeDocument(doc *Document, fallbackName string) error {
 				return err
 			}
 		}
+		n.ParentID = strings.TrimSpace(n.ParentID)
+	}
+	if err := normalizeNodeParents(doc.Nodes, nodeKind); err != nil {
+		return err
 	}
 	seenEdges := map[string]struct{}{}
 	for i := range doc.Edges {
@@ -273,6 +281,41 @@ func validateMetricBinding(edgeID, side string, b *MetricBinding) error {
 		return errf(http.StatusBadRequest, ReasonInvalid, "edge %q %s.resourceId is required", edgeID, side)
 	}
 	b.Metric = strings.TrimSpace(b.Metric)
+	return nil
+}
+
+// normalizeNodeParents validates parentId: parent must exist, be a shape, and
+// nesting must be acyclic.
+func normalizeNodeParents(nodes []Node, nodeKind map[string]string) error {
+	parentOf := map[string]string{}
+	for i := range nodes {
+		n := &nodes[i]
+		if n.ParentID == "" {
+			continue
+		}
+		if n.ParentID == n.ID {
+			return errf(http.StatusBadRequest, ReasonInvalid, "node %q cannot parent itself", n.ID)
+		}
+		pk, ok := nodeKind[n.ParentID]
+		if !ok {
+			return errf(http.StatusBadRequest, ReasonInvalid, "node %q parentId %q is unknown", n.ID, n.ParentID)
+		}
+		if pk != "shape" {
+			return errf(http.StatusBadRequest, ReasonInvalid, "node %q parentId must reference a shape", n.ID)
+		}
+		parentOf[n.ID] = n.ParentID
+	}
+	for id := range parentOf {
+		seen := map[string]struct{}{}
+		cur := id
+		for cur != "" {
+			if _, ok := seen[cur]; ok {
+				return errf(http.StatusBadRequest, ReasonInvalid, "node %q parentId cycle", id)
+			}
+			seen[cur] = struct{}{}
+			cur = parentOf[cur]
+		}
+	}
 	return nil
 }
 

@@ -163,6 +163,218 @@ function nodeZ(n) {
   return Number.isFinite(z) ? z : 0
 }
 
+/** Depth under parents (0 = top-level). Used to order parents before children. */
+function parentDepth(n, byId) {
+  let d = 0
+  let pid = n?.parentNode
+  const seen = new Set()
+  while (pid && byId.has(pid) && !seen.has(pid)) {
+    seen.add(pid)
+    d += 1
+    pid = byId.get(pid)?.parentNode
+  }
+  return d
+}
+
+function orderNodesParentsFirst(list) {
+  const byId = new Map(list.map((n) => [n.id, n]))
+  return [...list].sort((a, b) => parentDepth(a, byId) - parentDepth(b, byId))
+}
+
+/** True if ancestorId is on nodeId's parent chain. */
+function isAncestorOf(ancestorId, nodeId) {
+  if (!ancestorId || !nodeId || ancestorId === nodeId) return false
+  let pid = getNode(nodeId)?.parentNode
+  const seen = new Set()
+  while (pid) {
+    if (pid === ancestorId) return true
+    if (seen.has(pid)) break
+    seen.add(pid)
+    pid = getNode(pid)?.parentNode
+  }
+  return false
+}
+
+function absolutePosition(n) {
+  if (!n) return { x: 0, y: 0 }
+  if (n.computedPosition && Number.isFinite(n.computedPosition.x) && Number.isFinite(n.computedPosition.y)) {
+    return { x: n.computedPosition.x, y: n.computedPosition.y }
+  }
+  let x = Number(n.position?.x) || 0
+  let y = Number(n.position?.y) || 0
+  let pid = n.parentNode
+  const seen = new Set([n.id])
+  while (pid) {
+    if (seen.has(pid)) break
+    seen.add(pid)
+    const p = getNode(pid)
+    if (!p) break
+    x += Number(p.position?.x) || 0
+    y += Number(p.position?.y) || 0
+    pid = p.parentNode
+  }
+  return { x, y }
+}
+
+function nodeSize(n) {
+  const fallbackW = isShapeNode(n) ? DEFAULT_SHAPE_W : DEFAULT_NODE_W
+  const fallbackH = isShapeNode(n) ? DEFAULT_SHAPE_H : DEFAULT_NODE_H
+  const w = Number(n?.dimensions?.width || n?.width || n?.data?.width) || fallbackW
+  const h = Number(n?.dimensions?.height || n?.height || n?.data?.height) || fallbackH
+  return { w, h }
+}
+
+/**
+ * Attach node under a shape (Vue Flow parentNode). Positions stay visually fixed
+ * by converting absolute → relative. parentId null clears the group link.
+ */
+function setNodeParent(nodeId, parentId) {
+  if (!editing.value || !nodeId) return
+  const node = getNode(nodeId)
+  if (!node) return
+  const nextParent = parentId || null
+  if ((node.parentNode || null) === nextParent) return
+  if (nextParent) {
+    if (nextParent === nodeId) return
+    const parent = getNode(nextParent)
+    if (!parent || !isShapeNode(parent)) return
+    if (isAncestorOf(nodeId, nextParent)) return
+  }
+  const abs = absolutePosition(node)
+  nodes.value = orderNodesParentsFirst(
+    nodes.value.map((n) => {
+      if (n.id !== nodeId) return n
+      if (!nextParent) {
+        return { ...n, parentNode: undefined, position: { x: abs.x, y: abs.y } }
+      }
+      const pAbs = absolutePosition(getNode(nextParent))
+      return {
+        ...n,
+        parentNode: nextParent,
+        position: { x: abs.x - pAbs.x, y: abs.y - pAbs.y },
+      }
+    }),
+  )
+  dirty.value = true
+}
+
+function detachChildrenOf(parentId) {
+  const kids = nodes.value.filter((n) => n.parentNode === parentId).map((n) => n.id)
+  for (const id of kids) setNodeParent(id, null)
+}
+
+function findBestContainingShape(nodeId, bounds) {
+  let bestId = null
+  let bestArea = Infinity
+  for (const s of nodes.value) {
+    if (!isShapeNode(s) || s.id === nodeId) continue
+    if (isAncestorOf(nodeId, s.id)) continue
+    const sb = nodeFlowBounds(s)
+    if (!rectContains(sb, bounds)) continue
+    const area = Math.max(1, (sb.x2 - sb.x1) * (sb.y2 - sb.y1))
+    if (area < bestArea) {
+      bestArea = area
+      bestId = s.id
+    }
+  }
+  return bestId
+}
+
+/** After a drag, nest into / leave the shape that fully contains the node. */
+function syncParentsAfterDrag(draggedIds) {
+  if (!editing.value || !draggedIds?.length) return
+  const dragged = new Set(draggedIds)
+  for (const id of draggedIds) {
+    const n = getNode(id)
+    if (!n) continue
+    // Parent (or ancestor) was also dragged — membership unchanged.
+    if ([...dragged].some((d) => d !== id && isAncestorOf(d, id))) continue
+    const bounds = nodeFlowBounds(n)
+    const current = n.parentNode || null
+    if (current) {
+      const parent = getNode(current)
+      if (parent && rectContains(nodeFlowBounds(parent), bounds)) {
+        const better = findBestContainingShape(id, bounds)
+        if (better && better !== current) setNodeParent(id, better)
+        continue
+      }
+      setNodeParent(id, null)
+    }
+    const best = findBestContainingShape(id, bounds)
+    if (best) setNodeParent(id, best)
+  }
+}
+
+function parentLabel(parentId) {
+  const p = getNode(parentId)
+  if (!p) return parentId || '—'
+  const label = (p.data?.label || '').trim()
+  if (label) return label
+  return `${normalizeShapeType(p.data?.shape)} shape`
+}
+
+function childCount(parentId) {
+  return nodes.value.filter((n) => n.parentNode === parentId).length
+}
+
+const canGroupSelection = computed(() => {
+  if (!editing.value || selectedNodeIds.value.length < 2) return false
+  const selected = nodes.value.filter((n) => selectedNodeIds.value.includes(n.id))
+  return selected.filter((n) => isShapeNode(n)).length === 1
+})
+
+function groupSelectionIntoShape() {
+  if (!canGroupSelection.value) {
+    toast.add({
+      color: 'warning',
+      title: 'Select one shape plus objects',
+      description: 'Exactly one shape in the selection becomes the group container.',
+    })
+    return
+  }
+  const selected = nodes.value.filter((n) => selectedNodeIds.value.includes(n.id))
+  const parent = selected.find((n) => isShapeNode(n))
+  if (!parent) return
+  for (const n of selected) {
+    if (n.id === parent.id) continue
+    setNodeParent(n.id, parent.id)
+  }
+  toast.add({ color: 'success', title: 'Grouped into shape' })
+}
+
+function ungroupSelected() {
+  if (!editing.value) return
+  for (const id of selectedNodeIds.value) {
+    const n = getNode(id)
+    if (n?.parentNode) setNodeParent(id, null)
+  }
+}
+
+/** Avoid double-move: deselect children when a parent is also selected before drag. */
+function onNodeDragStart(ev) {
+  if (!editing.value) return
+  const dragged = ev?.nodes || (ev?.node ? [ev.node] : [])
+  if (!dragged.length) return
+  const ids = new Set(dragged.map((n) => n.id))
+  const drop = []
+  for (const n of dragged) {
+    if ([...ids].some((d) => d !== n.id && isAncestorOf(d, n.id))) drop.push(n.id)
+  }
+  if (!drop.length) return
+  const dropSet = new Set(drop)
+  applyNodeSelection(selectedNodeIds.value.filter((id) => !dropSet.has(id)))
+}
+
+function onNodeDragStop(ev) {
+  if (!editing.value) return
+  const dragged = ev?.nodes || (ev?.node ? [ev.node] : [])
+  const ids = dragged.map((n) => n.id).filter(Boolean)
+  if (!ids.length && ev?.node?.id) ids.push(ev.node.id)
+  syncParentsAfterDrag(ids)
+  applyNearestHandlesToEdges()
+  dirty.value = true
+}
+
 function nextZIndex() {
   let max = 0
   for (const n of nodes.value) max = Math.max(max, nodeZ(n))
@@ -733,10 +945,8 @@ function chooseIface(deviceId, iface) {
 }
 
 function nodeBox(n) {
-  const w = n?.dimensions?.width || 150
-  const h = n?.dimensions?.height || 48
-  const x = n?.position?.x || 0
-  const y = n?.position?.y || 0
+  const { w, h } = nodeSize(n)
+  const { x, y } = absolutePosition(n)
   return {
     x,
     y,
@@ -893,9 +1103,14 @@ function applyDocument(doc) {
   selectedNodeId.value = null
   selectedNodeIds.value = []
   const rawNodes = doc.nodes || []
+  const parentById = new Map()
+  for (const n of rawNodes) {
+    const pid = typeof n.parentId === 'string' ? n.parentId.trim() : ''
+    if (pid) parentById.set(n.id, pid)
+  }
   // Legacy docs without zIndex: shapes under devices, stable by array order.
   let autoZ = 0
-  nodes.value = rawNodes.map((n, idx) => {
+  const mapped = rawNodes.map((n, idx) => {
     const kind = n.kind === 'shape' ? 'shape' : 'device'
     const hasZ = n.zIndex !== undefined && n.zIndex !== null && Number.isFinite(Number(n.zIndex))
     const z = hasZ
@@ -903,6 +1118,7 @@ function applyDocument(doc) {
       : kind === 'shape'
         ? ++autoZ
         : 1000 + ++autoZ + idx
+    const parentNode = parentById.get(n.id) || undefined
     if (kind === 'shape') {
       const shape = normalizeShapeType(n.data?.shape)
       const defaults = defaultShapeSize(shape)
@@ -913,6 +1129,7 @@ function applyDocument(doc) {
         id: n.id,
         type: 'shape',
         position: n.position || { x: 0, y: 0 },
+        parentNode,
         draggable: editing.value,
         selectable: true,
         connectable: false,
@@ -950,6 +1167,7 @@ function applyDocument(doc) {
       id: n.id,
       type: 'device',
       position: n.position || { x: 0, y: 0 },
+      parentNode,
       draggable: editing.value,
       selectable: true,
       connectable: editing.value,
@@ -980,6 +1198,16 @@ function applyDocument(doc) {
       },
     }
   })
+  // Drop parent links that point at missing / non-shape nodes (legacy junk).
+  const byId = new Map(mapped.map((n) => [n.id, n]))
+  for (const n of mapped) {
+    if (!n.parentNode) continue
+    const p = byId.get(n.parentNode)
+    if (!p || !isShapeNode(p) || n.parentNode === n.id) {
+      n.parentNode = undefined
+    }
+  }
+  nodes.value = orderNodesParentsFirst(mapped)
   edges.value = (doc.edges || []).map((e) => {
     const handles = resolveEdgeHandles(e.source, e.target, {
       sourceHandle: e.sourceHandle,
@@ -1100,12 +1328,14 @@ function buildDocument() {
     schemaVersion: 1,
     name: name.value.trim() || mapRow.value?.name || 'Map',
     nodes: nodes.value.map((n) => {
+      const parentId = n.parentNode || undefined
       if (isShapeNode(n)) {
         const shape = normalizeShapeType(n.data?.shape)
         const defaults = defaultShapeSize(shape)
         return {
           id: n.id,
           kind: 'shape',
+          parentId,
           position: { x: n.position.x, y: n.position.y },
           zIndex: nodeZ(n) || undefined,
           label: n.data?.label || undefined,
@@ -1130,6 +1360,7 @@ function buildDocument() {
       return {
         id: n.id,
         kind: 'device',
+        parentId,
         resource: n.data.resource || (n.data.deviceId ? { kind: 'device', id: n.data.deviceId } : undefined),
         position: { x: n.position.x, y: n.position.y },
         zIndex: nodeZ(n) || undefined,
@@ -1219,6 +1450,7 @@ async function setMode(mode) {
 function onNodesChange(changes) {
   if (!editing.value) return
   if (changes.some((c) => c.type === 'position' && c.dragging === false)) {
+    // Parent attach/detach runs on @node-drag-stop; keep edge routing here.
     applyNearestHandlesToEdges()
     dirty.value = true
   }
@@ -1251,10 +1483,8 @@ const marqueeScreenStyle = computed(() => {
 })
 
 function nodeFlowBounds(n) {
-  const w = Number(n.dimensions?.width || n.width || n.data?.width) || DEFAULT_NODE_W
-  const h = Number(n.dimensions?.height || n.height || n.data?.height) || DEFAULT_NODE_H
-  const x = n.position?.x || 0
-  const y = n.position?.y || 0
+  const { w, h } = nodeSize(n)
+  const { x, y } = absolutePosition(n)
   return { x1: x, y1: y, x2: x + w, y2: y + h }
 }
 
@@ -1842,6 +2072,12 @@ async function deleteSelectedDevice() {
     ) {
       return
     }
+    // Orphan nested children that are not themselves deleted.
+    for (const id of ids) {
+      for (const child of nodes.value.filter((n) => n.parentNode === id && !ids.includes(n.id))) {
+        setNodeParent(child.id, null)
+      }
+    }
     edges.value = edges.value.filter((e) => !ids.includes(e.source) && !ids.includes(e.target))
     nodes.value = nodes.value.filter((n) => !ids.includes(n.id))
     clearCanvasSelection()
@@ -1852,7 +2088,13 @@ async function deleteSelectedDevice() {
   const node = selected[0]
   if (isShapeNode(node)) {
     const label = (node.data?.label || '').trim() || `${normalizeShapeType(node.data?.shape)} shape`
-    if (!(await confirmDelete(label, 'Removes this grouping shape from the map.'))) return
+    const nested = childCount(node.id)
+    const detail =
+      nested > 0
+        ? `Removes this grouping shape. ${nested} nested object${nested === 1 ? '' : 's'} stay on the map.`
+        : 'Removes this grouping shape from the map.'
+    if (!(await confirmDelete(label, detail))) return
+    detachChildrenOf(node.id)
     nodes.value = nodes.value.filter((n) => n.id !== node.id)
     clearCanvasSelection()
     dirty.value = true
@@ -2000,6 +2242,7 @@ onUnmounted(() => {
           <li>Adding a device does not import inventory cables.</li>
           <li>Edit mode toolbar: add device, shapes, and arrange (z-order). Drag a shape onto the map or click to place.</li>
           <li>Multi-select: Ctrl/Cmd/Shift+click, or drag a box on empty canvas. Drag moves the group.</li>
+          <li>City groups: drop objects fully inside a shape (or use Group in the sidebar). Moving the shape moves nested objects. Drag out to leave the group. Grab the shape border (fill lets clicks through so you can still connect device centers).</li>
           <li>Resize selected objects from any side or corner. Pan the map with middle mouse (or right-drag).</li>
           <li>Select a link to show end points — drag an end to reattach (iface dialog only if devices change).</li>
           <li>Right sidebar shows selection details. Save writes Factum2 DB only.</li>
@@ -2170,6 +2413,10 @@ onUnmounted(() => {
           :pan-on-drag="panOnDrag"
           fit-view-on-init
           @nodes-change="onNodesChange"
+          @node-drag-start="onNodeDragStart"
+          @node-drag-stop="onNodeDragStop"
+          @selection-drag-start="onNodeDragStart"
+          @selection-drag-stop="onNodeDragStop"
           @connect="onConnect"
           @edge-click="onEdgeClick"
           @edge-update="onEdgeUpdate"
@@ -2221,8 +2468,30 @@ onUnmounted(() => {
           <template v-if="multiSelected">
             <p class="m-0 text-xs text-muted">
               {{ selectedCount }} objects selected. Drag to move together. Use Arrange on the
-              toolbar for z-order.
+              toolbar for z-order. Select one shape plus objects to nest them as a city group.
             </p>
+            <div v-if="editing" class="mt-3 flex flex-col gap-2">
+              <UButton
+                v-if="canGroupSelection"
+                block
+                size="sm"
+                color="neutral"
+                variant="soft"
+                icon="i-lucide-group"
+                label="Group into shape"
+                @click="groupSelectionIntoShape"
+              />
+              <UButton
+                v-if="selectedNodeIds.some((id) => getNode(id)?.parentNode)"
+                block
+                size="sm"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-ungroup"
+                label="Ungroup selected"
+                @click="ungroupSelected"
+              />
+            </div>
             <div v-if="editing" class="mt-3 grid grid-cols-2 gap-1">
               <UButton
                 size="xs"
@@ -2291,7 +2560,26 @@ onUnmounted(() => {
                 <dt>Z-order</dt>
                 <dd>{{ nodeZ(selectedNode) }}</dd>
               </div>
+              <div class="flex justify-between gap-2">
+                <dt>Nested</dt>
+                <dd>{{ childCount(selectedNode.id) }}</dd>
+              </div>
+              <div v-if="selectedNode.parentNode" class="flex justify-between gap-2">
+                <dt>Inside</dt>
+                <dd class="truncate">{{ parentLabel(selectedNode.parentNode) }}</dd>
+              </div>
             </dl>
+            <div v-if="editing && selectedNode.parentNode" class="mt-3">
+              <UButton
+                block
+                size="sm"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-ungroup"
+                label="Leave group"
+                @click="setNodeParent(selectedNode.id, null)"
+              />
+            </div>
             <div v-if="editing" class="mt-4 space-y-3 border-t border-default pt-3">
               <UFormField label="Label">
                 <UInput
@@ -2431,7 +2719,22 @@ onUnmounted(() => {
                 <dt>Z-order</dt>
                 <dd>{{ nodeZ(selectedNode) }}</dd>
               </div>
+              <div v-if="selectedNode.parentNode" class="flex justify-between gap-2">
+                <dt>Group</dt>
+                <dd class="truncate">{{ parentLabel(selectedNode.parentNode) }}</dd>
+              </div>
             </dl>
+            <div v-if="editing && selectedNode.parentNode" class="mt-3">
+              <UButton
+                block
+                size="sm"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-ungroup"
+                label="Leave group"
+                @click="setNodeParent(selectedNode.id, null)"
+              />
+            </div>
             <div v-if="editing" class="mt-4 space-y-3 border-t border-default pt-3">
               <UFormField label="Background color">
                 <MapColorSwatch
@@ -2778,12 +3081,23 @@ onUnmounted(() => {
   pointer-events: none;
 }
 
-/* Shape nodes draw their own SVG; strip the default Vue Flow card chrome. */
+/* Shape nodes draw their own SVG; strip the default Vue Flow card chrome.
+   pointer-events none on the node so translucent city fills do not block
+   device center-handle connects; MapShapeNode re-enables the border/grips. */
 .map-flow-shell :deep(.vue-flow__node-shape) {
   background: transparent !important;
   border: none !important;
   box-shadow: none !important;
   padding: 0 !important;
+  overflow: visible !important;
+  pointer-events: none !important;
+}
+.map-flow-shell :deep(.vue-flow__node-shape .map-shape-hit) {
+  pointer-events: stroke !important;
+  cursor: grab;
+}
+.map-flow-shell :deep(.vue-flow__node-shape .map-shape-chrome) {
+  pointer-events: auto !important;
 }
 
 .map-shape-tool {

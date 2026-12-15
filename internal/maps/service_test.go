@@ -255,3 +255,63 @@ func TestSaveShapeNodes(t *testing.T) {
 		t.Fatalf("expected invalid edge to shape, got %v", err)
 	}
 }
+
+func TestSaveNodeParentID(t *testing.T) {
+	db := newTestDB(t)
+	created, err := Create(db, 3, CreateInput{Name: "City groups"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := EmptyDocument("City groups")
+	doc.Nodes = []Node{
+		{
+			ID:       "city",
+			Kind:     "shape",
+			Position: Position{X: 10, Y: 20},
+			Label:    "Stockholm",
+			Data:     NodeData{Shape: "rectangle", Width: 400, Height: 300},
+		},
+		{
+			ID:       "n1",
+			Kind:     "device",
+			ParentID: "city",
+			Resource: &Resource{Kind: "device", ID: 1},
+			Position: Position{X: 40, Y: 50},
+			Data:     NodeData{DeviceID: 1, DeviceName: "r1"},
+		},
+	}
+	saved, err := Save(db, created.ID, 3, SaveInput{Revision: 1, Name: "City groups", Document: doc})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var child *Node
+	for i := range saved.Document.Nodes {
+		if saved.Document.Nodes[i].ID == "n1" {
+			child = &saved.Document.Nodes[i]
+			break
+		}
+	}
+	if child == nil || child.ParentID != "city" {
+		t.Fatalf("expected parentId=city, got %+v", child)
+	}
+
+	cycle := EmptyDocument("City groups")
+	cycle.Nodes = []Node{
+		{ID: "a", Kind: "shape", ParentID: "b", Position: Position{}, Data: NodeData{Shape: "rectangle", Width: 100, Height: 100}},
+		{ID: "b", Kind: "shape", ParentID: "a", Position: Position{}, Data: NodeData{Shape: "rectangle", Width: 100, Height: 100}},
+	}
+	_, err = Save(db, created.ID, 3, SaveInput{Revision: saved.CurrentRevision, Document: cycle})
+	if err == nil || !Is(err, ReasonInvalid) {
+		t.Fatalf("expected cycle rejected, got %v", err)
+	}
+
+	badParent := EmptyDocument("City groups")
+	badParent.Nodes = []Node{
+		{ID: "n1", Kind: "device", Resource: &Resource{Kind: "device", ID: 1}, Position: Position{}, Data: NodeData{DeviceID: 1}},
+		{ID: "n2", Kind: "device", ParentID: "n1", Resource: &Resource{Kind: "device", ID: 2}, Position: Position{}, Data: NodeData{DeviceID: 2}},
+	}
+	_, err = Save(db, created.ID, 3, SaveInput{Revision: saved.CurrentRevision, Document: badParent})
+	if err == nil || !Is(err, ReasonInvalid) {
+		t.Fatalf("expected non-shape parent rejected, got %v", err)
+	}
+}
