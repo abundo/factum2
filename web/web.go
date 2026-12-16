@@ -283,6 +283,8 @@ func GUI(p *GuiParams) error {
 	api.POST("/worker/run", ctrl.ApiWorkerRun, ctrl.RequireAPIAuth, ctrl.RequireAdminOrServiceToken)
 	api.GET("/netbox-config", ctrl.ApiNetboxConfig, ctrl.RequireAPIAuth, ctrl.RequireAdminOrServiceToken)
 	api.GET("/device-sync-config", ctrl.ApiDeviceSyncConfig, ctrl.RequireAPIAuth, ctrl.RequireAdminOrServiceToken)
+	api.POST("/device-sync/inventory", ctrl.ApiDeviceSyncInventory, ctrl.RequireAPIAuth, ctrl.RequireAdminOrServiceToken)
+	api.POST("/device-sync/cable", ctrl.ApiDeviceSyncCable, ctrl.RequireAPIAuth, ctrl.RequireAdminOrServiceToken)
 	api.GET("/common-config", ctrl.ApiCommonConfig, ctrl.RequireAPIAuth, ctrl.RequireAdminOrServiceToken)
 	api.GET("/storage-config", ctrl.ApiStorageConfig, ctrl.RequireAPIAuth, ctrl.RequireAdminOrServiceToken)
 	api.GET("/radius-config", ctrl.ApiRadiusConfig, ctrl.RequireAPIAuth, ctrl.RequireAdminOrServiceToken)
@@ -329,6 +331,7 @@ func GUI(p *GuiParams) error {
 	api.POST("/dcim/running-config/:id", ctrl.ApiRunningConfigCommit, ctrl.RequireAPIAuth, ctrl.RequireWrite)
 	api.POST("/device", ctrl.ApiDeviceCreate, ctrl.RequireAPIAuth, ctrl.RequireWrite)
 	api.PUT("/device/:id", ctrl.ApiDeviceUpdate, ctrl.RequireAPIAuth, ctrl.RequireWrite)
+	api.POST("/device/:id/detach", ctrl.ApiDeviceDetach, ctrl.RequireAPIAuth, ctrl.RequireWrite)
 	api.DELETE("/device/:id", ctrl.ApiDeviceDelete, ctrl.RequireAPIAuth, ctrl.RequireWrite)
 
 	manufacturers_ := NewSecureCRUDHandler[models.Manufacturer, models.ManufacturerDTO](DB)

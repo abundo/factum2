@@ -29,12 +29,21 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
+// InventoryAPI writes the columns device-sync owns into Factum. Nil
+// skips that write. NetBox writes still run when a NetBox client is passed.
+type InventoryAPI interface {
+	ApplyDevice(deviceID uint, live []drivers.Interface, namespace string) error
+	EnsureCableByName(deviceA uint, nameA string, deviceB uint, nameB string) error
+}
+
 // SyncOptions controls which devices are synced and how destructive
 // changes are confirmed
 type SyncOptions struct {
 	Name       string // sync only the device with this name, "" for all
 	Platform   string // sync only devices with this Netbox platform, "" for all
 	Unattended bool   // don't prompt before deleting an interface/address
+	// Inventory writes Factum in the same run. Nil keeps the NetBox-only path.
+	Inventory InventoryAPI
 }
 
 // FactumAPI narrows *factum.FactumClient to what DeviceSync needs, so tests
@@ -111,6 +120,15 @@ type DeviceSync struct {
 	// slaByType is device type id → template port name → alarm_timeperiod.
 	// Set once before workers start. Read-only after that.
 	slaByType map[uint]map[string]string
+
+	// cables are LLDP pairs noted during syncConnections and written to
+	// Factum after ApplyDevice, so a port created in this run can be cabled.
+	cables []notedCable
+}
+
+type notedCable struct {
+	aDev, bDev   uint
+	aName, bName string
 }
 
 // Sync fetches every eligible device from factum (already synced from
@@ -128,7 +146,9 @@ func Sync(api NetboxAPI, factumAPI FactumAPI, cfg *util.ConfigDeviceSync, report
 	// on the same line and they all read stdin together.
 	reporter = lockedReporter{inner: reporter, mu: &ds.promptMu}
 	ds.reporter = reporter
-	ds.nb = NewNetboxMgr(api, reporter)
+	if api != nil {
+		ds.nb = NewNetboxMgr(api, reporter)
+	}
 	ds.slaByType = indexTemplateSLAs(templateSLAsOf(cfg))
 	return ds.run()
 }
@@ -196,59 +216,121 @@ func (ds *DeviceSync) run() error {
 	}
 	ds.connectDevices(toConnect)
 
-	// VLAN group, resolved once up front (not per device) - every VLAN-
-	// touching phase below no-ops if VlanGroupName is unset, making VLAN
-	// sync opt-in via Settings.
-	if ds.cfg.VlanGroupName != "" {
-		if _, err := ds.nb.EnsureVlanGroup(ds.cfg.VlanGroupName); err != nil {
-			ds.reporter.Emit(jobevent.Error, "resolve netbox vlan group %q: %v", ds.cfg.VlanGroupName, err)
+	// NetBox phases. Skipped when the integration is off (nil client).
+	// Factum still receives the live read below.
+	if ds.nb != nil {
+		// VLAN group, resolved once up front (not per device) - every VLAN-
+		// touching phase below no-ops if VlanGroupName is unset, making VLAN
+		// sync opt-in via Settings.
+		if ds.cfg.VlanGroupName != "" {
+			if _, err := ds.nb.EnsureVlanGroup(ds.cfg.VlanGroupName); err != nil {
+				ds.reporter.Emit(jobevent.Error, "resolve netbox vlan group %q: %v", ds.cfg.VlanGroupName, err)
+			}
 		}
+
+		// VRFs first so interface/address VRF-by-name writes can resolve.
+		ds.forEachPair(ds.syncVRFs)
+
+		// Interfaces, order matters: adopt the device's spelling before
+		// delete, or a case-only mismatch (Vlan777 vs vlan777) is deleted
+		// and created again. Delete still runs before create so a moved
+		// interface can't collide with itself. Description/VRF sync last.
+		ds.forEachPair(ds.syncInterfaceNames)
+		ds.forEachPair(ds.interfacesDelete)
+		ds.forEachPair(ds.interfacesCreate)
+		ds.forEachPair(ds.syncInterfaceValues)
+
+		// Vlans: definitions first, then each interface's tagged/untagged
+		// assignment (which needs the vlans to already exist in netbox).
+		// NOTE: Disabled for now, problem with same VLAN in multiple devices (in same site)
+		// ds.forEachPair(ds.syncVlans)
+		// ds.forEachPair(ds.syncInterfaceVlans)
+
+		// Addresses, order matters: delete before create before update.
+		ds.forEachPair(ds.addressesDelete)
+		ds.forEachPair(ds.addressesCreate)
+		ds.forEachPair(ds.addressesUpdate)
+
+		// Prefixes for the addresses just synced.
+		ds.forEachPair(ds.syncPrefixes)
+
+		// On-device services as Netbox L2VPNs (ELINE→evpl, ELAN→vpls) +
+		// terminations on the local AC interface(s). Runs after
+		// interfacesCreate so subinterfaces/SAPs already exist in Netbox and
+		// can be terminated on. Mapping comes from cfgmgmt service types.
+		ds.forEachPair(ds.syncInventoryL2)
 	}
 
-	// VRFs first so interface/address VRF-by-name writes can resolve.
-	ds.forEachPair(ds.syncVRFs)
-
-	// Interfaces, order matters: adopt the device's spelling before
-	// delete, or a case-only mismatch (Vlan777 vs vlan777) is deleted
-	// and created again. Delete still runs before create so a moved
-	// interface can't collide with itself. Description/VRF sync last.
-	ds.forEachPair(ds.syncInterfaceNames)
-	ds.forEachPair(ds.interfacesDelete)
-	ds.forEachPair(ds.interfacesCreate)
-	ds.forEachPair(ds.syncInterfaceValues)
-
-	// Vlans: definitions first, then each interface's tagged/untagged
-	// assignment (which needs the vlans to already exist in netbox).
-	// NOTE: Disabled for now, problem with same VLAN in multiple devices (in same site)
-	// ds.forEachPair(ds.syncVlans)
-	// ds.forEachPair(ds.syncInterfaceVlans)
-
-	// Addresses, order matters: delete before create before update.
-	ds.forEachPair(ds.addressesDelete)
-	ds.forEachPair(ds.addressesCreate)
-	ds.forEachPair(ds.addressesUpdate)
-
-	// Connections between devices, based on LLDP.
+	// Connections between devices, based on LLDP. NetBox cables run only
+	// when a client is set. Factum cables are flushed after ApplyDevice.
 	ds.forEachPair(ds.syncConnections)
 
-	// Prefixes for the addresses just synced.
-	ds.forEachPair(ds.syncPrefixes)
-
-	// On-device services as Netbox L2VPNs (ELINE→evpl, ELAN→vpls) +
-	// terminations on the local AC interface(s). Runs after
-	// interfacesCreate so subinterfaces/SAPs already exist in Netbox and
-	// can be terminated on. Mapping comes from cfgmgmt service types.
-	ds.forEachPair(ds.syncInventoryL2)
-
 	// Open ROADM (and any future OpticalClient): write NetBox optical CFs
-	// and persist Factum OpticalPort / OpticalXConnect. After interfaces
-	// so names exist in NetBox; Factum rows still require a prior netbox
-	// sync (or webhook) so the same names exist in Factum.
+	// and persist Factum OpticalPort / OpticalXConnect.
 	ds.forEachPair(ds.syncOpticalInventory)
 
-	ds.reporter.Emit(jobevent.Info, "device-sync: netbox writes %d", ds.nb.WriteCount())
-	slog.Info("device-sync finished", "netbox_writes", ds.nb.WriteCount())
+	if err := ds.applyFactum(); err != nil {
+		return err
+	}
+
+	var writes uint64
+	if ds.nb != nil {
+		writes = ds.nb.WriteCount()
+	}
+	ds.reporter.Emit(jobevent.Info, "device-sync: netbox writes %d", writes)
+	slog.Info("device-sync finished", "netbox_writes", writes)
 	return nil
+}
+
+func (ds *DeviceSync) applyFactum() error {
+	if ds.opts.Inventory == nil {
+		return nil
+	}
+	namespace := ""
+	if ds.cfg != nil {
+		namespace = ds.cfg.PrefixNamespace
+	}
+	for i := range ds.pairs {
+		pair := &ds.pairs[i]
+		if pair.nbDevice == nil || pair.config == nil {
+			continue
+		}
+		live := make([]drivers.Interface, 0, len(pair.config.Interfaces))
+		for _, iface := range pair.config.Interfaces {
+			if iface != nil {
+				live = append(live, *iface)
+			}
+		}
+		if err := ds.opts.Inventory.ApplyDevice(pair.nbDevice.ID, live, namespace); err != nil {
+			ds.reporter.Emit(jobevent.Error, "%s: factum inventory: %v", pair.nbDevice.Name, err)
+			return err
+		}
+	}
+	for _, cable := range ds.cables {
+		if err := ds.opts.Inventory.EnsureCableByName(cable.aDev, cable.aName, cable.bDev, cable.bName); err != nil {
+			ds.reporter.Emit(jobevent.Error, "factum cable %s %s: %v", cable.aName, cable.bName, err)
+			return err
+		}
+	}
+	return nil
+}
+
+func (ds *DeviceSync) rememberLLDPCable(aDev uint, aName string, bDev uint, bName string) {
+	if ds.opts.Inventory == nil || aDev == 0 || bDev == 0 || aName == "" || bName == "" {
+		return
+	}
+	if aDev > bDev || (aDev == bDev && aName > bName) {
+		aDev, bDev = bDev, aDev
+		aName, bName = bName, aName
+	}
+	ds.connMu.Lock()
+	defer ds.connMu.Unlock()
+	for _, got := range ds.cables {
+		if got.aDev == aDev && got.bDev == bDev && got.aName == aName && got.bName == bName {
+			return
+		}
+	}
+	ds.cables = append(ds.cables, notedCable{aDev: aDev, bDev: bDev, aName: aName, bName: bName})
 }
 
 // devicesToSync returns the devices run() should consider: just the named
@@ -1179,21 +1261,30 @@ func (ds *DeviceSync) syncConnections(pair *devicePair) {
 		}
 
 		localIf := findInterfaceByName(pair.nbDevice.Platform, pair.nbDevice.Interfaces, n.LocalInterface)
-		if localIf == nil {
-			ds.reporter.Emit(jobevent.Warning, "%s: LLDP local interface %s does not exist in netbox", pair.nbDevice.Name, n.LocalInterface)
-			continue
-		}
-		// The remote platform's driver owns the short-name spelling.
-		// findInterfaceByName expands again (a no-op once expanded) and
-		// then compares lowercase, so GigabitEthernet9 matches gi9.
 		remoteInterface := drivers.ExpandInterfaceName(remoteDevice.Platform, n.RemoteInterface)
-
 		remoteIf := findInterfaceByName(remoteDevice.Platform, remoteDevice.Interfaces, remoteInterface)
-		if remoteIf == nil {
-			ds.reporter.Emit(jobevent.Warning, "%s: interface %s: LLDP remote device %s interface %s does not exist in netbox", pair.nbDevice.Name, n.LocalInterface, n.RemoteName, remoteInterface)
+		if localIf != nil && remoteIf != nil && ds.shouldSkipLLDPCabling(pair.nbDevice, remoteDevice, localIf, remoteIf) {
+			ds.reporter.Emit(jobevent.Info, "%s: interface %s: LLDP neighbor ignored: optical/fiber handoff", pair.nbDevice.Name, n.LocalInterface)
 			continue
 		}
-		ds.syncConnection(pair.nbDevice, remoteDevice, localIf, remoteIf)
+		if !models.IsOpticalKind(pair.nbDevice.OpticalKind) && !models.IsOpticalKind(remoteDevice.OpticalKind) {
+			ds.rememberLLDPCable(pair.nbDevice.ID, n.LocalInterface, remoteDevice.ID, remoteInterface)
+		}
+		if localIf == nil {
+			if ds.nb != nil {
+				ds.reporter.Emit(jobevent.Warning, "%s: LLDP local interface %s does not exist in netbox", pair.nbDevice.Name, n.LocalInterface)
+			}
+			continue
+		}
+		if remoteIf == nil {
+			if ds.nb != nil {
+				ds.reporter.Emit(jobevent.Warning, "%s: interface %s: LLDP remote device %s interface %s does not exist in netbox", pair.nbDevice.Name, n.LocalInterface, n.RemoteName, remoteInterface)
+			}
+			continue
+		}
+		if ds.nb != nil {
+			ds.syncConnection(pair.nbDevice, remoteDevice, localIf, remoteIf)
+		}
 	}
 }
 
@@ -1467,6 +1558,9 @@ func (ds *DeviceSync) syncOpticalInventory(pair *devicePair) {
 }
 
 func (ds *DeviceSync) writeOpticalCustomFields(pair *devicePair, inv optical.Inventory) {
+	if ds.nb == nil {
+		return
+	}
 	if inv.Kind != "" && pair.nbDevice.NetboxID != 0 {
 		_ = ds.nb.UpdateDevice(pair.nbDevice, map[string]any{
 			"custom_fields": map[string]any{"optical_role": inv.Kind},

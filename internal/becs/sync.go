@@ -187,10 +187,9 @@ func Sync(c *util.ConfigRoot, name string, reporter jobevent.Reporter, dryRun bo
 		reporter.EmitErr(err)
 		return err
 	}
-	if settings.NetboxApiURL == "" || settings.NetboxApiToken == "" {
-		err := fmt.Errorf("becs: netbox api url/token is not configured")
-		reporter.EmitErr(err)
-		return err
+	if (settings.NetboxEnabled != nil && !*settings.NetboxEnabled) ||
+		settings.NetboxApiURL == "" || settings.NetboxApiToken == "" {
+		return syncFactum(db, becsClient, settings, name, reporter, dryRun)
 	}
 	nb, err := netboxtool.NewNetboxClient(netboxtool.ConfigNetbox{
 		URL:   settings.NetboxApiURL,

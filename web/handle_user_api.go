@@ -225,22 +225,22 @@ func (ctrl *Controller) otherAdminCount(exceptID uint) (int64, error) {
 func mePayload(db *gorm.DB, u models.User) map[string]any {
 	dto := toUserDTO(u)
 	return map[string]any{
-		"id":                   dto.ID,
-		"username":             dto.Username,
-		"name":                 dto.Name,
-		"email":                dto.Email,
-		"mobile":               dto.Mobile,
-		"roles":                dto.Roles,
-		"role_ids":             dto.RoleIDs,
-		"optical_enabled":       optical.OpticalEnabled(db),
-		"ipam_enabled":          ipam.Enabled(db),
-		"organization_enabled":  util.OrganizationEnabled(db),
-		"oxidized_enabled":      util.OxidizedEnabled(db),
-		"dns_zones_enabled":     dns.ZonesEnabled(db),
-		"dhcp_enabled":          ipam.DhcpEnabled(db),
-		"certs_enabled":         certs.Enabled(db),
-		"storage_enabled":       storage.Enabled(db),
-		"netbox_enabled":        netboxIntegrationEnabled(db),
+		"id":                        dto.ID,
+		"username":                  dto.Username,
+		"name":                      dto.Name,
+		"email":                     dto.Email,
+		"mobile":                    dto.Mobile,
+		"roles":                     dto.Roles,
+		"role_ids":                  dto.RoleIDs,
+		"optical_enabled":           optical.OpticalEnabled(db),
+		"ipam_enabled":              ipam.Enabled(db),
+		"organization_enabled":      util.OrganizationEnabled(db),
+		"oxidized_enabled":          util.OxidizedEnabled(db),
+		"dns_zones_enabled":         dns.ZonesEnabled(db),
+		"dhcp_enabled":              ipam.DhcpEnabled(db),
+		"certs_enabled":             certs.Enabled(db),
+		"storage_enabled":           storage.Enabled(db),
+		"netbox_enabled":            netboxIntegrationEnabled(db),
 		"native_alerts_enabled":     nativeAlertsEnabled(db),
 		"native_dashboards_enabled": nativeDashboardsEnabled(db),
 		"sort_locale":               u.SortLocale,
@@ -268,7 +268,7 @@ func netboxIntegrationEnabled(db *gorm.DB) bool {
 	if err != nil || s == nil {
 		return false
 	}
-	return strings.TrimSpace(s.NetboxApiURL) != "" && strings.TrimSpace(s.NetboxApiToken) != ""
+	return netboxConfigured(s)
 }
 
 func toUserDTO(u models.User) models.UserDTO {

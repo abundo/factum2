@@ -381,12 +381,14 @@ func vmNetboxFields(device *models.Device) map[string]any {
 
 func deviceNetboxCustomFields(device *models.Device) map[string]any {
 	return map[string]any{
-		"location":         device.CfLocation,
-		"monitor_icinga":   device.CfMonitorIcinga,
-		"monitor_librenms": device.CfMonitorLibrenms,
-		"monitor_grafana":  device.CfMonitorGrafana,
-		"backup_oxidized":  device.CfBackupOxidized,
-		"alarm_interfaces": device.CfAlarmInterfaces,
+		"location":          device.CfLocation,
+		"monitor_icinga":    device.CfMonitorIcinga,
+		"monitor_librenms":  device.CfMonitorLibrenms,
+		"monitor_grafana":   device.CfMonitorGrafana,
+		"backup_oxidized":   device.CfBackupOxidized,
+		"alarm_interfaces":  device.CfAlarmInterfaces,
+		"alarm_timeperiod":  device.CfAlarmTimeperiod,
+		"alarm_destination": device.CfAlarmDestination,
 	}
 }
 

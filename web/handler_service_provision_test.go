@@ -10,9 +10,9 @@ import (
 
 	"github.com/abundo/factum2/internal/cfgmgmt"
 	"github.com/abundo/factum2/internal/drivers"
+	"github.com/abundo/factum2/internal/netboxtool"
 	"github.com/abundo/factum2/internal/util"
 	"github.com/abundo/factum2/models"
-	"github.com/abundo/factum2/internal/netboxtool"
 	"gorm.io/gorm"
 )
 
@@ -451,6 +451,13 @@ func TestApiServiceEndpointsPutDoesNotAssignPseudowireWithoutNetbox(t *testing.T
 	}
 	if svc.PseudowireID != 0 || svc.L2VPNNetboxID != 0 {
 		t.Fatalf("assigned netbox state without integration: pw=%d l2=%d", svc.PseudowireID, svc.L2VPNNetboxID)
+	}
+	var sub models.Interface
+	if err := db.Where("device_id = ? AND name = ?", devA.ID, "Ethernet1.10").First(&sub).Error; err != nil {
+		t.Fatalf("local subinterface: %v", err)
+	}
+	if sub.ParentInterfaceID != ifa.ID || sub.ParentID != 0 || sub.NetboxID != 0 {
+		t.Fatalf("subinterface = %+v", sub)
 	}
 }
 

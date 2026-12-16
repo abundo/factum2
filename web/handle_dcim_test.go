@@ -800,8 +800,15 @@ func TestApiDeviceCreateLocal(t *testing.T) {
 	if err := ctrl.ApiDeviceUpdate(c); err != nil {
 		t.Fatalf("update nb: %v", err)
 	}
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("update nb status = %d", rec.Code)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("update nb status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var linked models.Device
+	if err := json.Unmarshal(rec.Body.Bytes(), &linked); err != nil {
+		t.Fatalf("decode linked: %v", err)
+	}
+	if linked.Name != "nope" || linked.NetboxID != 7 || linked.CfSource != "netbox" {
+		t.Fatalf("linked edit must keep the NetBox id: %+v", linked)
 	}
 }
 
