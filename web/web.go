@@ -285,6 +285,7 @@ func GUI(p *GuiParams) error {
 	api.GET("/device-sync-config", ctrl.ApiDeviceSyncConfig, ctrl.RequireAPIAuth, ctrl.RequireAdminOrServiceToken)
 	api.POST("/device-sync/inventory", ctrl.ApiDeviceSyncInventory, ctrl.RequireAPIAuth, ctrl.RequireAdminOrServiceToken)
 	api.POST("/device-sync/cable", ctrl.ApiDeviceSyncCable, ctrl.RequireAPIAuth, ctrl.RequireAdminOrServiceToken)
+	api.POST("/device-sync/services", ctrl.ApiDeviceSyncServices, ctrl.RequireAPIAuth, ctrl.RequireAdminOrServiceToken)
 	api.GET("/common-config", ctrl.ApiCommonConfig, ctrl.RequireAPIAuth, ctrl.RequireAdminOrServiceToken)
 	api.GET("/storage-config", ctrl.ApiStorageConfig, ctrl.RequireAPIAuth, ctrl.RequireAdminOrServiceToken)
 	api.GET("/radius-config", ctrl.ApiRadiusConfig, ctrl.RequireAPIAuth, ctrl.RequireAdminOrServiceToken)

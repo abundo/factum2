@@ -38,6 +38,27 @@ func (ctrl *Controller) ApiDeviceSyncInventory(c *echo.Context) error {
 	return c.NoContent(http.StatusNoContent)
 }
 
+type deviceSyncServicesBody struct {
+	DeviceID uint                    `json:"device_id"`
+	Links    []inventory.ServiceLink `json:"links"`
+}
+
+// ApiDeviceSyncServices attaches discovered circuits to services that
+// already exist. It does not create a service.
+func (ctrl *Controller) ApiDeviceSyncServices(c *echo.Context) error {
+	var body deviceSyncServicesBody
+	if err := c.Bind(&body); err != nil {
+		return c.JSON(http.StatusBadRequest, map[string]any{"error": err.Error()})
+	}
+	if body.DeviceID == 0 {
+		return c.JSON(http.StatusBadRequest, map[string]any{"error": "device_id is required"})
+	}
+	if err := inventory.AttachServices(ctrl.DB, body.DeviceID, body.Links); err != nil {
+		return c.JSON(http.StatusBadGateway, map[string]any{"error": err.Error()})
+	}
+	return c.NoContent(http.StatusNoContent)
+}
+
 // ApiDeviceSyncCable ensures one Factum cable between two named ports.
 func (ctrl *Controller) ApiDeviceSyncCable(c *echo.Context) error {
 	var body deviceSyncCableBody

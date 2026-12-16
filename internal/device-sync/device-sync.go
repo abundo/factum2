@@ -31,9 +31,18 @@ import (
 
 // InventoryAPI writes the columns device-sync owns into Factum. Nil
 // skips that write. NetBox writes still run when a NetBox client is passed.
+// ServiceLink is one discovered circuit. ServiceID is the existing Factum
+// service id. Interfaces are the local attachment names. A missing service
+// is left alone.
+type ServiceLink struct {
+	ServiceID  string   `json:"service_id"`
+	Interfaces []string `json:"interfaces"`
+}
+
 type InventoryAPI interface {
 	ApplyDevice(deviceID uint, live []drivers.Interface, namespace string) error
 	EnsureCableByName(deviceA uint, nameA string, deviceB uint, nameB string) error
+	AttachServices(deviceID uint, links []ServiceLink) error
 }
 
 // SyncOptions controls which devices are synced and how destructive
@@ -305,6 +314,14 @@ func (ds *DeviceSync) applyFactum() error {
 			ds.reporter.Emit(jobevent.Error, "%s: factum inventory: %v", pair.nbDevice.Name, err)
 			return err
 		}
+		links := discoveredServiceLinks(pair.config)
+		if len(links) == 0 {
+			continue
+		}
+		if err := ds.opts.Inventory.AttachServices(pair.nbDevice.ID, links); err != nil {
+			ds.reporter.Emit(jobevent.Error, "%s: factum services: %v", pair.nbDevice.Name, err)
+			return err
+		}
 	}
 	for _, cable := range ds.cables {
 		if err := ds.opts.Inventory.EnsureCableByName(cable.aDev, cable.aName, cable.bDev, cable.bName); err != nil {
@@ -313,6 +330,18 @@ func (ds *DeviceSync) applyFactum() error {
 		}
 	}
 	return nil
+}
+
+func discoveredServiceLinks(dc *drivers.DeviceConfig) []ServiceLink {
+	attachments := append(elineAttachments(dc), elanAttachments(dc)...)
+	links := make([]ServiceLink, 0, len(attachments))
+	for _, att := range attachments {
+		if att.name == "" || len(att.ifaceNames) == 0 {
+			continue
+		}
+		links = append(links, ServiceLink{ServiceID: att.name, Interfaces: att.ifaceNames})
+	}
+	return links
 }
 
 func (ds *DeviceSync) rememberLLDPCable(aDev uint, aName string, bDev uint, bName string) {

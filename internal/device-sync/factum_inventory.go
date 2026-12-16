@@ -45,3 +45,16 @@ func (f factumInventory) EnsureCableByName(deviceA uint, nameA string, deviceB u
 	}
 	return f.client.PostJSON("/api/device-sync/cable", body)
 }
+
+type serviceAttachBody struct {
+	DeviceID uint          `json:"device_id"`
+	Links    []ServiceLink `json:"links"`
+}
+
+func (f factumInventory) AttachServices(deviceID uint, links []ServiceLink) error {
+	body, err := json.Marshal(serviceAttachBody{DeviceID: deviceID, Links: links})
+	if err != nil {
+		return err
+	}
+	return f.client.PostJSON("/api/device-sync/services", body)
+}
