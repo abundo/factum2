@@ -357,6 +357,23 @@ onMounted(loadDeviceSyncAuths)
             class="w-full"
           />
         </UFormField>
+        <UFormField>
+          <template #label>
+            Prefix namespace
+            <InfoPopover label="About the prefix namespace">
+              <ul>
+                <li>Discovered prefixes are ensured in this IPAM namespace.</li>
+                <li>Empty skips that step.</li>
+                <li>The Netbox namespace allows the same prefix in more than one VRF.</li>
+              </ul>
+            </InfoPopover>
+          </template>
+          <UInput
+            v-model="settings.device_sync_prefix_namespace"
+            placeholder="e.g. discovery"
+            class="w-full"
+          />
+        </UFormField>
       </div>
     </div>
 

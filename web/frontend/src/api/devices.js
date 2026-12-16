@@ -16,6 +16,10 @@ export function deleteDevice(id) {
   return http.delete(`/device/${id}`).then((res) => res.data)
 }
 
+export function detachDevice(id) {
+  return http.post(`/device/${id}/detach`).then((res) => res.data)
+}
+
 export function getDevice(id) {
   return http.get(`/device/${id}`).then((res) => res.data)
 }
