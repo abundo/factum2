@@ -56,7 +56,7 @@ const emit = defineEmits(['changed'])
 
 const toast = useToast()
 const authStore = useAuthStore()
-const { confirmDelete } = useConfirm()
+const { ask, confirmDelete } = useConfirm()
 const { load: loadInterfaceTypes, typeLabel } = useInterfaceTypes()
 
 const createSaving = ref(false)
@@ -370,10 +370,12 @@ async function detachFromNetbox() {
   if (!device.value) return
   const name = device.value.name || createForm.value.name
   if (
-    !(await confirmDelete(
-      `detach ${name} from NetBox`,
-      'Factum keeps the device. A later NetBox sync creates a second copy, because sync matches on the NetBox id.',
-    ))
+    !(await ask({
+      title: 'Detach',
+      message: `Detach ${name} from NetBox?`,
+      detail:
+        'Factum keeps the device. A later NetBox sync creates a second device, because sync matches on the NetBox id.',
+    }))
   ) {
     return
   }
