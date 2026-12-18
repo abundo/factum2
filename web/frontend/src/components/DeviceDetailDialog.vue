@@ -3,6 +3,7 @@ import { useToast } from '@nuxt/ui/composables'
 import { computed, onMounted, ref, watch } from 'vue'
 import {
   deleteDevice,
+  detachDevice,
   getDevice,
   getDeviceImpact,
   refreshDeviceInterfaces,
@@ -55,7 +56,7 @@ const emit = defineEmits(['changed'])
 
 const toast = useToast()
 const authStore = useAuthStore()
-const { confirmDelete } = useConfirm()
+const { ask, confirmDelete } = useConfirm()
 const { load: loadInterfaceTypes, typeLabel } = useInterfaceTypes()
 
 const createSaving = ref(false)
@@ -118,6 +119,11 @@ function emptyDeviceForm() {
     cf_monitor_grafana: false,
     cf_backup_oxidized: false,
     cf_alarm_interfaces: false,
+    cf_alarm_timeperiod: '',
+    cf_alarm_destination: '',
+    snmp_community: '',
+    netconf_port: 0,
+    config_context: '',
     optical_kind: 'none',
     create_in_netbox: false,
   }
@@ -292,6 +298,11 @@ function deviceWritePayload(form) {
     cf_monitor_grafana: !!form.cf_monitor_grafana,
     cf_backup_oxidized: !!form.cf_backup_oxidized,
     cf_alarm_interfaces: !!form.cf_alarm_interfaces,
+    cf_alarm_timeperiod: (form.cf_alarm_timeperiod || '').trim(),
+    cf_alarm_destination: (form.cf_alarm_destination || '').trim(),
+    snmp_community: (form.snmp_community || '').trim(),
+    netconf_port: Number(form.netconf_port) || 0,
+    config_context: configContextPayload(form.config_context),
     optical_kind: !form.optical_kind || form.optical_kind === 'none' ? '' : form.optical_kind,
     create_in_netbox: !!form.create_in_netbox,
   }
@@ -324,9 +335,64 @@ function fillFormFromDevice(d) {
     cf_monitor_grafana: !!d.cf_monitor_grafana,
     cf_backup_oxidized: !!d.cf_backup_oxidized,
     cf_alarm_interfaces: !!d.cf_alarm_interfaces,
+    cf_alarm_timeperiod: d.cf_alarm_timeperiod ?? '',
+    cf_alarm_destination: d.cf_alarm_destination ?? '',
+    snmp_community: d.snmp_community ?? '',
+    netconf_port: d.netconf_port || 0,
+    config_context: configContextText(d.config_context),
     optical_kind: d.optical_kind || 'none',
     create_in_netbox: authStore.netboxEnabled && !d.netbox_id && d.cf_source !== 'netbox',
   }
+}
+
+function configContextText(value) {
+  if (!value || (typeof value === 'object' && !Object.keys(value).length)) return ''
+  if (typeof value === 'string') return value
+  try {
+    return JSON.stringify(value, null, 2)
+  } catch {
+    return ''
+  }
+}
+
+function configContextPayload(text) {
+  const raw = (text || '').trim()
+  if (!raw) return {}
+  try {
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+async function detachFromNetbox() {
+  if (!device.value) return
+  const name = device.value.name || createForm.value.name
+  if (
+    !(await ask({
+      title: 'Detach',
+      message: `Detach ${name} from NetBox?`,
+      detail:
+        'Factum keeps the device. A later NetBox sync creates a second device, because sync matches on the NetBox id.',
+    }))
+  ) {
+    return
+  }
+  detachDevice(device.value.id)
+    .then((row) => {
+      device.value = row
+      fillFormFromDevice(row)
+      emit('changed')
+      toast.add({ color: 'success', title: 'Detached from NetBox' })
+    })
+    .catch((err) => {
+      toast.add({
+        color: 'error',
+        title: 'Detach failed',
+        description: err?.response?.data?.error,
+      })
+    })
 }
 
 function saveLocalDevice() {
@@ -1171,6 +1237,16 @@ onMounted(() => {
           <span class="font-bold whitespace-nowrap">NetBox</span>
           <UCheckbox v-model="createForm.create_in_netbox" label="Also create in NetBox" />
         </template>
+        <template v-if="inNetbox && authStore.canWrite">
+          <span class="font-bold whitespace-nowrap">NetBox</span>
+          <UButton
+            label="Detach"
+            variant="outline"
+            color="neutral"
+            size="sm"
+            @click="detachFromNetbox"
+          />
+        </template>
 
         <span class="font-bold whitespace-nowrap">Status</span>
         <div class="flex flex-wrap items-center gap-2">
@@ -1496,6 +1572,84 @@ onMounted(() => {
             <span>Interface alarms</span>
           </label>
         </div>
+
+        <label for="device-alarm-timeperiod" class="font-bold whitespace-nowrap">Alarm timeperiod</label>
+        <UInput
+          v-if="deviceForm"
+          id="device-alarm-timeperiod"
+          v-model="createForm.cf_alarm_timeperiod"
+          class="w-full"
+        />
+        <UInput
+          v-else
+          id="device-alarm-timeperiod"
+          :model-value="device.cf_alarm_timeperiod || ''"
+          disabled
+          class="w-full"
+        />
+
+        <label for="device-alarm-destination" class="font-bold whitespace-nowrap">Alarm destination</label>
+        <UInput
+          v-if="deviceForm"
+          id="device-alarm-destination"
+          v-model="createForm.cf_alarm_destination"
+          class="w-full"
+        />
+        <UInput
+          v-else
+          id="device-alarm-destination"
+          :model-value="device.cf_alarm_destination || ''"
+          disabled
+          class="w-full"
+        />
+
+        <label for="device-snmp" class="font-bold whitespace-nowrap">SNMP community</label>
+        <UInput
+          v-if="deviceForm"
+          id="device-snmp"
+          v-model="createForm.snmp_community"
+          class="w-full"
+        />
+        <UInput
+          v-else
+          id="device-snmp"
+          :model-value="device.snmp_community || ''"
+          disabled
+          class="w-full"
+        />
+
+        <label for="device-netconf" class="font-bold whitespace-nowrap">NETCONF port</label>
+        <UInput
+          v-if="deviceForm"
+          id="device-netconf"
+          v-model.number="createForm.netconf_port"
+          type="number"
+          class="w-full"
+        />
+        <UInput
+          v-else
+          id="device-netconf"
+          :model-value="device.netconf_port || 0"
+          disabled
+          class="w-full"
+        />
+
+        <label for="device-config-context" class="font-bold whitespace-nowrap self-start mt-1">Config context</label>
+        <UTextarea
+          v-if="deviceForm"
+          id="device-config-context"
+          v-model="createForm.config_context"
+          :rows="4"
+          class="w-full font-mono"
+        />
+        <UTextarea
+          v-else
+          id="device-config-context"
+          :model-value="configContextText(device.config_context)"
+          disabled
+          :rows="4"
+          class="w-full font-mono"
+        />
       </div>
     </template>
 

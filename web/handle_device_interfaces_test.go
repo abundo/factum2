@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	"github.com/abundo/factum2/internal/drivers"
-	"github.com/abundo/factum2/models"
 	"github.com/abundo/factum2/internal/netboxtool"
+	"github.com/abundo/factum2/models"
 )
 
 type fakeRefreshNetbox struct {
@@ -48,6 +48,37 @@ type refreshDriverStub struct {
 
 func (s *refreshDriverStub) GetInterfacesStatus() ([]*netboxtool.NBInterface, error) {
 	return s.ifaces, nil
+}
+
+func TestApplyLiveInterfaceRefreshSetsFactumParent(t *testing.T) {
+	db := newTestDB(t)
+	dev := models.Device{Name: "pe1", Platform: "eos"}
+	if err := db.Create(&dev).Error; err != nil {
+		t.Fatal(err)
+	}
+	parent := models.Interface{DeviceID: dev.ID, NetboxID: 10, Name: "Ethernet1", Type: "1000base-t"}
+	child := models.Interface{DeviceID: dev.ID, NetboxID: 11, Name: "Ethernet1.10", Type: "virtual"}
+	if err := db.Create(&parent).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&child).Error; err != nil {
+		t.Fatal(err)
+	}
+	dev.Interfaces = []models.Interface{parent, child}
+	live := []*netboxtool.NBInterface{
+		{Name: "Ethernet1", Description: ""},
+		{Name: "Ethernet1.10", Description: "", ParentID: 10},
+	}
+	if err := applyLiveInterfaceRefresh(db, &fakeRefreshNetbox{}, dev, live, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	var got models.Interface
+	if err := db.First(&got, child.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got.ParentID != 10 || got.ParentInterfaceID != parent.ID {
+		t.Fatalf("parent links = netbox %d factum %d", got.ParentID, got.ParentInterfaceID)
+	}
 }
 
 func TestApplyLiveInterfaceRefreshDeletesMissingSubinterface(t *testing.T) {

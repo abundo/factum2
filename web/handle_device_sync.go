@@ -35,6 +35,11 @@ type DeviceSyncConfigResponse struct {
 	// 1; an unset Settings.DeviceSyncWorkers is models.DefaultDeviceSyncWorkers.
 	Workers int                            `json:"workers"`
 	Auth    map[string]DeviceSyncAuthEntry `json:"auth"`
+	// NetboxEnabled is true when device-sync should open a NetBox client.
+	// A false flag or missing URL/token leaves it false.
+	NetboxEnabled bool `json:"netbox_enabled"`
+	// PrefixNamespace is where discovered prefixes are ensured. Empty skips that.
+	PrefixNamespace string `json:"prefix_namespace"`
 	// TemplateSLAs is every interface template that has an
 	// alarm_timeperiod default. Device-sync copies it onto an interface
 	// it creates. NetBox-synced templates are included: the SLA column
@@ -123,16 +128,18 @@ func (ctrl *Controller) ApiDeviceSyncConfig(c *echo.Context) error {
 	}
 
 	return c.JSON(http.StatusOK, DeviceSyncConfigResponse{
-		CommonConfig:   util.NewCommonConfig(settings),
-		VRFInGlobal:    splitLines(settings.DeviceSyncVRFInGlobal),
-		DeviceStates:   splitLines(settings.DeviceSyncDeviceStates),
-		DeviceIgnore:   splitLines(settings.DeviceSyncDeviceIgnore),
-		VlanGroupName:  settings.DeviceSyncVlanGroupName,
-		InventoryMaps:  cfgmgmt.InventoryMaps(types),
-		ServiceSources: serviceSourceList(settings.DeviceSyncServiceSources),
-		Workers:        models.DeviceSyncWorkerCount(settings.DeviceSyncWorkers),
-		Auth:           auth,
-		TemplateSLAs:   slas,
+		CommonConfig:    util.NewCommonConfig(settings),
+		VRFInGlobal:     splitLines(settings.DeviceSyncVRFInGlobal),
+		DeviceStates:    splitLines(settings.DeviceSyncDeviceStates),
+		DeviceIgnore:    splitLines(settings.DeviceSyncDeviceIgnore),
+		VlanGroupName:   settings.DeviceSyncVlanGroupName,
+		InventoryMaps:   cfgmgmt.InventoryMaps(types),
+		ServiceSources:  serviceSourceList(settings.DeviceSyncServiceSources),
+		Workers:         models.DeviceSyncWorkerCount(settings.DeviceSyncWorkers),
+		Auth:            auth,
+		TemplateSLAs:    slas,
+		NetboxEnabled:   netboxConfigured(settings),
+		PrefixNamespace: settings.DeviceSyncPrefixNamespace,
 	})
 }
 

@@ -13,9 +13,9 @@ import (
 	"github.com/abundo/factum2/internal/cfgmgmt"
 	"github.com/abundo/factum2/internal/drivers"
 	"github.com/abundo/factum2/internal/netbox"
+	"github.com/abundo/factum2/internal/netboxtool"
 	"github.com/abundo/factum2/internal/util"
 	"github.com/abundo/factum2/models"
-	"github.com/abundo/factum2/internal/netboxtool"
 	"github.com/labstack/echo/v5"
 	"gorm.io/gorm"
 )
@@ -397,6 +397,65 @@ func ifaceByName(device *models.Device, name string) *models.Interface {
 	return nil
 }
 
+// reconcileLocalServiceInterfaces creates the VLAN subinterface in Factum
+// and leaves Service.L2VPNNetboxID at 0. parent_id stays 0; the Factum
+// parent id is set.
+func (ctrl *Controller) reconcileLocalServiceInterfaces(ctx context.Context, eps []models.ServiceEndpoint) error {
+	ids := make([]uint, 0, len(eps))
+	for _, ep := range eps {
+		ids = append(ids, ep.DeviceID)
+	}
+	devices, err := fetchDevices(ctx, ctrl.DB, ids)
+	if err != nil {
+		return err
+	}
+	byID := map[uint]models.Device{}
+	for _, device := range devices {
+		byID[device.ID] = device
+	}
+	for _, ep := range eps {
+		vlan := cfgmgmt.VLANFromFields(ep.Fields)
+		if vlan <= 0 {
+			continue
+		}
+		device, ok := byID[ep.DeviceID]
+		if !ok {
+			return &elineHTTPError{http.StatusBadRequest, "endpoint device not found"}
+		}
+		ifc := ifaceOnDevice(&device, ep.InterfaceID)
+		if ifc == nil {
+			return &elineHTTPError{http.StatusBadRequest, "endpoint interface not found"}
+		}
+		name := fmt.Sprintf("%s.%d", ifc.Name, vlan)
+		var row models.Interface
+		err := ctrl.DB.Where("device_id = ? AND name = ?", device.ID, name).Take(&row).Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		row.DeviceID = device.ID
+		row.Name = name
+		row.Type = "virtual"
+		row.Enabled = true
+		row.ParentInterfaceID = ifc.ID
+		if row.ID == 0 {
+			row.NetboxID = 0
+			row.ParentID = 0
+			if err := ctrl.DB.Create(&row).Error; err != nil {
+				return err
+			}
+			continue
+		}
+		if err := ctrl.DB.Model(&row).Updates(map[string]any{
+			"type":                "virtual",
+			"enabled":             true,
+			"parent_interface_id": ifc.ID,
+		}).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // reconcileServiceNetbox upserts L2VPN/VRF + terminations when the definition
 // has a NetBox mapping and integration is active. Mutates eps fields in place
 // with stored netbox ids. Does not ReplaceEndpoints.
@@ -409,7 +468,7 @@ func (ctrl *Controller) reconcileServiceNetbox(ctx context.Context, svc *models.
 		return err
 	}
 	if !netboxConfigured(settings) {
-		return nil
+		return ctrl.reconcileLocalServiceInterfaces(ctx, eps)
 	}
 	if st.NetboxType == "" {
 		return nil
@@ -1047,7 +1106,7 @@ func (ctrl *Controller) removeServiceFromNetbox(service *models.Service) error {
 		return err
 	}
 	if !netboxConfigured(settings) {
-		return fmt.Errorf("netbox is not configured")
+		return nil
 	}
 	nb, err := ctrl.serviceNetbox(settings)
 	if err != nil {

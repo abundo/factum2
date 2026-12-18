@@ -51,17 +51,19 @@ func (c *syncCmd) Run() error {
 	// REST to factum2-web, not the co-located worker socket.
 	factumCfg := util.WithoutHubSocket(c.Config.Factum)
 
-	// nb is write-only now: reads come from factum (already
-	// synced from Netbox), see internal/device-sync's package
-	// doc comment.
-	nb, err := netbox.RemoteClient(&factumCfg)
-	if err != nil {
-		return err
-	}
 	factumClient := factum.NewFactumClient(&factumCfg)
 	cfg, err := devicesync.FetchRemoteConfig(&factumCfg)
 	if err != nil {
 		return err
+	}
+	// NetBox stays optional. A disabled integration still writes Factum.
+	var nb devicesync.NetboxAPI
+	if cfg.NetboxEnabled {
+		client, err := netbox.RemoteClient(&factumCfg)
+		if err != nil {
+			return err
+		}
+		nb = client
 	}
 
 	var reporter jobevent.Reporter = jobevent.NewConsoleReporter(os.Stdout)
@@ -75,6 +77,7 @@ func (c *syncCmd) Run() error {
 		// A --job run's stdout is JSON lines, not a place
 		// to put an interactive y/n prompt.
 		Unattended: c.Unattended || c.Job,
+		Inventory:  devicesync.NewFactumInventory(factumClient),
 	})
 }
 

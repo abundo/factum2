@@ -147,10 +147,18 @@ type Interface struct {
 	// ParentID is the Netbox ID of this interface's parent interface, 0 if
 	// none - mirrors netboxtool.NBInterface.ParentID.
 	ParentID uint `json:"parent_id"`
+	// ParentInterfaceID is the Factum id of that parent. 0 if none.
+	// Kept beside ParentID so a local subinterface can point at its
+	// parent when both NetBox ids are 0.
+	ParentInterfaceID uint `json:"parent_interface_id"`
 	// BridgeID is the Netbox ID of the bridge this interface is a member
 	// of, 0 if none. LagID is the Netbox ID of the LAG, 0 if none.
 	BridgeID uint `json:"bridge_id"`
 	LagID    uint `json:"lag_id"`
+	// BridgeInterfaceID and LagInterfaceID are the Factum ids for the
+	// same relationships. BridgeID and LagID stay NetBox ids.
+	BridgeInterfaceID uint `json:"bridge_interface_id"`
+	LagInterfaceID    uint `json:"lag_interface_id"`
 	// UntaggedVLAN/TaggedVLANs are VIDs (not Netbox IDs), mirroring
 	// netboxtool.NBInterface.UntaggedVLAN/TaggedVLANs. UntaggedVLAN is 0 if
 	// unset.
@@ -726,7 +734,18 @@ type DeviceCreateDTO struct {
 	CfMonitorGrafana  *bool    `json:"cf_monitor_grafana"`
 	CfBackupOxidized  *bool    `json:"cf_backup_oxidized"`
 	CfAlarmInterfaces *bool    `json:"cf_alarm_interfaces"`
-	OpticalKind       string   `json:"optical_kind"`
+	// Alarm timeperiod and destination are the device-level SLA fields.
+	// Empty leaves a blank. A linked save also pushes them as NetBox
+	// custom fields.
+	CfAlarmTimeperiod  string `json:"cf_alarm_timeperiod"`
+	CfAlarmDestination string `json:"cf_alarm_destination"`
+	// SNMPCommunity, NetconfPort, and ConfigContext are what destinations
+	// and Jet templates read. A linked save stores them here. The next
+	// NetBox sync rewrites them from the rendered config context.
+	SNMPCommunity string          `json:"snmp_community"`
+	NetconfPort   int             `json:"netconf_port"`
+	ConfigContext json.RawMessage `json:"config_context"`
+	OpticalKind   string          `json:"optical_kind"`
 	// CreateInNetbox also creates the device, its interfaces, and the
 	// addresses below in NetBox. On update it publishes a still-local device.
 	CreateInNetbox bool `json:"create_in_netbox"`

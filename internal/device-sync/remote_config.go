@@ -22,15 +22,17 @@ type remoteConfigAuthEntry struct {
 // remoteConfigResponse mirrors web.DeviceSyncConfigResponse.
 type remoteConfigResponse struct {
 	util.CommonConfig
-	VRFInGlobal    []string                         `json:"vrf_in_global"`
-	DeviceStates   []string                         `json:"device_states"`
-	DeviceIgnore   []string                         `json:"device_ignore"`
-	VlanGroupName  string                           `json:"vlan_group_name"`
-	InventoryMaps  map[string]string                `json:"inventory_maps"`
-	ServiceSources *[]string                        `json:"service_sources"`
-	Workers        int                              `json:"workers"`
-	Auth           map[string]remoteConfigAuthEntry `json:"auth"`
-	TemplateSLAs   []remoteTemplateSLA              `json:"template_slas"`
+	VRFInGlobal     []string                         `json:"vrf_in_global"`
+	DeviceStates    []string                         `json:"device_states"`
+	DeviceIgnore    []string                         `json:"device_ignore"`
+	VlanGroupName   string                           `json:"vlan_group_name"`
+	InventoryMaps   map[string]string                `json:"inventory_maps"`
+	ServiceSources  *[]string                        `json:"service_sources"`
+	Workers         int                              `json:"workers"`
+	Auth            map[string]remoteConfigAuthEntry `json:"auth"`
+	TemplateSLAs    []remoteTemplateSLA              `json:"template_slas"`
+	NetboxEnabled   bool                             `json:"netbox_enabled"`
+	PrefixNamespace string                           `json:"prefix_namespace"`
 }
 
 // remoteTemplateSLA mirrors web.DeviceSyncTemplateSLA.
@@ -64,15 +66,17 @@ func FetchRemoteConfig(factumConfig *util.ConfigFactum) (*util.ConfigDeviceSync,
 		})
 	}
 	return &util.ConfigDeviceSync{
-		CommonConfig:   remote.CommonConfig,
-		VRFInGlobal:    remote.VRFInGlobal,
-		DeviceStates:   remote.DeviceStates,
-		DeviceIgnore:   remote.DeviceIgnore,
-		VlanGroupName:  remote.VlanGroupName,
-		InventoryMaps:  remote.InventoryMaps,
-		ServiceSources: remote.ServiceSources,
-		Workers:        remote.Workers,
-		Auth:           auth,
-		TemplateSLAs:   slas,
+		CommonConfig:    remote.CommonConfig,
+		VRFInGlobal:     remote.VRFInGlobal,
+		DeviceStates:    remote.DeviceStates,
+		DeviceIgnore:    remote.DeviceIgnore,
+		VlanGroupName:   remote.VlanGroupName,
+		InventoryMaps:   remote.InventoryMaps,
+		ServiceSources:  remote.ServiceSources,
+		Workers:         remote.Workers,
+		Auth:            auth,
+		TemplateSLAs:    slas,
+		NetboxEnabled:   remote.NetboxEnabled,
+		PrefixNamespace: remote.PrefixNamespace,
 	}, nil
 }

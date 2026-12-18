@@ -119,6 +119,11 @@ func (factum *FactumClient) ForgetNetboxCable(netboxID uint) error {
 	return factum.doJSON(http.MethodDelete, path, nil, nil)
 }
 
+// PostJSON is an authenticated POST with a JSON body and no decoded response.
+func (factum *FactumClient) PostJSON(path string, body []byte) error {
+	return factum.doJSON(http.MethodPost, path, body, nil)
+}
+
 // ApplyOpticalInventory is PUT /api/optical/device/:id/inventory — persists
 // a driver's optical dump onto OpticalKind / OpticalPort / OpticalXConnect.
 func (factum *FactumClient) ApplyOpticalInventory(deviceID uint, inv optical.Inventory) (*optical.ApplyResult, error) {

@@ -282,6 +282,9 @@ func applyLiveInterfaceRefresh(db *gorm.DB, nb interfaceRefreshNetbox, device mo
 			return err
 		}
 	}
+	if err := linkRefreshParents(db, device.Interfaces, live); err != nil {
+		return err
+	}
 
 	// An empty live list is treated as a fetch/parse failure, not a
 	// device with no interfaces: pruning would wipe every stored row.
@@ -303,6 +306,49 @@ func applyLiveInterfaceRefresh(db *gorm.DB, nb interfaceRefreshNetbox, device mo
 		}
 		if err := netbox.DeleteFactumInterface(db, iface.ID); err != nil {
 			return fmt.Errorf("failed to delete factum interface %s: %w", iface.Name, err)
+		}
+	}
+	return nil
+}
+
+// linkRefreshParents sets the Factum parent, bridge, and LAG ids when the
+// live NetBox id points at a sibling interface. It also stores that NetBox
+// id. A zero id leaves the existing link alone.
+func linkRefreshParents(db *gorm.DB, stored []models.Interface, live []*netboxtool.NBInterface) error {
+	byName := map[string]models.Interface{}
+	byNetbox := map[uint]uint{}
+	for _, iface := range stored {
+		byName[iface.Name] = iface
+		if iface.NetboxID != 0 {
+			byNetbox[iface.NetboxID] = iface.ID
+		}
+	}
+	for _, devIface := range live {
+		if devIface == nil || devIface.Name == "" {
+			continue
+		}
+		iface, ok := byName[devIface.Name]
+		if !ok {
+			continue
+		}
+		updates := map[string]any{}
+		setLink := func(column, factumColumn string, netboxID uint) {
+			if netboxID == 0 {
+				return
+			}
+			updates[column] = netboxID
+			if id := byNetbox[netboxID]; id != 0 {
+				updates[factumColumn] = id
+			}
+		}
+		setLink("parent_id", "parent_interface_id", devIface.ParentID)
+		setLink("bridge_id", "bridge_interface_id", devIface.BridgeID)
+		setLink("lag_id", "lag_interface_id", devIface.LagID)
+		if len(updates) == 0 {
+			continue
+		}
+		if err := db.Model(&models.Interface{}).Where("id = ?", iface.ID).Updates(updates).Error; err != nil {
+			return err
 		}
 	}
 	return nil

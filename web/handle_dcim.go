@@ -15,6 +15,7 @@ import (
 	"github.com/abundo/factum2/internal/ipam"
 	"github.com/abundo/factum2/internal/netboxtool"
 	"github.com/abundo/factum2/internal/optical"
+	"github.com/abundo/factum2/internal/util"
 	"github.com/abundo/factum2/models"
 	"github.com/labstack/echo/v5"
 	"gorm.io/gorm"
@@ -554,6 +555,14 @@ func applyDeviceWrite(db *gorm.DB, device *models.Device, dto models.DeviceCreat
 	applyOptionalBool(&device.CfMonitorGrafana, dto.CfMonitorGrafana)
 	applyOptionalBool(&device.CfBackupOxidized, dto.CfBackupOxidized)
 	applyOptionalBool(&device.CfAlarmInterfaces, dto.CfAlarmInterfaces)
+	device.CfAlarmTimeperiod = strings.TrimSpace(dto.CfAlarmTimeperiod)
+	device.CfAlarmDestination = strings.TrimSpace(dto.CfAlarmDestination)
+	device.SNMPCommunity = strings.TrimSpace(dto.SNMPCommunity)
+	if dto.NetconfPort < 0 || dto.NetconfPort > 65535 {
+		return echo.NewHTTPError(http.StatusBadRequest, "netconf_port must be 0 through 65535")
+	}
+	device.NetconfPort = dto.NetconfPort
+	device.ConfigContext = models.NormalizeConfigContext(dto.ConfigContext)
 	device.OpticalKind = kind
 	platformID := dto.PlatformID
 	if platformID == 0 {
@@ -728,8 +737,12 @@ func (ctrl *Controller) ApiDeviceUpdate(c *echo.Context) error {
 		return c.JSON(http.StatusBadRequest, map[string]any{"error": err.Error()})
 	}
 	publish := dto.CreateInNetbox && isLocalDevice(existing)
+	settings, err := util.GetOrCreateSettings(ctrl.DB)
+	if err != nil {
+		return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
+	}
 	var nb *netboxtool.NetboxClient
-	if !isLocalDevice(existing) || publish {
+	if netboxConfigured(settings) && (!isLocalDevice(existing) || publish) {
 		nb, err = ctrl.requireConfiguredNetbox("NetBox is not configured; NetBox devices cannot be changed here")
 		if err != nil {
 			return httpErrorJSON(c, err)
@@ -738,7 +751,7 @@ func (ctrl *Controller) ApiDeviceUpdate(c *echo.Context) error {
 	if err := applyDeviceWrite(ctrl.DB, &existing, dto); err != nil {
 		return httpErrorJSON(c, err)
 	}
-	if !isLocalDevice(existing) {
+	if nb != nil && !isLocalDevice(existing) {
 		if err := pushDeviceUpdate(ctrl.DB, nb, &existing); err != nil {
 			return httpErrorJSON(c, err)
 		}

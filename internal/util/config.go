@@ -234,6 +234,12 @@ type ConfigDeviceSync struct {
 	// interface templates. Device-sync writes it when it creates the
 	// matching interface. Empty means no default.
 	TemplateSLAs []TemplateSLA
+	// NetboxEnabled is true when device-sync should also write NetBox.
+	// False skips the NetBox client. Factum is still updated.
+	NetboxEnabled bool
+	// PrefixNamespace is the IPAM namespace discovered prefixes are
+	// ensured in. Empty skips that ensure.
+	PrefixNamespace string
 }
 
 // TemplateSLA is one interface template's alarm_timeperiod default.
