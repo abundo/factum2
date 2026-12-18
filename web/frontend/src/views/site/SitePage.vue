@@ -41,7 +41,6 @@ useUnsaved(pageDirty)
 const menu = ref({ open: false, x: 0, y: 0, node: null })
 
 const canWrite = computed(() => authStore.canWrite)
-const isLocal = computed(() => selected.value && selected.value.source !== 'netbox')
 const canSave = computed(() => canWrite.value && !!selected.value)
 const parentInNetbox = computed(() => {
   const id = form.value.parent_id

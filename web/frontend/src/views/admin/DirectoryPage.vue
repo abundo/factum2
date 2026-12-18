@@ -247,7 +247,7 @@ function toastOk(description) {
 
 function payload(node) {
   if (!node) return null
-  return { key: node.key, title: node.title, type: node.type, ...(node.data ?? {}) }
+  return { key: node.key, title: node.title, type: node.type, ...node.data }
 }
 
 function ouOf(kind, id) {
@@ -833,7 +833,9 @@ function syncServerRoots() {
       open.set(child.data.server_id, !!child.expanded)
     }
   }
-  for (const child of [...(tree.root.children ?? [])]) {
+  // Copy first. remove() splices tree.root.children, so iterating the live
+  // list would skip the next server after each deletion.
+  for (const child of (tree.root.children ?? []).slice()) {
     if (child.data?.kind === 'server') child.remove()
   }
   if (servers.value.length) tree.root.addChildren(servers.value.map(serverBranch))
