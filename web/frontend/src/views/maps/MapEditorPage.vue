@@ -577,7 +577,7 @@ function reorderSelection(dir) {
   const rest = order.filter((id) => !selected.has(id))
   if (!block.length) return
 
-  let insertAt = 0
+  let insertAt
   if (dir === 'top') {
     insertAt = rest.length
   } else if (dir === 'bottom') {
@@ -932,10 +932,6 @@ function dialogPorts(device) {
       }
       return { ...iface, disabled, connectedText }
     })
-}
-
-function pickedId(deviceId) {
-  return Number(deviceId) === Number(createFromDevice.value?.id) ? pickA.value : pickB.value
 }
 
 function chooseIface(deviceId, iface) {
