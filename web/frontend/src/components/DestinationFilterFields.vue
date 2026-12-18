@@ -1,6 +1,6 @@
 <script setup>
+const settings = defineModel('settings', { type: Object, required: true })
 const props = defineProps({
-  settings: { type: Object, required: true },
   prefix: { type: String, required: true },
 })
 
