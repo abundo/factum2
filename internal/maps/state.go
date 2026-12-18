@@ -609,6 +609,9 @@ func queryNodeIcinga(
 	var names []string
 	nodeByHost := map[string][]string{}
 	for _, n := range doc.Nodes {
+		if !isDeviceNode(n) {
+			continue
+		}
 		devID := deviceIDOf(n)
 		dev, ok := deviceByID[devID]
 		if !ok {
@@ -806,6 +809,9 @@ func queryNodeNativeChecks(
 
 func ensureNodes(doc Document, nodes map[string]NodeState, deviceByID map[uint]models.Device) {
 	for _, n := range doc.Nodes {
+		if !isDeviceNode(n) {
+			continue
+		}
 		ns, ok := nodes[n.ID]
 		if !ok {
 			ns = NodeState{}
@@ -824,7 +830,14 @@ func ensureNodes(doc Document, nodes map[string]NodeState, deviceByID map[uint]m
 	}
 }
 
+func isDeviceNode(n Node) bool {
+	return n.Kind == "" || n.Kind == "device"
+}
+
 func deviceIDOf(n Node) uint {
+	if !isDeviceNode(n) {
+		return 0
+	}
 	if n.Resource != nil && n.Resource.Kind == "device" && n.Resource.ID != 0 {
 		return n.Resource.ID
 	}

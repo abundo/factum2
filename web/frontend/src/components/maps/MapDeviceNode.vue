@@ -178,8 +178,8 @@ function portDeleteStyle(port) {
   return { left: `${o * 100}%`, top: '12px', transform: 'translateX(-50%)' }
 }
 
-function patch(dataPatch, stylePatch = null) {
-  editor?.patchNode?.(nodeId, dataPatch, stylePatch)
+function patch(dataPatch, stylePatch = null, positionPatch = null) {
+  editor?.patchNode?.(nodeId, dataPatch, stylePatch, positionPatch)
 }
 
 function addPort(side) {
@@ -266,7 +266,8 @@ function startPortDrag(port, ev) {
   target.addEventListener('pointercancel', onUp)
 }
 
-function startResize(ev) {
+/** edge: n|s|e|w|ne|nw|se|sw */
+function startResize(edge, ev) {
   if (!editing.value) return
   ev.stopPropagation()
   ev.preventDefault()
@@ -274,10 +275,41 @@ function startResize(ev) {
   const startY = ev.clientY
   const startW = width.value
   const startH = height.value
+  const node = editor?.getNode?.(nodeId)
+  const startPos = {
+    x: node?.position?.x ?? 0,
+    y: node?.position?.y ?? 0,
+  }
+  const fromW = edge.includes('w')
+  const fromE = edge.includes('e')
+  const fromN = edge.includes('n')
+  const fromS = edge.includes('s')
   const onMove = (e) => {
-    const nextW = Math.min(800, Math.max(80, startW + (e.clientX - startX)))
-    const nextH = Math.min(600, Math.max(48, startH + (e.clientY - startY)))
-    patch({ width: nextW, height: nextH }, { width: `${nextW}px`, height: `${nextH}px` })
+    const dx = e.clientX - startX
+    const dy = e.clientY - startY
+    let nextW = startW
+    let nextH = startH
+    let nextX = startPos.x
+    let nextY = startPos.y
+    if (fromE) nextW = startW + dx
+    if (fromW) {
+      nextW = startW - dx
+      nextX = startPos.x + dx
+    }
+    if (fromS) nextH = startH + dy
+    if (fromN) {
+      nextH = startH - dy
+      nextY = startPos.y + dy
+    }
+    nextW = Math.min(800, Math.max(80, nextW))
+    nextH = Math.min(600, Math.max(48, nextH))
+    if (fromW) nextX = startPos.x + (startW - nextW)
+    if (fromN) nextY = startPos.y + (startH - nextH)
+    patch(
+      { width: nextW, height: nextH },
+      { width: `${nextW}px`, height: `${nextH}px` },
+      { x: nextX, y: nextY },
+    )
   }
   const onUp = () => {
     window.removeEventListener('pointermove', onMove)
@@ -288,14 +320,14 @@ function startResize(ev) {
   window.addEventListener('pointerup', onUp)
 }
 
-function onSelect() {
-  editor?.selectNode?.(nodeId)
+function onSelect(ev) {
+  editor?.selectNode?.(nodeId, ev)
 }
 
 function onDeleteDevice(ev) {
   ev?.stopPropagation?.()
   ev?.preventDefault?.()
-  editor?.selectNode?.(nodeId)
+  editor?.selectNode?.(nodeId, ev)
   editor?.deleteDevice?.()
 }
 </script>
@@ -305,7 +337,7 @@ function onDeleteDevice(ev) {
     class="relative rounded border bg-default px-3 py-2 text-sm shadow-sm cursor-grab active:cursor-grabbing box-border"
     :class="[borderClass, selected ? 'ring-2 ring-primary/50' : '']"
     :style="cardStyle"
-    @click.stop="onSelect"
+    @click.stop="onSelect($event)"
   >
     <Handle
       id="left"
@@ -465,10 +497,46 @@ function onDeleteDevice(ev) {
         ×
       </button>
 
+      <!-- Edge / corner resize (inside border so they don't clash with + port buttons). -->
       <div
-        class="nodrag nopan absolute bottom-0 right-0 z-40 size-3.5 cursor-se-resize rounded-sm bg-primary/50 hover:bg-primary/80"
-        title="Drag to resize device"
-        @pointerdown.stop="startResize"
+        class="nodrag nopan absolute left-3 right-3 top-0 z-40 h-1.5 cursor-ns-resize rounded-sm bg-primary/40 hover:bg-primary/70"
+        title="Resize top"
+        @pointerdown.stop="startResize('n', $event)"
+      />
+      <div
+        class="nodrag nopan absolute bottom-0 left-3 right-3 z-40 h-1.5 cursor-ns-resize rounded-sm bg-primary/40 hover:bg-primary/70"
+        title="Resize bottom"
+        @pointerdown.stop="startResize('s', $event)"
+      />
+      <div
+        class="nodrag nopan absolute top-3 bottom-3 left-0 z-40 w-1.5 cursor-ew-resize rounded-sm bg-primary/40 hover:bg-primary/70"
+        title="Resize left"
+        @pointerdown.stop="startResize('w', $event)"
+      />
+      <div
+        class="nodrag nopan absolute top-3 bottom-3 right-0 z-40 w-1.5 cursor-ew-resize rounded-sm bg-primary/40 hover:bg-primary/70"
+        title="Resize right"
+        @pointerdown.stop="startResize('e', $event)"
+      />
+      <div
+        class="nodrag nopan absolute left-0 top-0 z-40 size-2.5 cursor-nwse-resize rounded-sm bg-primary/70"
+        title="Resize top-left"
+        @pointerdown.stop="startResize('nw', $event)"
+      />
+      <div
+        class="nodrag nopan absolute right-0 top-0 z-40 size-2.5 cursor-nesw-resize rounded-sm bg-primary/70"
+        title="Resize top-right"
+        @pointerdown.stop="startResize('ne', $event)"
+      />
+      <div
+        class="nodrag nopan absolute bottom-0 left-0 z-40 size-2.5 cursor-nesw-resize rounded-sm bg-primary/70"
+        title="Resize bottom-left"
+        @pointerdown.stop="startResize('sw', $event)"
+      />
+      <div
+        class="nodrag nopan absolute bottom-0 right-0 z-40 size-2.5 cursor-nwse-resize rounded-sm bg-primary/70"
+        title="Resize bottom-right"
+        @pointerdown.stop="startResize('se', $event)"
       />
     </template>
   </div>

@@ -26,9 +26,15 @@ type Node struct {
 	ID       string     `json:"id"`
 	Kind     string     `json:"kind"`
 	Resource *Resource  `json:"resource,omitempty"`
-	Position Position   `json:"position"`
-	Label    string     `json:"label,omitempty"`
-	Data     NodeData   `json:"data,omitempty"`
+	// Position is canvas coords, or relative to ParentID when set (Vue Flow parentNode).
+	Position Position `json:"position"`
+	Label    string   `json:"label,omitempty"`
+	// ParentID nests this node under a shape so moving the shape moves children.
+	// Parent must be kind=shape; empty means top-level. Position is then relative.
+	ParentID string `json:"parentId,omitempty"`
+	// ZIndex is paint order (higher draws above). Omitted/0 is fine for legacy docs.
+	ZIndex int      `json:"zIndex,omitempty"`
+	Data   NodeData `json:"data,omitempty"`
 }
 
 type NodeData struct {
@@ -38,13 +44,20 @@ type NodeData struct {
 	Width       float64    `json:"width,omitempty"`
 	Height      float64    `json:"height,omitempty"`
 	Ports       []NodePort `json:"ports,omitempty"`
-	// FillColor is the device card background (CSS color).
+	// Shape is the geometry for kind=shape nodes: rectangle | square |
+	// rounded | circle | ellipse | diamond. Empty on device nodes.
+	Shape string `json:"shape,omitempty"`
+	// FillColor is the device/shape fill (CSS color).
 	FillColor string `json:"fillColor,omitempty"`
-	// StrokeColor is the device border color (CSS color).
+	// FillOpacity is 0..1 for shape fills (omit = opaque / default).
+	FillOpacity *float64 `json:"fillOpacity,omitempty"`
+	// StrokeColor is the border color (CSS color).
 	StrokeColor string `json:"strokeColor,omitempty"`
-	// StrokeStyle: solid | dotted (device border).
+	// StrokeStyle: solid | dotted (border).
 	StrokeStyle string `json:"strokeStyle,omitempty"`
-	// Label typography (device name text).
+	// StrokeWidth is the shape border width in px (omit = default).
+	StrokeWidth float64 `json:"strokeWidth,omitempty"`
+	// Label typography (device name / shape label text).
 	FontFamily  string  `json:"fontFamily,omitempty"`
 	FontSize    float64 `json:"fontSize,omitempty"`
 	FontBold    bool    `json:"fontBold,omitempty"`
@@ -156,6 +169,7 @@ func normalizeDocument(doc *Document, fallbackName string) error {
 		doc.Edges = []Edge{}
 	}
 	seenNodes := map[string]struct{}{}
+	nodeKind := map[string]string{}
 	for i := range doc.Nodes {
 		n := &doc.Nodes[i]
 		n.ID = strings.TrimSpace(n.ID)
@@ -166,21 +180,50 @@ func normalizeDocument(doc *Document, fallbackName string) error {
 			return errf(http.StatusBadRequest, ReasonInvalid, "duplicate node id %q", n.ID)
 		}
 		seenNodes[n.ID] = struct{}{}
+		n.Kind = strings.TrimSpace(n.Kind)
 		if n.Kind == "" {
 			n.Kind = "device"
 		}
+		switch n.Kind {
+		case "device", "shape":
+		default:
+			return errf(http.StatusBadRequest, ReasonInvalid, "node %q kind must be device|shape", n.ID)
+		}
+		nodeKind[n.ID] = n.Kind
 		if !finiteFloat(n.Position.X) || !finiteFloat(n.Position.Y) {
 			return errf(http.StatusBadRequest, ReasonInvalid, "node %q coordinates must be finite", n.ID)
 		}
-		if n.Resource != nil {
-			n.Resource.Kind = strings.TrimSpace(n.Resource.Kind)
-			if n.Resource.Kind == "" || n.Resource.ID == 0 {
-				return errf(http.StatusBadRequest, ReasonInvalid, "node %q resource kind and id are required", n.ID)
+		if n.ZIndex < -100000 || n.ZIndex > 100000 {
+			return errf(http.StatusBadRequest, ReasonInvalid, "node %q zIndex out of range", n.ID)
+		}
+		if n.Kind == "shape" {
+			// Shapes are decorative grouping only — no inventory binding.
+			n.Resource = nil
+			n.Data.DeviceID = 0
+			n.Data.DeviceName = ""
+			n.Data.InterfaceID = 0
+			n.Data.Ports = nil
+			if err := normalizeShapeData(&n.Data, n.ID); err != nil {
+				return err
+			}
+		} else {
+			if n.Resource != nil {
+				n.Resource.Kind = strings.TrimSpace(n.Resource.Kind)
+				if n.Resource.Kind == "" || n.Resource.ID == 0 {
+					return errf(http.StatusBadRequest, ReasonInvalid, "node %q resource kind and id are required", n.ID)
+				}
+			}
+			n.Data.Shape = ""
+			n.Data.FillOpacity = nil
+			n.Data.StrokeWidth = 0
+			if err := normalizeNodeLayout(&n.Data, n.ID); err != nil {
+				return err
 			}
 		}
-		if err := normalizeNodeLayout(&n.Data, n.ID); err != nil {
-			return err
-		}
+		n.ParentID = strings.TrimSpace(n.ParentID)
+	}
+	if err := normalizeNodeParents(doc.Nodes, nodeKind); err != nil {
+		return err
 	}
 	seenEdges := map[string]struct{}{}
 	for i := range doc.Edges {
@@ -203,6 +246,9 @@ func normalizeDocument(doc *Document, fallbackName string) error {
 		}
 		if _, ok := seenNodes[e.Target]; !ok {
 			return errf(http.StatusBadRequest, ReasonInvalid, "edge %q target %q is unknown", e.ID, e.Target)
+		}
+		if nodeKind[e.Source] != "device" || nodeKind[e.Target] != "device" {
+			return errf(http.StatusBadRequest, ReasonInvalid, "edge %q must connect device nodes", e.ID)
 		}
 		if e.Kind == "" {
 			e.Kind = "bidirectional-link"
@@ -235,6 +281,90 @@ func validateMetricBinding(edgeID, side string, b *MetricBinding) error {
 		return errf(http.StatusBadRequest, ReasonInvalid, "edge %q %s.resourceId is required", edgeID, side)
 	}
 	b.Metric = strings.TrimSpace(b.Metric)
+	return nil
+}
+
+// normalizeNodeParents validates parentId: parent must exist, be a shape, and
+// nesting must be acyclic.
+func normalizeNodeParents(nodes []Node, nodeKind map[string]string) error {
+	parentOf := map[string]string{}
+	for i := range nodes {
+		n := &nodes[i]
+		if n.ParentID == "" {
+			continue
+		}
+		if n.ParentID == n.ID {
+			return errf(http.StatusBadRequest, ReasonInvalid, "node %q cannot parent itself", n.ID)
+		}
+		pk, ok := nodeKind[n.ParentID]
+		if !ok {
+			return errf(http.StatusBadRequest, ReasonInvalid, "node %q parentId %q is unknown", n.ID, n.ParentID)
+		}
+		if pk != "shape" {
+			return errf(http.StatusBadRequest, ReasonInvalid, "node %q parentId must reference a shape", n.ID)
+		}
+		parentOf[n.ID] = n.ParentID
+	}
+	for id := range parentOf {
+		seen := map[string]struct{}{}
+		cur := id
+		for cur != "" {
+			if _, ok := seen[cur]; ok {
+				return errf(http.StatusBadRequest, ReasonInvalid, "node %q parentId cycle", id)
+			}
+			seen[cur] = struct{}{}
+			cur = parentOf[cur]
+		}
+	}
+	return nil
+}
+
+func normalizeShapeData(data *NodeData, nodeID string) error {
+	if data == nil {
+		return errf(http.StatusBadRequest, ReasonInvalid, "node %q shape data is required", nodeID)
+	}
+	data.Shape = strings.ToLower(strings.TrimSpace(data.Shape))
+	switch data.Shape {
+	case "rectangle", "square", "rounded", "circle", "ellipse", "diamond":
+	case "":
+		data.Shape = "rectangle"
+	default:
+		return errf(http.StatusBadRequest, ReasonInvalid, "node %q shape must be rectangle|square|rounded|circle|ellipse|diamond", nodeID)
+	}
+	if data.Width == 0 {
+		data.Width = 240
+	}
+	if data.Height == 0 {
+		data.Height = 160
+	}
+	if !finiteFloat(data.Width) || data.Width < 40 || data.Width > 2000 {
+		return errf(http.StatusBadRequest, ReasonInvalid, "node %q width must be between 40 and 2000", nodeID)
+	}
+	if !finiteFloat(data.Height) || data.Height < 40 || data.Height > 2000 {
+		return errf(http.StatusBadRequest, ReasonInvalid, "node %q height must be between 40 and 2000", nodeID)
+	}
+	if data.Shape == "square" || data.Shape == "circle" {
+		side := data.Width
+		if data.Height > side {
+			side = data.Height
+		}
+		data.Width = side
+		data.Height = side
+	}
+	if data.StrokeStyle != "" && data.StrokeStyle != "solid" && data.StrokeStyle != "dotted" {
+		return errf(http.StatusBadRequest, ReasonInvalid, "node %q strokeStyle must be solid|dotted", nodeID)
+	}
+	if data.StrokeWidth != 0 {
+		if !finiteFloat(data.StrokeWidth) || data.StrokeWidth < 1 || data.StrokeWidth > 24 {
+			return errf(http.StatusBadRequest, ReasonInvalid, "node %q strokeWidth must be between 1 and 24", nodeID)
+		}
+	}
+	if data.FillOpacity != nil {
+		o := *data.FillOpacity
+		if !finiteFloat(o) || o < 0 || o > 1 {
+			return errf(http.StatusBadRequest, ReasonInvalid, "node %q fillOpacity must be between 0 and 1", nodeID)
+		}
+	}
 	return nil
 }
 

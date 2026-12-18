@@ -165,3 +165,153 @@ func TestViewerStyleListDoesNotRequireOwner(t *testing.T) {
 		t.Fatalf("list = %d", len(rows))
 	}
 }
+
+func TestSaveShapeNodes(t *testing.T) {
+	db := newTestDB(t)
+	created, err := Create(db, 3, CreateInput{Name: "Groups"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	opacity := 0.3
+	doc := EmptyDocument("Groups")
+	doc.Nodes = []Node{
+		{
+			ID:       "shape-1",
+			Kind:     "shape",
+			Position: Position{X: 5, Y: 5},
+			Label:    "Core",
+			Data: NodeData{
+				Shape:       "rounded",
+				Width:       320,
+				Height:      200,
+				FillColor:   "#38bdf8",
+				FillOpacity: &opacity,
+				StrokeColor: "#0284c7",
+			},
+		},
+		{
+			ID:       "shape-2",
+			Kind:     "shape",
+			Position: Position{X: 40, Y: 40},
+			Data:     NodeData{Shape: "circle", Width: 120, Height: 100},
+		},
+		{
+			ID:       "n1",
+			Kind:     "device",
+			Resource: &Resource{Kind: "device", ID: 9},
+			Position: Position{X: 80, Y: 80},
+			Data:     NodeData{DeviceID: 9, DeviceName: "r1"},
+		},
+	}
+
+	saved, err := Save(db, created.ID, 3, SaveInput{Revision: 1, Name: "Groups", Document: doc})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(saved.Document.Nodes) != 3 {
+		t.Fatalf("nodes = %d", len(saved.Document.Nodes))
+	}
+	var shape, circle, device *Node
+	for i := range saved.Document.Nodes {
+		n := &saved.Document.Nodes[i]
+		switch n.ID {
+		case "shape-1":
+			shape = n
+		case "shape-2":
+			circle = n
+		case "n1":
+			device = n
+		}
+	}
+	if shape == nil || shape.Kind != "shape" || shape.Data.Shape != "rounded" || shape.Resource != nil {
+		t.Fatalf("shape-1 %+v", shape)
+	}
+	if shape.Data.FillOpacity == nil || *shape.Data.FillOpacity != 0.3 {
+		t.Fatalf("opacity %+v", shape.Data.FillOpacity)
+	}
+	if circle == nil || circle.Data.Shape != "circle" || circle.Data.Width != circle.Data.Height {
+		t.Fatalf("circle forced square size %+v", circle)
+	}
+	if device == nil || device.Kind != "device" {
+		t.Fatalf("device %+v", device)
+	}
+
+	var bindings []models.MapBinding
+	if err := db.Where("map_id = ? AND revision = ?", created.ID, saved.CurrentRevision).Find(&bindings).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(bindings) != 1 || bindings[0].VisualObjectID != "n1" {
+		t.Fatalf("bindings should be device-only: %+v", bindings)
+	}
+
+	bad := EmptyDocument("Groups")
+	bad.Nodes = []Node{
+		{ID: "shape-1", Kind: "shape", Position: Position{}, Data: NodeData{Shape: "rectangle", Width: 100, Height: 100}},
+		{ID: "n1", Kind: "device", Resource: &Resource{Kind: "device", ID: 1}, Position: Position{X: 1}, Data: NodeData{DeviceID: 1}},
+	}
+	bad.Edges = []Edge{{ID: "e1", Source: "shape-1", Target: "n1", Kind: "bidirectional-link"}}
+	_, err = Save(db, created.ID, 3, SaveInput{Revision: saved.CurrentRevision, Document: bad})
+	if err == nil || !Is(err, ReasonInvalid) {
+		t.Fatalf("expected invalid edge to shape, got %v", err)
+	}
+}
+
+func TestSaveNodeParentID(t *testing.T) {
+	db := newTestDB(t)
+	created, err := Create(db, 3, CreateInput{Name: "City groups"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := EmptyDocument("City groups")
+	doc.Nodes = []Node{
+		{
+			ID:       "city",
+			Kind:     "shape",
+			Position: Position{X: 10, Y: 20},
+			Label:    "Stockholm",
+			Data:     NodeData{Shape: "rectangle", Width: 400, Height: 300},
+		},
+		{
+			ID:       "n1",
+			Kind:     "device",
+			ParentID: "city",
+			Resource: &Resource{Kind: "device", ID: 1},
+			Position: Position{X: 40, Y: 50},
+			Data:     NodeData{DeviceID: 1, DeviceName: "r1"},
+		},
+	}
+	saved, err := Save(db, created.ID, 3, SaveInput{Revision: 1, Name: "City groups", Document: doc})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var child *Node
+	for i := range saved.Document.Nodes {
+		if saved.Document.Nodes[i].ID == "n1" {
+			child = &saved.Document.Nodes[i]
+			break
+		}
+	}
+	if child == nil || child.ParentID != "city" {
+		t.Fatalf("expected parentId=city, got %+v", child)
+	}
+
+	cycle := EmptyDocument("City groups")
+	cycle.Nodes = []Node{
+		{ID: "a", Kind: "shape", ParentID: "b", Position: Position{}, Data: NodeData{Shape: "rectangle", Width: 100, Height: 100}},
+		{ID: "b", Kind: "shape", ParentID: "a", Position: Position{}, Data: NodeData{Shape: "rectangle", Width: 100, Height: 100}},
+	}
+	_, err = Save(db, created.ID, 3, SaveInput{Revision: saved.CurrentRevision, Document: cycle})
+	if err == nil || !Is(err, ReasonInvalid) {
+		t.Fatalf("expected cycle rejected, got %v", err)
+	}
+
+	badParent := EmptyDocument("City groups")
+	badParent.Nodes = []Node{
+		{ID: "n1", Kind: "device", Resource: &Resource{Kind: "device", ID: 1}, Position: Position{}, Data: NodeData{DeviceID: 1}},
+		{ID: "n2", Kind: "device", ParentID: "n1", Resource: &Resource{Kind: "device", ID: 2}, Position: Position{}, Data: NodeData{DeviceID: 2}},
+	}
+	_, err = Save(db, created.ID, 3, SaveInput{Revision: saved.CurrentRevision, Document: badParent})
+	if err == nil || !Is(err, ReasonInvalid) {
+		t.Fatalf("expected non-shape parent rejected, got %v", err)
+	}
+}
