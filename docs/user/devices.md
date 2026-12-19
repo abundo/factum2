@@ -85,7 +85,11 @@ Manufacturers, device types, platforms, and interface types are one catalog.
 - Creating a local device copies those templates onto it.
 - Adding a template also adds the port to existing local devices of that type that do not already have that name.
 
-Local devices can be edited and deleted from the device dialog. NetBox-synced devices are read-only here.
+Local devices can be edited and deleted from the device dialog. A writer can also edit a NetBox device; the save is pushed to NetBox.
+
+The device dialog shows the fields that apply to that row. A physical device shows serial, asset tag, airflow, rack, and images. A virtual machine shows cluster, host, vCPUs, memory, and disk. Shared fields such as description, tenant, serial, and comments stay on every row.
+
+Journals are notes on the device. Image attachments and device-type elevation pictures are served through Factum.
 
 ## Device list
 
@@ -114,7 +118,7 @@ Device login uses **Admin → Device sync** credentials: a per-device row, or `d
 
 **Racks**, **Floor plans**, and **Connections** are the room drawings. See [Datacenter](datacenter.md).
 
-**Organization → Sites** is the site tree, when Organization is on. NetBox regions, sites, and locations import as nested sites. Factum sites you add are not pushed to NetBox.
+**Organization → Sites** is the site tree, when Organization is on. NetBox regions, sites, and locations import as nested sites, with status, facility, time zone, addresses, tenant, ASNs, and comments. Factum sites you add are not pushed to NetBox unless you ask.
 
 **Assign locations** pins a device and writes the coordinates to NetBox.
 

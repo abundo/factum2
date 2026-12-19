@@ -502,6 +502,38 @@ func applyDeviceWrite(db *gorm.DB, device *models.Device, dto models.DeviceCreat
 	}
 	device.Name = name
 	device.Comments = strings.TrimSpace(dto.Comments)
+	device.Description = strings.TrimSpace(dto.Description)
+	device.Tenant = strings.TrimSpace(dto.Tenant)
+	device.Serial = strings.TrimSpace(dto.Serial)
+	if device.VM {
+		device.AssetTag = ""
+		device.Airflow = ""
+		device.ClusterName = strings.TrimSpace(dto.ClusterName)
+		device.ClusterType = strings.TrimSpace(dto.ClusterType)
+		device.ClusterGroup = strings.TrimSpace(dto.ClusterGroup)
+		device.HostDeviceID = dto.HostDeviceID
+		device.HostName = ""
+		if dto.HostDeviceID != 0 {
+			var host models.Device
+			if err := db.Select("id", "name", "vm").First(&host, dto.HostDeviceID).Error; err != nil {
+				return echo.NewHTTPError(http.StatusBadRequest, "host device not found")
+			}
+			if host.VM {
+				return echo.NewHTTPError(http.StatusBadRequest, "a virtual machine cannot host another virtual machine")
+			}
+			device.HostName = host.Name
+		}
+	} else {
+		device.AssetTag = strings.TrimSpace(dto.AssetTag)
+		device.Airflow = strings.TrimSpace(dto.Airflow)
+		device.ClusterName = ""
+		device.ClusterType = ""
+		device.ClusterGroup = ""
+		device.ClusterNetboxID = 0
+		device.HostDeviceID = 0
+		device.HostNetboxID = 0
+		device.HostName = ""
+	}
 	if dto.Enabled != nil {
 		device.Enabled = *dto.Enabled
 	} else if device.ID == 0 {
@@ -1100,6 +1132,18 @@ func applyLocalInterfaceWrite(db *gorm.DB, iface *models.Interface, dto models.I
 	iface.Label = strings.TrimSpace(dto.Label)
 	iface.Description = strings.TrimSpace(dto.Description)
 	iface.VRF = strings.TrimSpace(dto.VRF)
+	iface.MACAddress = strings.TrimSpace(dto.MACAddress)
+	iface.Duplex = strings.TrimSpace(dto.Duplex)
+	iface.WWN = strings.TrimSpace(dto.WWN)
+	if dto.MTU != nil {
+		iface.MTU = *dto.MTU
+	}
+	if dto.Speed != nil {
+		iface.Speed = *dto.Speed
+	}
+	if dto.MgmtOnly != nil {
+		iface.MgmtOnly = *dto.MgmtOnly
+	}
 	if dto.Enabled != nil {
 		iface.Enabled = *dto.Enabled
 	} else if creating {
@@ -1231,9 +1275,25 @@ func writeNetboxInterface(nb *netboxtool.NetboxClient, device models.Device, ifa
 		"name":        iface.Name,
 		"description": iface.Description,
 		"enabled":     iface.Enabled,
+		"mtu":         nil,
+		"mac_address": iface.MACAddress,
+	}
+	if iface.MTU > 0 {
+		changes["mtu"] = iface.MTU
 	}
 	if typ := strings.TrimSpace(iface.Type); typ != "" && typ != "other" {
 		changes["type"] = typ
+	}
+	if !device.VM {
+		changes["speed"] = nil
+		if iface.Speed > 0 {
+			changes["speed"] = iface.Speed
+		}
+		if iface.Duplex != "" {
+			changes["duplex"] = iface.Duplex
+		}
+		changes["wwn"] = iface.WWN
+		changes["mgmt_only"] = iface.MgmtOnly
 	}
 	if device.VM {
 		if iface.NetboxID == 0 {
@@ -1278,6 +1338,9 @@ type DCIMAddressDTO struct {
 	DeviceName    string `json:"device_name"`
 	NetboxID      uint   `json:"netbox_id"`
 	Source        string `json:"source"`
+	Status        string `json:"status"`
+	Description   string `json:"description"`
+	Comments      string `json:"comments"`
 }
 
 type DCIMAddressListDTO struct {
@@ -1294,8 +1357,8 @@ func (ctrl *Controller) ApiGetDCIMAddresses(c *echo.Context) error {
 	desc := c.QueryParam("desc") == "true" || c.QueryParam("desc") == "1"
 
 	dbq := ctrl.DB.Model(&models.Address{}).
-		Joins("JOIN interfaces ON interfaces.id = addresses.interface_id").
-		Joins("JOIN devices ON devices.id = interfaces.device_id").
+		Joins("LEFT JOIN interfaces ON interfaces.id = addresses.interface_id").
+		Joins("LEFT JOIN devices ON devices.id = interfaces.device_id").
 		Joins("LEFT JOIN ipam_prefixes ON ipam_prefixes.id = addresses.prefix_id").
 		Joins("LEFT JOIN ipam_vrfs ON ipam_vrfs.id = ipam_prefixes.vrf_id")
 	if raw := strings.TrimSpace(c.QueryParam("prefix_id")); raw != "" {
@@ -1446,6 +1509,9 @@ func (ctrl *Controller) ApiGetDCIMAddresses(c *echo.Context) error {
 			DeviceName:    d.Name,
 			NetboxID:      a.NetboxID,
 			Source:        interfaceSource(a.NetboxID),
+			Status:        a.Status,
+			Description:   a.Description,
+			Comments:      a.Comments,
 		}
 		if a.PrefixID != nil {
 			if p, ok := pfxByID[*a.PrefixID]; ok {
@@ -1497,12 +1563,11 @@ func prefixScopeIDs(db *gorm.DB, prefixID uint) ([]uint, error) {
 }
 
 func applyAddressWrite(db *gorm.DB, addr *models.Address, dto models.AddressCreateDTO, creating bool) error {
-	if dto.InterfaceID == 0 {
-		return echo.NewHTTPError(http.StatusBadRequest, "interface_id is required")
-	}
-	var iface models.Interface
-	if err := db.First(&iface, dto.InterfaceID).Error; err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "interface not found")
+	if dto.InterfaceID != 0 {
+		var iface models.Interface
+		if err := db.First(&iface, dto.InterfaceID).Error; err != nil {
+			return echo.NewHTTPError(http.StatusBadRequest, "interface not found")
+		}
 	}
 	raw := strings.TrimSpace(dto.Address)
 	if raw == "" {
@@ -1529,6 +1594,9 @@ func applyAddressWrite(db *gorm.DB, addr *models.Address, dto models.AddressCrea
 	addr.DNSName = strings.TrimSpace(dto.DNSName)
 	addr.VRF = strings.TrimSpace(dto.VRF)
 	addr.Role = strings.TrimSpace(dto.Role)
+	addr.Status = strings.TrimSpace(dto.Status)
+	addr.Description = strings.TrimSpace(dto.Description)
+	addr.Comments = strings.TrimSpace(dto.Comments)
 	if err := ipam.ResolveAddressPrefix(db, addr, pfx, addr.VRF, dto.PrefixID); err != nil {
 		var se *ipam.StatusError
 		if errors.As(err, &se) {
@@ -1540,6 +1608,46 @@ func applyAddressWrite(db *gorm.DB, addr *models.Address, dto models.AddressCrea
 }
 
 func writeNetboxAddress(db *gorm.DB, nb *netboxtool.NetboxClient, addr *models.Address, creating bool) error {
+	if addr.InterfaceID == 0 {
+		extra := map[string]any{}
+		if addr.DNSName != "" {
+			extra["dns_name"] = addr.DNSName
+		}
+		if addr.Role != "" {
+			extra["role"] = addr.Role
+		}
+		if addr.Status != "" {
+			extra["status"] = addr.Status
+		}
+		if addr.Description != "" {
+			extra["description"] = addr.Description
+		}
+		if vrfID, err := netboxVRFID(db, addr.VRF); err != nil {
+			return err
+		} else if vrfID != 0 {
+			extra["vrf"] = vrfID
+		}
+		if addr.NetboxID == 0 {
+			created, err := nb.AddressCreate(addr.Address)
+			if err != nil {
+				return echo.NewHTTPError(http.StatusBadGateway, "NetBox: "+err.Error())
+			}
+			addr.NetboxID = created.ID
+			if len(extra) > 0 {
+				if err := nb.AddressUpdate(int(addr.NetboxID), extra); err != nil {
+					return echo.NewHTTPError(http.StatusBadGateway, "NetBox: "+err.Error())
+				}
+			}
+			return nil
+		}
+		extra["address"] = addr.Address
+		extra["assigned_object_type"] = nil
+		extra["assigned_object_id"] = nil
+		if err := nb.AddressUpdate(int(addr.NetboxID), extra); err != nil {
+			return echo.NewHTTPError(http.StatusBadGateway, "NetBox: "+err.Error())
+		}
+		return nil
+	}
 	var iface models.Interface
 	if err := db.First(&iface, addr.InterfaceID).Error; err != nil || iface.NetboxID == 0 {
 		return echo.NewHTTPError(http.StatusBadRequest, "interface is not in NetBox")
@@ -1555,6 +1663,12 @@ func writeNetboxAddress(db *gorm.DB, nb *netboxtool.NetboxClient, addr *models.A
 	}
 	if addr.Role != "" {
 		extra["role"] = addr.Role
+	}
+	if addr.Status != "" {
+		extra["status"] = addr.Status
+	}
+	if addr.Description != "" {
+		extra["description"] = addr.Description
 	}
 	if vrfID, err := netboxVRFID(db, addr.VRF); err != nil {
 		return err
@@ -1746,6 +1860,12 @@ func saveDevicePrimary(db *gorm.DB, device *models.Device) error {
 // leaves the assignment but keeps the denormalized address string in sync
 // when this row is already the primary.
 func syncDevicePrimaryFromAddress(db *gorm.DB, addr *models.Address, management *bool) error {
+	if addr.InterfaceID == 0 {
+		if management != nil && *management {
+			return echo.NewHTTPError(http.StatusBadRequest, "an unassigned address cannot be a management address")
+		}
+		return nil
+	}
 	var iface models.Interface
 	if err := db.First(&iface, addr.InterfaceID).Error; err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "interface not found")

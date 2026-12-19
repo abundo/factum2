@@ -813,6 +813,52 @@ func (nb *NetboxClient) restPatchOut(endpoint string, payload, out any) error {
 
 // restGet sends a GET to a Netbox REST endpoint and unmarshals the response
 // into out.
+// FetchMedia downloads a NetBox media URL or path. The URL must stay on
+// the configured NetBox host. The returned content type comes from NetBox.
+func (nb *NetboxClient) FetchMedia(rawURL string) ([]byte, string, error) {
+	target := strings.TrimSpace(rawURL)
+	if target == "" {
+		return nil, "", fmt.Errorf("empty media url")
+	}
+	base, err := url.Parse(nb.P.URL)
+	if err != nil {
+		return nil, "", err
+	}
+	var full *url.URL
+	if strings.HasPrefix(target, "http://") || strings.HasPrefix(target, "https://") {
+		full, err = url.Parse(target)
+		if err != nil {
+			return nil, "", err
+		}
+		if !strings.EqualFold(full.Host, base.Host) {
+			return nil, "", fmt.Errorf("media url host %q is not the NetBox host", full.Host)
+		}
+	} else {
+		if !strings.HasPrefix(target, "/") {
+			target = "/" + target
+		}
+		full = base.ResolveReference(&url.URL{Path: target})
+	}
+	req, err := http.NewRequest(http.MethodGet, full.String(), nil)
+	if err != nil {
+		return nil, "", err
+	}
+	req.Header.Set("Authorization", "Token "+nb.P.Token)
+	resp, err := nb.httpClient.Do(req)
+	if err != nil {
+		return nil, "", err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, "", err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, "", fmt.Errorf("netbox media %s: %s", full.Path, resp.Status)
+	}
+	return body, resp.Header.Get("Content-Type"), nil
+}
+
 func (nb *NetboxClient) restGet(endpoint string, out any) error {
 	found, err := nb.restGetOptional(endpoint, out)
 	if err != nil {
@@ -949,6 +995,10 @@ func (nb *NetboxClient) RestPost(endpoint string, payload, out any) error {
 
 func (nb *NetboxClient) RestPatch(endpoint string, payload, out any) error {
 	return nb.restPatchOut(endpoint, payload, out)
+}
+
+func (nb *NetboxClient) RestDelete(endpoint string) error {
+	return nb.restDelete(endpoint)
 }
 
 func (nb *NetboxClient) restOptions(endpoint string, out any) error {
@@ -1966,12 +2016,67 @@ type netboxCableTermination struct {
 type netboxCableREST struct {
 	ID            uint                     `json:"id"`
 	Label         string                   `json:"label"`
+	Type          nbRESTChoice             `json:"type"`
+	Status        nbRESTChoice             `json:"status"`
+	Color         string                   `json:"color"`
+	Length        *float64                 `json:"length"`
+	LengthUnit    nbRESTChoice             `json:"length_unit"`
+	Description   string                   `json:"description"`
+	Comments      string                   `json:"comments"`
+	Tenant        *nbRESTNamed             `json:"tenant"`
 	ATerminations []netboxCableTermination `json:"a_terminations"`
 	BTerminations []netboxCableTermination `json:"b_terminations"`
 }
 
+// nbRESTChoice is a NetBox choice field, either a bare string or
+// {"value","label"}.
+type nbRESTChoice string
+
+func (c *nbRESTChoice) UnmarshalJSON(b []byte) error {
+	if string(b) == "null" || len(b) == 0 {
+		*c = ""
+		return nil
+	}
+	if b[0] == '"' {
+		var s string
+		if err := json.Unmarshal(b, &s); err != nil {
+			return err
+		}
+		*c = nbRESTChoice(s)
+		return nil
+	}
+	var obj struct {
+		Value string `json:"value"`
+	}
+	if err := json.Unmarshal(b, &obj); err != nil {
+		return err
+	}
+	*c = nbRESTChoice(obj.Value)
+	return nil
+}
+
+type nbRESTNamed struct {
+	ID   uint   `json:"id"`
+	Name string `json:"name"`
+}
+
 func (c *netboxCableREST) toNBCable() *NBCable {
-	cable := &NBCable{NetboxID: c.ID, Label: c.Label}
+	cable := &NBCable{
+		NetboxID:    c.ID,
+		Label:       c.Label,
+		Type:        string(c.Type),
+		Status:      string(c.Status),
+		Color:       c.Color,
+		LengthUnit:  string(c.LengthUnit),
+		Description: c.Description,
+		Comments:    c.Comments,
+	}
+	if c.Length != nil {
+		cable.Length = *c.Length
+	}
+	if c.Tenant != nil {
+		cable.Tenant = c.Tenant.Name
+	}
 	if len(c.ATerminations) > 0 {
 		cable.AInterface = c.ATerminations[0].ObjectID
 	}

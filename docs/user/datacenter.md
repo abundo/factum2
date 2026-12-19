@@ -38,7 +38,7 @@ Dragging a rack on the plan does not change which site it belongs to. From a rac
 
 ## Connections
 
-**Infrastructure → Connections** shows **direct interface-to-interface cables**. It does not trace through patch panels, power, or services.
+**Infrastructure → Connections** shows **direct interface-to-interface cables**. A cable stores type, status, color, length, and description. **Trace** walks those cables and continues through optical cross-connects. Patch panels and power are not part of the walk.
 
 **Between devices** is the editor. It opens on one device column.
 

@@ -145,3 +145,7 @@ export function updateAlarmTimeperiod(id, payload) {
 export function deleteAlarmTimeperiod(id) {
   return http.delete(`/dcim/alarm-timeperiods/${id}`).then((res) => res.data)
 }
+
+export function getAttachments(kind, id) {
+  return http.get('/dcim/attachments', { params: { kind, id } }).then((res) => res.data ?? [])
+}

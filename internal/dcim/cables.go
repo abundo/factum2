@@ -123,6 +123,9 @@ func ConnectionPair(db *gorm.DB, aID, bID uint) (*PairDTO, error) {
 			ID: c.ID, Label: c.Label, NetboxID: c.NetboxID, Source: CableSource(c.NetboxID),
 			DeviceAID: c.DeviceAID, InterfaceAID: c.InterfaceAID,
 			DeviceBID: c.DeviceBID, InterfaceBID: c.InterfaceBID,
+			CableType: c.CableType, Status: c.Status, Color: c.Color,
+			Length: c.Length, LengthUnit: c.LengthUnit, Description: c.Description,
+			Comments: c.Comments, Tenant: c.Tenant,
 		})
 	}
 	sort.Slice(cables, func(i, j int) bool { return cables[i].ID < cables[j].ID })

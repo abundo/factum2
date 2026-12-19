@@ -269,7 +269,12 @@ func (ctrl *Controller) ApiNetboxWebhook(c *echo.Context) error {
 			return ctrl.netboxWebhookDeleteDevice(c, payload, true)
 		}
 		return ctrl.netboxWebhookSyncDevice(c, payload)
-	case "dcim.interface", "virtualization.vminterface", "ipam.ipaddress":
+	case "dcim.interface", "virtualization.vminterface":
+		return ctrl.netboxWebhookSyncDevice(c, payload)
+	case "ipam.ipaddress":
+		if netboxWebhookDeviceName(payload.ObjectType, payload.Data) == "" {
+			return ctrl.netboxWebhookQueueDelta(c, payload.ObjectType, payload.ObjectType)
+		}
 		return ctrl.netboxWebhookSyncDevice(c, payload)
 	case "dcim.cable":
 		return ctrl.netboxWebhookCable(c, payload)
@@ -279,7 +284,7 @@ func (ctrl *Controller) ApiNetboxWebhook(c *echo.Context) error {
 		return ctrl.netboxWebhookTreeItem(c, payload, "dcim.region")
 	case "dcim.location":
 		return ctrl.netboxWebhookTreeItem(c, payload, "dcim.location")
-	case "dcim.virtualchassis", "dcim.rack", "dcim.devicetype", "dcim.devicerole", "ipam.vrf", "ipam.prefix", "ipam.asnrange", "ipam.asn", "ipam.routetarget", "vpn.l2vpn", "vpn.l2vpntermination":
+	case "dcim.virtualchassis", "dcim.rack", "dcim.devicetype", "dcim.devicerole", "ipam.vrf", "ipam.prefix", "ipam.asnrange", "ipam.asn", "ipam.routetarget", "ipam.iprange", "extras.journalentry", "extras.imageattachment", "virtualization.cluster", "vpn.l2vpn", "vpn.l2vpntermination":
 		return ctrl.netboxWebhookQueueDelta(c, payload.ObjectType, payload.ObjectType)
 	default:
 		slog.Debug("netbox webhook", "object_type", payload.ObjectType, "status", "ignored")

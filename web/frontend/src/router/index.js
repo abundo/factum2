@@ -229,6 +229,12 @@ const router = createRouter({
           component: () => import('@/views/ipam/IpamAddressList.vue'),
         },
         {
+          path: '/ipam/ranges',
+          name: 'ipam-ranges',
+          meta: { title: 'IP ranges', requiresRead: true, requiresIpam: true },
+          component: () => import('@/views/ipam/IpamRangeList.vue'),
+        },
+        {
           path: '/ipam/asns',
           name: 'ipam-asns',
           meta: { title: 'ASNs', requiresRead: true, requiresIpam: true },

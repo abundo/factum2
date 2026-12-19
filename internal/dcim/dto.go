@@ -161,14 +161,22 @@ type PairDevice struct {
 }
 
 type PairCable struct {
-	ID           uint   `json:"id"`
-	Label        string `json:"label,omitempty"`
-	NetboxID     uint   `json:"netbox_id,omitempty"`
-	Source       string `json:"source"`
-	DeviceAID    uint   `json:"device_a_id"`
-	InterfaceAID uint   `json:"interface_a_id"`
-	DeviceBID    uint   `json:"device_b_id"`
-	InterfaceBID uint   `json:"interface_b_id"`
+	ID           uint    `json:"id"`
+	Label        string  `json:"label,omitempty"`
+	NetboxID     uint    `json:"netbox_id,omitempty"`
+	Source       string  `json:"source"`
+	DeviceAID    uint    `json:"device_a_id"`
+	InterfaceAID uint    `json:"interface_a_id"`
+	DeviceBID    uint    `json:"device_b_id"`
+	InterfaceBID uint    `json:"interface_b_id"`
+	CableType    string  `json:"cable_type,omitempty"`
+	Status       string  `json:"status,omitempty"`
+	Color        string  `json:"color,omitempty"`
+	Length       float64 `json:"length,omitempty"`
+	LengthUnit   string  `json:"length_unit,omitempty"`
+	Description  string  `json:"description,omitempty"`
+	Comments     string  `json:"comments,omitempty"`
+	Tenant       string  `json:"tenant,omitempty"`
 }
 
 // PairDTO is two devices with every interface and the cables between them.

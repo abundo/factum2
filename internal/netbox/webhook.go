@@ -98,14 +98,7 @@ func ApplyCable(db *gorm.DB, netboxID uint, cable *netboxtool.NBCable) (created,
 	}
 	isNew := errors.Is(lookupErr, gorm.ErrRecordNotFound)
 
-	conn := models.Connection{
-		NetboxID:     cable.NetboxID,
-		DeviceAID:    aIntf.DeviceID,
-		InterfaceAID: aIntf.ID,
-		DeviceBID:    bIntf.DeviceID,
-		InterfaceBID: bIntf.ID,
-		Label:        cable.Label,
-	}
+	conn := connectionFromCable(cable, aIntf, bIntf)
 	if err := deleteLocalCablesOnInterfaces(db, aIntf.ID, bIntf.ID); err != nil {
 		return 0, 0, 0, 0, err
 	}
@@ -144,16 +137,47 @@ func ApplyCable(db *gorm.DB, netboxID uint, cable *netboxtool.NBCable) (created,
 			return 1, 0, deleted, 0, nil
 		}
 	}
-	if err := db.Model(&models.Connection{}).Where("id = ?", existing.ID).Updates(map[string]any{
+	if err := db.Model(&models.Connection{}).Where("id = ?", existing.ID).Updates(connectionUpdates(conn)).Error; err != nil {
+		return 0, 0, 0, 0, err
+	}
+	return 0, 1, deleted, 0, nil
+}
+
+func connectionFromCable(cable *netboxtool.NBCable, aIntf, bIntf models.Interface) models.Connection {
+	return models.Connection{
+		NetboxID:     cable.NetboxID,
+		DeviceAID:    aIntf.DeviceID,
+		InterfaceAID: aIntf.ID,
+		DeviceBID:    bIntf.DeviceID,
+		InterfaceBID: bIntf.ID,
+		Label:        cable.Label,
+		CableType:    cable.Type,
+		Status:       cable.Status,
+		Color:        cable.Color,
+		Length:       cable.Length,
+		LengthUnit:   cable.LengthUnit,
+		Description:  cable.Description,
+		Comments:     cable.Comments,
+		Tenant:       cable.Tenant,
+	}
+}
+
+func connectionUpdates(conn models.Connection) map[string]any {
+	return map[string]any{
 		"device_a_id":    conn.DeviceAID,
 		"interface_a_id": conn.InterfaceAID,
 		"device_b_id":    conn.DeviceBID,
 		"interface_b_id": conn.InterfaceBID,
 		"label":          conn.Label,
-	}).Error; err != nil {
-		return 0, 0, 0, 0, err
+		"cable_type":     conn.CableType,
+		"status":         conn.Status,
+		"color":          conn.Color,
+		"length":         conn.Length,
+		"length_unit":    conn.LengthUnit,
+		"description":    conn.Description,
+		"comments":       conn.Comments,
+		"tenant":         conn.Tenant,
 	}
-	return 0, 1, deleted, 0, nil
 }
 
 // deleteLocalCablesOnInterfaces drops Factum-only cables on these ports so a

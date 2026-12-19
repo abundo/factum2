@@ -163,10 +163,18 @@ type NBAddress struct {
 // terminate on more than two endpoints, e.g. distribution cables, which
 // this type doesn't attempt to represent).
 type NBCable struct {
-	NetboxID   uint
-	AInterface uint // interface ID on the A side
-	BInterface uint // interface ID on the B side
-	Label      string
+	NetboxID    uint
+	AInterface  uint // interface ID on the A side
+	BInterface  uint // interface ID on the B side
+	Label       string
+	Type        string
+	Status      string
+	Color       string
+	Length      float64
+	LengthUnit  string
+	Description string
+	Comments    string
+	Tenant      string
 }
 
 // NBPrefix is an ipam.Prefix row.

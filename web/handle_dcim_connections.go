@@ -115,7 +115,7 @@ func (ctrl *Controller) ApiDCIMConnectionCreate(c *echo.Context) error {
 		if nb == nil {
 			return netboxUnavailable(c)
 		}
-		created, err := nb.CreateCableWithOptions(a.NetboxID, b.NetboxID, netboxCableExtra(dto.Label))
+		created, err := nb.CreateCableWithOptions(a.NetboxID, b.NetboxID, netboxCableExtraFromDTO(dto))
 		if err != nil {
 			return netboxUpstream(c, err)
 		}
@@ -136,8 +136,15 @@ func (ctrl *Controller) ApiDCIMConnectionCreate(c *echo.Context) error {
 		ctrl.logCableRejected(a, b, err)
 		return dcimError(c, err)
 	}
+	if err := applyConnectionAttrs(ctrl.DB, row.ID, dto); err != nil {
+		return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
+	}
 	if err := optical.RebuildStale(ctrl.DB); err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
+	}
+	row, err = dcim.GetCable(ctrl.DB, row.ID)
+	if err != nil {
+		return dcimError(c, err)
 	}
 	return c.JSON(http.StatusCreated, row)
 }
@@ -173,11 +180,11 @@ func (ctrl *Controller) ApiDCIMConnectionUpdate(c *echo.Context) error {
 			return netboxUnavailable(c)
 		}
 		if existing.NetboxID != 0 {
-			if err := nb.UpdateCable(existing.NetboxID, a.NetboxID, b.NetboxID, netboxCableExtra(dto.Label)); err != nil {
+			if err := nb.UpdateCable(existing.NetboxID, a.NetboxID, b.NetboxID, netboxCableExtraFromDTO(dto)); err != nil {
 				return netboxUpstream(c, err)
 			}
 		} else {
-			created, err := nb.CreateCableWithOptions(a.NetboxID, b.NetboxID, netboxCableExtra(dto.Label))
+			created, err := nb.CreateCableWithOptions(a.NetboxID, b.NetboxID, netboxCableExtraFromDTO(dto))
 			if err != nil {
 				return netboxUpstream(c, err)
 			}
@@ -193,6 +200,13 @@ func (ctrl *Controller) ApiDCIMConnectionUpdate(c *echo.Context) error {
 	row, err := dcim.UpdateCable(ctrl.DB, id, dto.InterfaceAID, dto.InterfaceBID, dto.Label)
 	if err != nil {
 		ctrl.logCableRejected(a, b, err)
+		return dcimError(c, err)
+	}
+	if err := applyConnectionAttrs(ctrl.DB, row.ID, dto); err != nil {
+		return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
+	}
+	row, err = dcim.GetCable(ctrl.DB, row.ID)
+	if err != nil {
 		return dcimError(c, err)
 	}
 	if err := optical.RebuildStale(ctrl.DB); err != nil {

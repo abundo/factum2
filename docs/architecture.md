@@ -95,6 +95,8 @@ the definition). Does not create Service rows (Lime/manual still own that). Skip
 services whose `ServiceType` is already set to something other than the
 mapped type or empty.
 
+A full NetBox sync, after devices, cables, and sites, copies the inventory detail the GraphQL device query omits: device and VM serial, rack, cluster, and host; interface MAC, MTU, and speed; addresses with no interface; IP ranges; journals; and image attachments (`internal/netbox/detail.go`). VMs stay `devices` rows with `vm=true`. A delta or webhook refreshes the changed object types, including unassigned addresses.
+
 DNS, Icinga, LibreNMS, Oxidized and Prometheus are different: their CLI tools
 (`factum2-dns`, `factum2-icinga`, `factum2-librenms`, `factum2-oxidized`,
 `factum2-prometheus`) are meant to run on a _different host_ than the primary

@@ -179,6 +179,11 @@ type deltaPlan struct {
 	devTypes       bool
 	roles          bool
 	virtualChassis map[uint]string
+	looseAddresses bool
+	ipRanges       bool
+	journals       bool
+	attachments    bool
+	clusters       bool
 }
 
 // parentLookup resolves an interface netbox id to its device netbox id.
@@ -236,7 +241,17 @@ func (p *deltaPlan) note(ch netboxtool.ObjectChange, lookup parentLookup) error 
 			p.noteDevice(ch.RelatedID, false, "update")
 		case "virtualization.virtualmachine":
 			p.noteDevice(ch.RelatedID, true, "update")
+		default:
+			p.looseAddresses = true
 		}
+	case "ipam.iprange":
+		p.ipRanges = true
+	case "extras.journalentry":
+		p.journals = true
+	case "extras.imageattachment":
+		p.attachments = true
+	case "virtualization.cluster":
+		p.clusters = true
 	case "dcim.cable":
 		if ch.ChangedID != 0 {
 			p.cables[ch.ChangedID] = ch.Action
@@ -352,7 +367,7 @@ func (p *deltaPlan) apply(db *gorm.DB, nb *netboxtool.NetboxClient, reporter job
 			return err
 		}
 		for id := range p.devices {
-			n, u, d, dev, err := refetchDevice(db, nb, id, false, dnsNames)
+			n, u, d, dev, err := refetchDevice(db, nb, id, false, dnsNames, reporter)
 			if err != nil {
 				return err
 			}
@@ -364,7 +379,7 @@ func (p *deltaPlan) apply(db *gorm.DB, nb *netboxtool.NetboxClient, reporter job
 			}
 		}
 		for id := range p.vms {
-			n, u, d, dev, err := refetchDevice(db, nb, id, true, dnsNames)
+			n, u, d, dev, err := refetchDevice(db, nb, id, true, dnsNames, reporter)
 			if err != nil {
 				return err
 			}
@@ -445,10 +460,38 @@ func (p *deltaPlan) apply(db *gorm.DB, nb *netboxtool.NetboxClient, reporter job
 			return err
 		}
 	}
+	if p.looseAddresses {
+		if err := syncLooseAddresses(db, nb, reporter); err != nil {
+			return err
+		}
+	}
+	if p.ipRanges {
+		if err := syncIPRanges(db, nb, reporter); err != nil {
+			return err
+		}
+	}
+	if p.clusters {
+		if err := enrichDevices(db, nb, 0, false); err != nil {
+			return err
+		}
+		if err := resolveVMHosts(db); err != nil {
+			return err
+		}
+	}
+	if p.journals {
+		if err := syncJournals(db, nb, reporter, 0, false); err != nil {
+			return err
+		}
+	}
+	if p.attachments {
+		if err := syncImageAttachments(db, nb, reporter); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
-func refetchDevice(db *gorm.DB, nb *netboxtool.NetboxClient, id uint, vm bool, dnsNames map[uint]string) (created, updated, deleted int, dev *netboxtool.NBDevice, err error) {
+func refetchDevice(db *gorm.DB, nb *netboxtool.NetboxClient, id uint, vm bool, dnsNames map[uint]string, reporter jobevent.Reporter) (created, updated, deleted int, dev *netboxtool.NBDevice, err error) {
 	if vm {
 		dev, err = nb.GetVM("", int(id))
 	} else {
@@ -463,6 +506,9 @@ func refetchDevice(db *gorm.DB, nb *netboxtool.NetboxClient, id uint, vm bool, d
 	}
 	isNew, err := syncDevice(db, dev, dnsNames)
 	if err != nil {
+		return 0, 0, 0, nil, err
+	}
+	if err := syncInventoryDetail(db, nb, reporter, id, vm); err != nil {
 		return 0, 0, 0, nil, err
 	}
 	if isNew {
