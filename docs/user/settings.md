@@ -82,7 +82,7 @@ Lime **change report**:
 NetBox webhook:
 
 1. Paste the same secret on the NetBox webhook that posts to Factum.
-2. Subscribe create, update, and delete for devices, roles, virtual chassis, interfaces, cables, sites, regions, locations, virtual machines and their interfaces, IP addresses, prefixes, ASN ranges, ASNs, and route targets.
+2. Subscribe create, update, and delete for devices, roles, virtual chassis, interfaces, cables, sites, regions, locations, virtual machines and their interfaces, IP addresses, IP ranges, prefixes, ASN ranges, ASNs, route targets, journal entries, and image attachments.
 3. A change shows up here after a short quiet period.
 
 Customers and contacts are pushed to NetBox tenants and contacts when those options are on. A contact is assigned to the matching tenant when that tenant exists. That copy is part of the full sync.

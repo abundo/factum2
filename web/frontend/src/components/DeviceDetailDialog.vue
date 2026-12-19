@@ -5,10 +5,14 @@ import {
   deleteDevice,
   detachDevice,
   getDevice,
+  getDevices,
   getDeviceImpact,
   refreshDeviceInterfaces,
   updateDevice,
   updateDeviceInterfaces,
+  getDeviceJournals,
+  createDeviceJournal,
+  deleteDeviceJournal,
 } from '@/api/devices'
 import {
   createAddress,
@@ -21,6 +25,7 @@ import {
   getPlatforms,
   updateAddress,
   updateInterface,
+  getAttachments,
 } from '@/api/dcim'
 import { getSite, getSites } from '@/api/sites'
 import {
@@ -45,6 +50,7 @@ import { useInterfaceTypes } from '@/composables/useInterfaceTypes'
 import { expandInterfaceNames } from '@/utils/interfaceNames'
 import { useSearch, valuesText } from '@/utils/search'
 import { compareText } from '@/utils/sort'
+import { mediaSrc } from '@/utils/media'
 
 defineOptions({ name: 'DeviceDetailDialog' })
 
@@ -107,6 +113,15 @@ function emptyDeviceForm() {
     role: 0,
     status: 'active',
     comments: '',
+    description: '',
+    serial: '',
+    asset_tag: '',
+    airflow: '',
+    tenant: '',
+    cluster_name: '',
+    cluster_type: '',
+    cluster_group: '',
+    host_device_id: 0,
     enabled: true,
     vm: false,
     start_on_boot: 'off',
@@ -135,6 +150,26 @@ const deviceTypes = ref([])
 const platforms = ref([])
 const deviceRoles = ref([])
 const deletingDevice = ref(false)
+const journals = ref([])
+const attachments = ref([])
+const journalDraft = ref('')
+const journalSaving = ref(false)
+const hostDevices = ref([])
+const isVM = computed(() => !!(deviceForm.value ? createForm.value.vm : device.value?.vm))
+const hostItems = computed(() => [
+  { label: '(none)', value: 0 },
+  ...hostDevices.value
+    .filter((d) => !d.vm && d.id !== device.value?.id)
+    .map((d) => ({ label: d.name, value: d.id })),
+])
+const deviceTypeImages = computed(() => {
+  const id = createForm.value.device_type_id || device.value?.device_type_id
+  const dt = deviceTypes.value.find((t) => t.id === id)
+  return {
+    front: mediaSrc(dt?.front_image),
+    rear: mediaSrc(dt?.rear_image),
+  }
+})
 
 const inNetbox = computed(
   () => !!device.value && (!!device.value.netbox_id || device.value.cf_source === 'netbox'),
@@ -286,6 +321,15 @@ function deviceWritePayload(form) {
     role: roleName(form.role),
     status: form.status,
     comments: form.comments.trim(),
+    description: (form.description || '').trim(),
+    serial: (form.serial || '').trim(),
+    asset_tag: form.vm ? '' : (form.asset_tag || '').trim(),
+    airflow: form.vm ? '' : (form.airflow || '').trim(),
+    tenant: (form.tenant || '').trim(),
+    cluster_name: form.vm ? (form.cluster_name || '').trim() : '',
+    cluster_type: form.vm ? (form.cluster_type || '').trim() : '',
+    cluster_group: form.vm ? (form.cluster_group || '').trim() : '',
+    host_device_id: form.vm ? Number(form.host_device_id) || 0 : 0,
     enabled: !!form.enabled,
     vm: !!form.vm,
     start_on_boot: form.vm ? form.start_on_boot || 'off' : '',
@@ -323,6 +367,15 @@ function fillFormFromDevice(d) {
     role: d.role || 0,
     status: d.status || 'active',
     comments: d.comments ?? '',
+    description: d.description ?? '',
+    serial: d.serial ?? '',
+    asset_tag: d.asset_tag ?? '',
+    airflow: d.airflow ?? '',
+    tenant: d.tenant ?? '',
+    cluster_name: d.cluster_name ?? '',
+    cluster_type: d.cluster_type ?? '',
+    cluster_group: d.cluster_group ?? '',
+    host_device_id: d.host_device_id || 0,
     enabled: d.enabled !== false,
     vm: !!d.vm,
     start_on_boot: d.start_on_boot || 'off',
@@ -690,6 +743,8 @@ function loadDevice(row) {
     })
     .catch(() => {})
   loadXConnects(id)
+  loadJournals(id)
+  loadAttachments(id)
   getDevice(id)
     .then((data) => {
       device.value = data
@@ -736,7 +791,20 @@ const ifaceDialogTitle = computed(() => (ifaceEditingId.value ? 'Edit interface'
 const ifaceFormWritable = computed(() => authStore.canWrite)
 
 function emptyIfaceForm() {
-  return { name: '', type: '1000base-t', label: '', description: '', vrf: '', enabled: true }
+  return {
+    name: '',
+    type: '1000base-t',
+    label: '',
+    description: '',
+    vrf: '',
+    enabled: true,
+    mac_address: '',
+    mtu: null,
+    speed: null,
+    duplex: '',
+    wwn: '',
+    mgmt_only: false,
+  }
 }
 
 function openNewIface() {
@@ -754,6 +822,12 @@ function openEditIface(iface) {
     description: iface.description ?? '',
     vrf: iface.vrf ?? '',
     enabled: !!iface.enabled,
+    mac_address: iface.mac_address ?? '',
+    mtu: iface.mtu || null,
+    speed: iface.speed || null,
+    duplex: iface.duplex ?? '',
+    wwn: iface.wwn ?? '',
+    mgmt_only: !!iface.mgmt_only,
   }
   ifaceFormOpen.value = true
 }
@@ -794,6 +868,15 @@ async function saveIface() {
     description: ifaceForm.value.description.trim(),
     vrf: ifaceForm.value.vrf.trim(),
     enabled: ifaceForm.value.enabled,
+    mac_address: (ifaceForm.value.mac_address || '').trim(),
+    mtu: ifaceForm.value.mtu === '' || ifaceForm.value.mtu == null ? null : Number(ifaceForm.value.mtu),
+    speed:
+      ifaceForm.value.speed === '' || ifaceForm.value.speed == null
+        ? null
+        : Number(ifaceForm.value.speed),
+    duplex: (ifaceForm.value.duplex || '').trim(),
+    wwn: (ifaceForm.value.wwn || '').trim(),
+    mgmt_only: !!ifaceForm.value.mgmt_only,
   }
   try {
     if (ifaceEditingId.value) {
@@ -1000,6 +1083,7 @@ const interfaceColumns = computed(() => {
   cols.push(
     { accessorKey: 'name', header: 'Name' },
     { accessorKey: 'type', header: 'Type' },
+    { accessorKey: 'mac_address', header: 'MAC' },
     { accessorKey: 'description', header: 'Description' },
     { id: 'vlans', header: 'VLANs' },
   )
@@ -1067,6 +1151,66 @@ function openAttach(iface) {
 // A service edit (e.g. changing an ELINE's endpoints) can change which
 // interfaces it's linked to, so refresh the currently open device's
 // interfaces to keep the Services column in sync.
+function loadJournals(id) {
+  getDeviceJournals(id)
+    .then((rows) => {
+      journals.value = rows ?? []
+    })
+    .catch(() => {
+      journals.value = []
+    })
+}
+
+function loadAttachments(id) {
+  getAttachments('device', id)
+    .then((rows) => {
+      attachments.value = rows ?? []
+    })
+    .catch(() => {
+      attachments.value = []
+    })
+  getDevices()
+    .then((rows) => {
+      hostDevices.value = rows ?? []
+    })
+    .catch(() => {
+      hostDevices.value = []
+    })
+}
+
+async function addJournal() {
+  if (!device.value || !journalDraft.value.trim()) return
+  journalSaving.value = true
+  try {
+    await createDeviceJournal(device.value.id, { kind: 'info', comments: journalDraft.value.trim() })
+    journalDraft.value = ''
+    loadJournals(device.value.id)
+  } catch (err) {
+    toast.add({
+      color: 'error',
+      title: 'Could not add journal',
+      description: err?.response?.data?.error,
+    })
+  } finally {
+    journalSaving.value = false
+  }
+}
+
+async function removeJournal(entry) {
+  if (!device.value) return
+  const label = (entry.comments || 'journal entry').trim().slice(0, 80)
+  if (!(await confirmDelete(`journal entry ${label}`))) return
+  deleteDeviceJournal(device.value.id, entry.id)
+    .then(() => loadJournals(device.value.id))
+    .catch((err) =>
+      toast.add({
+        color: 'error',
+        title: 'Could not delete journal',
+        description: err?.response?.data?.error,
+      }),
+    )
+}
+
 function reloadDeviceInterfaces() {
   if (device.value) loadDevice(device.value)
 }
@@ -1525,6 +1669,135 @@ onMounted(() => {
           />
         </template>
 
+        <label for="device-description" class="font-bold whitespace-nowrap">Description</label>
+        <UInput
+          v-if="deviceForm"
+          id="device-description"
+          v-model="createForm.description"
+          class="w-full"
+        />
+        <UInput
+          v-else
+          id="device-description"
+          :model-value="device.description || ''"
+          disabled
+          class="w-full"
+        />
+
+        <label for="device-tenant" class="font-bold whitespace-nowrap">Tenant</label>
+        <UInput v-if="deviceForm" id="device-tenant" v-model="createForm.tenant" class="w-full" />
+        <UInput
+          v-else
+          id="device-tenant"
+          :model-value="device.tenant || ''"
+          disabled
+          class="w-full"
+        />
+
+        <label for="device-serial" class="font-bold whitespace-nowrap">Serial</label>
+        <UInput v-if="deviceForm" id="device-serial" v-model="createForm.serial" class="w-full" />
+        <UInput
+          v-else
+          id="device-serial"
+          :model-value="device.serial || ''"
+          disabled
+          class="w-full"
+        />
+
+        <template v-if="!isVM">
+          <label for="device-asset-tag" class="font-bold whitespace-nowrap">Asset tag</label>
+          <UInput
+            v-if="deviceForm"
+            id="device-asset-tag"
+            v-model="createForm.asset_tag"
+            class="w-full"
+          />
+          <UInput
+            v-else
+            id="device-asset-tag"
+            :model-value="device.asset_tag || ''"
+            disabled
+            class="w-full"
+          />
+          <label for="device-airflow" class="font-bold whitespace-nowrap">Airflow</label>
+          <UInput v-if="deviceForm" id="device-airflow" v-model="createForm.airflow" class="w-full" />
+          <UInput
+            v-else
+            id="device-airflow"
+            :model-value="device.airflow || ''"
+            disabled
+            class="w-full"
+          />
+          <label for="device-oob" class="font-bold whitespace-nowrap">OOB IP</label>
+          <UInput id="device-oob" :model-value="device.oob_ip || ''" disabled class="w-full font-mono" />
+          <label for="device-rack" class="font-bold whitespace-nowrap">Rack</label>
+          <UInput
+            id="device-rack"
+            :model-value="[device.rack_name, device.rack_face, device.rack_position || ''].filter(Boolean).join(' · ')"
+            disabled
+            class="w-full"
+          />
+        </template>
+        <template v-else>
+          <label for="device-cluster" class="font-bold whitespace-nowrap">Cluster</label>
+          <UInput
+            v-if="deviceForm"
+            id="device-cluster"
+            v-model="createForm.cluster_name"
+            class="w-full"
+          />
+          <UInput
+            v-else
+            id="device-cluster"
+            :model-value="device.cluster_name || ''"
+            disabled
+            class="w-full"
+          />
+          <label for="device-cluster-type" class="font-bold whitespace-nowrap">Cluster type</label>
+          <UInput
+            v-if="deviceForm"
+            id="device-cluster-type"
+            v-model="createForm.cluster_type"
+            class="w-full"
+          />
+          <UInput
+            v-else
+            id="device-cluster-type"
+            :model-value="device.cluster_type || ''"
+            disabled
+            class="w-full"
+          />
+          <label for="device-cluster-group" class="font-bold whitespace-nowrap">Cluster group</label>
+          <UInput
+            v-if="deviceForm"
+            id="device-cluster-group"
+            v-model="createForm.cluster_group"
+            class="w-full"
+          />
+          <UInput
+            v-else
+            id="device-cluster-group"
+            :model-value="device.cluster_group || ''"
+            disabled
+            class="w-full"
+          />
+          <label for="device-host" class="font-bold whitespace-nowrap">Host</label>
+          <USelect
+            v-if="deviceForm"
+            id="device-host"
+            v-model="createForm.host_device_id"
+            :items="hostItems"
+            class="w-full"
+          />
+          <UInput
+            v-else
+            id="device-host"
+            :model-value="device.host_name || ''"
+            disabled
+            class="w-full"
+          />
+        </template>
+
         <label for="device-comments" class="font-bold whitespace-nowrap self-start mt-2"
           >Comments</label
         >
@@ -1543,6 +1816,64 @@ onMounted(() => {
           :rows="2"
           class="w-full"
         />
+
+        <span class="font-bold whitespace-nowrap self-start mt-1">Images</span>
+        <div class="flex flex-col gap-2">
+          <div v-if="deviceTypeImages.front || deviceTypeImages.rear" class="flex flex-wrap gap-3">
+            <img
+              v-if="deviceTypeImages.front"
+              :src="deviceTypeImages.front"
+              alt="Device type front"
+              class="max-h-32 rounded border border-default"
+            />
+            <img
+              v-if="deviceTypeImages.rear"
+              :src="deviceTypeImages.rear"
+              alt="Device type rear"
+              class="max-h-32 rounded border border-default"
+            />
+          </div>
+          <div v-if="attachments.length" class="flex flex-wrap gap-3">
+            <a
+              v-for="img in attachments"
+              :key="img.id"
+              :href="mediaSrc(img.image_url)"
+              target="_blank"
+              rel="noreferrer"
+            >
+              <img
+                :src="mediaSrc(img.image_url)"
+                :alt="img.name || 'Attachment'"
+                class="max-h-32 rounded border border-default"
+              />
+            </a>
+          </div>
+          <span v-if="!deviceTypeImages.front && !deviceTypeImages.rear && !attachments.length" class="text-sm text-muted"
+            >No images</span
+          >
+        </div>
+
+        <span class="font-bold whitespace-nowrap self-start mt-1">Journal</span>
+        <div class="flex flex-col gap-2">
+          <div v-for="entry in journals" :key="entry.id" class="rounded border border-default p-2 text-sm">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-muted">{{ entry.kind }} · {{ entry.created_by || '—' }}</span>
+              <UButton
+                v-if="authStore.canWrite"
+                icon="i-lucide-trash"
+                color="error"
+                variant="ghost"
+                size="xs"
+                @click="removeJournal(entry)"
+              />
+            </div>
+            <div class="whitespace-pre-wrap">{{ entry.comments }}</div>
+          </div>
+          <div v-if="authStore.canWrite" class="flex gap-2">
+            <UTextarea v-model="journalDraft" :rows="2" class="w-full" />
+            <UButton label="Add" size="sm" :loading="journalSaving" @click="addJournal" />
+          </div>
+        </div>
 
         <span class="font-bold whitespace-nowrap self-start mt-1">Monitoring</span>
         <div class="flex flex-col gap-2">

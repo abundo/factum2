@@ -1,6 +1,10 @@
 package models
 
-import "gorm.io/gorm"
+import (
+	"time"
+
+	"gorm.io/gorm"
+)
 
 const (
 	VRFSourceFactum = "factum"
@@ -249,6 +253,72 @@ func (r *IpamRouteTarget) BeforeCreate(tx *gorm.DB) error {
 	}
 	return nil
 }
+
+// IpamIPRange is a contiguous address range that is not a prefix.
+// NAT and FHRP are out of scope. Source is "netbox" when synced.
+type IpamIPRange struct {
+	FactumModel
+	StartAddress  string `json:"start_address" gorm:"type:varchar(80);not null"`
+	EndAddress    string `json:"end_address" gorm:"type:varchar(80);not null"`
+	Size          int64  `json:"size"`
+	VRF           string `json:"vrf" gorm:"type:varchar(255)"`
+	Status        string `json:"status" gorm:"type:varchar(64)"`
+	Role          string `json:"role" gorm:"type:varchar(255)"`
+	Description   string `json:"description" gorm:"type:varchar(255)"`
+	Comments      string `json:"comments" gorm:"type:text"`
+	Tenant        string `json:"tenant" gorm:"type:varchar(255)"`
+	MarkPopulated bool   `json:"mark_populated"`
+	MarkUtilized  bool   `json:"mark_utilized"`
+	Source        string `json:"source" gorm:"type:varchar(32)"`
+	NetboxID      uint   `json:"netbox_id"`
+}
+
+func (IpamIPRange) TableName() string { return "ipam_ip_ranges" }
+
+func (r *IpamIPRange) BeforeCreate(tx *gorm.DB) error {
+	if r.Source == "" {
+		if r.NetboxID != 0 {
+			r.Source = VRFSourceNetbox
+		} else {
+			r.Source = VRFSourceFactum
+		}
+	}
+	return nil
+}
+
+// JournalEntry is one note on a device or virtual machine.
+type JournalEntry struct {
+	FactumModel
+	DeviceID  uint       `json:"device_id" gorm:"index;not null"`
+	NetboxID  uint       `json:"netbox_id"`
+	Kind      string     `json:"kind" gorm:"type:varchar(32)"`
+	Comments  string     `json:"comments" gorm:"type:text"`
+	CreatedBy string     `json:"created_by" gorm:"type:varchar(255)"`
+	Created   *time.Time `json:"created"`
+}
+
+func (JournalEntry) TableName() string { return "journal_entries" }
+
+// ImageAttachment is a picture attached to a device, rack, or site.
+// ImageURL is the NetBox media URL, served through the Factum proxy.
+type ImageAttachment struct {
+	FactumModel
+	ObjectKind  string `json:"object_kind" gorm:"type:varchar(32);index:idx_image_attachments_object;not null"`
+	ObjectID    uint   `json:"object_id" gorm:"index:idx_image_attachments_object;not null"`
+	NetboxID    uint   `json:"netbox_id"`
+	Name        string `json:"name" gorm:"type:varchar(255)"`
+	ImageURL    string `json:"image_url" gorm:"type:text"`
+	ImageHeight int    `json:"image_height"`
+	ImageWidth  int    `json:"image_width"`
+}
+
+func (ImageAttachment) TableName() string { return "image_attachments" }
+
+const (
+	AttachmentDevice = "device"
+	AttachmentRack   = "rack"
+	AttachmentSite   = "site"
+)
 
 type IpamPrefixDTO struct {
 	ID             uint   `json:"id"`

@@ -80,11 +80,20 @@ func (ctrl *Controller) ApiSiteCreate(c *echo.Context) error {
 		return httpErrorJSON(c, err)
 	}
 	row := models.Site{
-		ParentID:  dto.ParentID,
-		Name:      name,
-		Latitude:  dto.Latitude,
-		Longitude: dto.Longitude,
-		Source:    models.SiteSourceFactum,
+		ParentID:        dto.ParentID,
+		Name:            name,
+		Latitude:        dto.Latitude,
+		Longitude:       dto.Longitude,
+		Source:          models.SiteSourceFactum,
+		Status:          strings.TrimSpace(dto.Status),
+		Facility:        strings.TrimSpace(dto.Facility),
+		TimeZone:        strings.TrimSpace(dto.TimeZone),
+		Description:     strings.TrimSpace(dto.Description),
+		PhysicalAddress: strings.TrimSpace(dto.PhysicalAddress),
+		ShippingAddress: strings.TrimSpace(dto.ShippingAddress),
+		Comments:        strings.TrimSpace(dto.Comments),
+		Tenant:          strings.TrimSpace(dto.Tenant),
+		ASNs:            strings.TrimSpace(dto.ASNs),
 	}
 	mirror := dto.Netbox || parentForcesNetbox(parent)
 	var nb *netboxtool.NetboxClient
@@ -139,6 +148,15 @@ func (ctrl *Controller) ApiSiteUpdate(c *echo.Context) error {
 	existing.ParentID = dto.ParentID
 	existing.Latitude = dto.Latitude
 	existing.Longitude = dto.Longitude
+	existing.Status = strings.TrimSpace(dto.Status)
+	existing.Facility = strings.TrimSpace(dto.Facility)
+	existing.TimeZone = strings.TrimSpace(dto.TimeZone)
+	existing.Description = strings.TrimSpace(dto.Description)
+	existing.PhysicalAddress = strings.TrimSpace(dto.PhysicalAddress)
+	existing.ShippingAddress = strings.TrimSpace(dto.ShippingAddress)
+	existing.Comments = strings.TrimSpace(dto.Comments)
+	existing.Tenant = strings.TrimSpace(dto.Tenant)
+	existing.ASNs = strings.TrimSpace(dto.ASNs)
 	mirror := siteMirrorsNetbox(existing) || dto.Netbox || parentForcesNetbox(parent)
 	if mirror {
 		nb, err := ctrl.requireConfiguredNetbox("NetBox is not configured; NetBox sites cannot be changed here")

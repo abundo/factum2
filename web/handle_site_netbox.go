@@ -109,6 +109,17 @@ func (ctrl *Controller) patchNetboxSite(nb *netboxtool.NetboxClient, row models.
 	default:
 		changes["latitude"] = row.Latitude
 		changes["longitude"] = row.Longitude
+		if row.Status != "" {
+			changes["status"] = row.Status
+		}
+		changes["facility"] = row.Facility
+		changes["description"] = row.Description
+		changes["physical_address"] = row.PhysicalAddress
+		changes["shipping_address"] = row.ShippingAddress
+		changes["comments"] = row.Comments
+		if row.TimeZone != "" {
+			changes["time_zone"] = row.TimeZone
+		}
 		return nb.UpdateSite(row.NetboxID, changes)
 	}
 }

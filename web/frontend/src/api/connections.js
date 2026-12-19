@@ -35,3 +35,9 @@ export function updateConnection(id, payload) {
 export function deleteConnection(id) {
   return http.delete(`/dcim/connections/${id}`).then((res) => res.data)
 }
+
+export function traceConnection(interfaceId) {
+  return http
+    .get('/dcim/connections/trace', { params: { interface_id: interfaceId } })
+    .then((res) => res.data)
+}

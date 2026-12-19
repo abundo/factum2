@@ -20,7 +20,7 @@ These pages match this installation.
 - **Infrastructure** — network map, racks, floor plans, connections
 - **DCIM** — devices, interfaces, types, roles, Oxidized
 - **Tools** — device config, packet capture, software
-- **IPAM** — prefixes, addresses, ASNs, route targets. On with IP address management
+- **IPAM** — prefixes, addresses, IP ranges, ASNs, route targets. On with IP address management
 - **Services** — DNS and certificates. Administrators only, and only when enabled
 - **Jobs** — overview, status, workers, scheduler. Administrators only
 - **Admin** — directory, settings, sources, destinations. Administrators only

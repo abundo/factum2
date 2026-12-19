@@ -248,6 +248,20 @@ func syncDB(db *gorm.DB, name string, reporter jobevent.Reporter) error {
 		}
 	}
 
+	if fullSync {
+		if err := syncInventoryDetail(db, nb, reporter, 0, false); err != nil {
+			reporter.EmitErr(err)
+			return err
+		}
+	} else {
+		for _, nbDevice := range nb_devices {
+			if err := syncInventoryDetail(db, nb, reporter, nbDevice.NetboxID, nbDevice.VM); err != nil {
+				reporter.EmitErr(err)
+				return err
+			}
+		}
+	}
+
 	// Customer-to-tenant and contact-to-contact sync are one-directional
 	// (factum -> netbox) and unrelated to the device name filter above,
 	// so they only run on a full sync - a single-device sync (e.g. the
@@ -354,25 +368,12 @@ func syncCables(db *gorm.DB, nb *netboxtool.NetboxClient, reporter jobevent.Repo
 		}
 		syncedIDs = append(syncedIDs, nb_cable.NetboxID)
 
-		conn := models.Connection{
-			NetboxID:     nb_cable.NetboxID,
-			DeviceAID:    aIntf.DeviceID,
-			InterfaceAID: aIntf.ID,
-			DeviceBID:    bIntf.DeviceID,
-			InterfaceBID: bIntf.ID,
-			Label:        nb_cable.Label,
-		}
+		conn := connectionFromCable(nb_cable, aIntf, bIntf)
 		if err := deleteLocalCablesOnInterfaces(db, aIntf.ID, bIntf.ID); err != nil {
 			return err
 		}
 		if existingIDs[nb_cable.NetboxID] {
-			if err := db.Model(&models.Connection{}).Where("netbox_id = ?", nb_cable.NetboxID).Updates(map[string]any{
-				"device_a_id":    conn.DeviceAID,
-				"interface_a_id": conn.InterfaceAID,
-				"device_b_id":    conn.DeviceBID,
-				"interface_b_id": conn.InterfaceBID,
-				"label":          conn.Label,
-			}).Error; err != nil {
+			if err := db.Model(&models.Connection{}).Where("netbox_id = ?", nb_cable.NetboxID).Updates(connectionUpdates(conn)).Error; err != nil {
 				return err
 			}
 			count_updated++
@@ -380,13 +381,7 @@ func syncCables(db *gorm.DB, nb *netboxtool.NetboxClient, reporter jobevent.Repo
 			if !isUniqueViolation(err) {
 				return err
 			}
-			if err := db.Model(&models.Connection{}).Where("netbox_id = ?", conn.NetboxID).Updates(map[string]any{
-				"device_a_id":    conn.DeviceAID,
-				"interface_a_id": conn.InterfaceAID,
-				"device_b_id":    conn.DeviceBID,
-				"interface_b_id": conn.InterfaceBID,
-				"label":          conn.Label,
-			}).Error; err != nil {
+			if err := db.Model(&models.Connection{}).Where("netbox_id = ?", conn.NetboxID).Updates(connectionUpdates(conn)).Error; err != nil {
 				return err
 			}
 			count_updated++
@@ -1292,6 +1287,12 @@ func deleteDevice(db *gorm.DB, device models.Device) error {
 		}
 	}
 	if err := db.Where("device_id = ?", device.ID).Delete(&models.Tag{}).Error; err != nil {
+		return err
+	}
+	if err := db.Where("device_id = ?", device.ID).Delete(&models.JournalEntry{}).Error; err != nil {
+		return err
+	}
+	if err := db.Where("object_kind = ? AND object_id = ?", models.AttachmentDevice, device.ID).Delete(&models.ImageAttachment{}).Error; err != nil {
 		return err
 	}
 	return db.Delete(&models.Device{}, device.ID).Error

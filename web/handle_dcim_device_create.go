@@ -125,6 +125,20 @@ func pushCreatedDeviceToNetbox(tx *gorm.DB, nb *netboxtool.NetboxClient, device 
 	if strings.TrimSpace(device.Comments) != "" {
 		payload["comments"] = device.Comments
 	}
+	if strings.TrimSpace(device.Description) != "" {
+		payload["description"] = device.Description
+	}
+	if strings.TrimSpace(device.Serial) != "" {
+		payload["serial"] = device.Serial
+	}
+	if !device.VM {
+		if strings.TrimSpace(device.AssetTag) != "" {
+			payload["asset_tag"] = device.AssetTag
+		}
+		if strings.TrimSpace(device.Airflow) != "" {
+			payload["airflow"] = device.Airflow
+		}
+	}
 	var createdID uint
 	if device.VM {
 		for k, v := range vmNetboxFields(device) {
@@ -302,9 +316,21 @@ func pushDeviceUpdate(db *gorm.DB, nb *netboxtool.NetboxClient, device *models.D
 		return echo.NewHTTPError(http.StatusBadRequest, "device is not in NetBox")
 	}
 	changes := map[string]any{
-		"name":     device.Name,
-		"status":   device.Status,
-		"comments": device.Comments,
+		"name":        device.Name,
+		"status":      device.Status,
+		"comments":    device.Comments,
+		"description": device.Description,
+		"serial":      device.Serial,
+	}
+	if !device.VM {
+		if device.AssetTag == "" {
+			changes["asset_tag"] = nil
+		} else {
+			changes["asset_tag"] = device.AssetTag
+		}
+		if device.Airflow != "" {
+			changes["airflow"] = device.Airflow
+		}
 	}
 	if device.SiteID == 0 {
 		return echo.NewHTTPError(http.StatusBadRequest, "pick a site that exists in NetBox")

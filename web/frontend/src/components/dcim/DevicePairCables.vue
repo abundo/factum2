@@ -31,6 +31,12 @@ const byId = ref({})
 const selected = ref(null)
 const saving = ref(false)
 const editLabel = ref('')
+const editType = ref('')
+const editStatus = ref('')
+const editColor = ref('')
+const editLength = ref('')
+const editLengthUnit = ref('')
+const editDescription = ref('')
 const editA = ref(null)
 const editB = ref(null)
 const points = ref({})
@@ -242,6 +248,12 @@ function findCable(id) {
 
 function syncEditFrom(cable) {
   editLabel.value = cable.label || ''
+  editType.value = cable.cable_type || ''
+  editStatus.value = cable.status || ''
+  editColor.value = cable.color || ''
+  editLength.value = cable.length || ''
+  editLengthUnit.value = cable.length_unit || ''
+  editDescription.value = cable.description || ''
   editA.value = cable.interface_a_id
   editB.value = cable.interface_b_id
 }
@@ -441,6 +453,12 @@ function selectCable(c) {
 const cableGuardOpen = ref(false)
 const cableForm = computed(() => ({
   label: editLabel.value,
+  cable_type: editType.value,
+  status: editStatus.value,
+  color: editColor.value,
+  length: editLength.value,
+  length_unit: editLengthUnit.value,
+  description: editDescription.value,
   a: editA.value,
   b: editB.value,
 }))
@@ -503,6 +521,12 @@ function saveSelected() {
     interface_a_id: editA.value,
     interface_b_id: editB.value,
     label: editLabel.value,
+    cable_type: editType.value,
+    status: editStatus.value,
+    color: editColor.value,
+    length: Number(editLength.value) || 0,
+    length_unit: editLengthUnit.value,
+    description: editDescription.value,
   })
     .then(() => {
       selected.value = null
@@ -767,6 +791,24 @@ watch(drawnCables, () => nextTick(measure))
           <template v-if="selectedWritable">
             <UFormField label="Label">
               <UInput v-model="editLabel" class="w-full" data-cable-label />
+            </UFormField>
+            <UFormField label="Type">
+              <UInput v-model="editType" class="w-full" />
+            </UFormField>
+            <UFormField label="Status">
+              <UInput v-model="editStatus" class="w-full" />
+            </UFormField>
+            <UFormField label="Color">
+              <UInput v-model="editColor" class="w-full" />
+            </UFormField>
+            <UFormField label="Length">
+              <div class="flex gap-2">
+                <UInput v-model="editLength" type="number" class="w-full" />
+                <UInput v-model="editLengthUnit" class="w-24" placeholder="m" />
+              </div>
+            </UFormField>
+            <UFormField label="Description">
+              <UInput v-model="editDescription" class="w-full" />
             </UFormField>
             <UFormField :label="selected.device_a_name || 'Device A'">
               <USelectMenu

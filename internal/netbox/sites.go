@@ -3,6 +3,7 @@ package netbox
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/abundo/factum2/internal/cfgmgmt"
@@ -18,27 +19,43 @@ type nbNestedID struct {
 }
 
 type nbRegionREST struct {
-	ID     uint        `json:"id"`
-	Name   string      `json:"name"`
-	Slug   string      `json:"slug"`
-	Parent *nbNestedID `json:"parent"`
+	ID          uint        `json:"id"`
+	Name        string      `json:"name"`
+	Slug        string      `json:"slug"`
+	Parent      *nbNestedID `json:"parent"`
+	Description string      `json:"description"`
 }
 
 type nbSiteListREST struct {
-	ID        uint        `json:"id"`
-	Name      string      `json:"name"`
-	Slug      string      `json:"slug"`
-	Region    *nbNestedID `json:"region"`
-	Latitude  *float64    `json:"latitude"`
-	Longitude *float64    `json:"longitude"`
+	ID              uint        `json:"id"`
+	Name            string      `json:"name"`
+	Slug            string      `json:"slug"`
+	Region          *nbNestedID `json:"region"`
+	Latitude        *float64    `json:"latitude"`
+	Longitude       *float64    `json:"longitude"`
+	Status          restChoice  `json:"status"`
+	Facility        string      `json:"facility"`
+	TimeZone        *string     `json:"time_zone"`
+	Description     string      `json:"description"`
+	PhysicalAddress string      `json:"physical_address"`
+	ShippingAddress string      `json:"shipping_address"`
+	Comments        string      `json:"comments"`
+	Tenant          *restNamed  `json:"tenant"`
+	ASNs            []struct {
+		ASN int64 `json:"asn"`
+	} `json:"asns"`
 }
 
 type nbLocationREST struct {
-	ID     uint        `json:"id"`
-	Name   string      `json:"name"`
-	Slug   string      `json:"slug"`
-	Site   nbNestedID  `json:"site"`
-	Parent *nbNestedID `json:"parent"`
+	ID          uint        `json:"id"`
+	Name        string      `json:"name"`
+	Slug        string      `json:"slug"`
+	Site        nbNestedID  `json:"site"`
+	Parent      *nbNestedID `json:"parent"`
+	Status      restChoice  `json:"status"`
+	Facility    string      `json:"facility"`
+	Description string      `json:"description"`
+	Tenant      *restNamed  `json:"tenant"`
 }
 
 type siteKey struct {
@@ -48,14 +65,23 @@ type siteKey struct {
 
 // dcimTreeItem is one NetBox region/site/location to upsert as models.Site.
 type dcimTreeItem struct {
-	Kind       string
-	ID         uint
-	Name       string
-	Slug       string
-	ParentKind string
-	ParentID   uint
-	Latitude   float64
-	Longitude  float64
+	Kind            string
+	ID              uint
+	Name            string
+	Slug            string
+	ParentKind      string
+	ParentID        uint
+	Latitude        float64
+	Longitude       float64
+	Status          string
+	Facility        string
+	TimeZone        string
+	Description     string
+	PhysicalAddress string
+	ShippingAddress string
+	Comments        string
+	Tenant          string
+	ASNs            string
 }
 
 func (it dcimTreeItem) key() siteKey { return siteKey{it.Kind, it.ID} }
@@ -93,10 +119,11 @@ func listDCIMTree(nb *netboxtool.NetboxClient) ([]dcimTreeItem, error) {
 	out := make([]dcimTreeItem, 0, len(regions)+len(sites)+len(locations))
 	for _, r := range regions {
 		item := dcimTreeItem{
-			Kind: models.SiteNetboxKindRegion,
-			ID:   r.ID,
-			Name: r.Name,
-			Slug: r.Slug,
+			Kind:        models.SiteNetboxKindRegion,
+			ID:          r.ID,
+			Name:        r.Name,
+			Slug:        r.Slug,
+			Description: r.Description,
 		}
 		if r.Parent != nil && r.Parent.ID != 0 {
 			item.ParentKind = models.SiteNetboxKindRegion
@@ -109,10 +136,21 @@ func listDCIMTree(nb *netboxtool.NetboxClient) ([]dcimTreeItem, error) {
 			continue
 		}
 		item := dcimTreeItem{
-			Kind: models.SiteNetboxKindSite,
-			ID:   s.ID,
-			Name: s.Name,
-			Slug: s.Slug,
+			Kind:            models.SiteNetboxKindSite,
+			ID:              s.ID,
+			Name:            s.Name,
+			Slug:            s.Slug,
+			Status:          string(s.Status),
+			Facility:        s.Facility,
+			Description:     s.Description,
+			PhysicalAddress: s.PhysicalAddress,
+			ShippingAddress: s.ShippingAddress,
+			Comments:        s.Comments,
+			Tenant:          named(s.Tenant),
+			ASNs:            joinASNs(s.ASNs),
+		}
+		if s.TimeZone != nil {
+			item.TimeZone = *s.TimeZone
 		}
 		if s.Latitude != nil {
 			item.Latitude = *s.Latitude
@@ -128,10 +166,14 @@ func listDCIMTree(nb *netboxtool.NetboxClient) ([]dcimTreeItem, error) {
 	}
 	for _, loc := range locations {
 		item := dcimTreeItem{
-			Kind: models.SiteNetboxKindLocation,
-			ID:   loc.ID,
-			Name: loc.Name,
-			Slug: loc.Slug,
+			Kind:        models.SiteNetboxKindLocation,
+			ID:          loc.ID,
+			Name:        loc.Name,
+			Slug:        loc.Slug,
+			Status:      string(loc.Status),
+			Facility:    loc.Facility,
+			Description: loc.Description,
+			Tenant:      named(loc.Tenant),
 		}
 		if loc.Parent != nil && loc.Parent.ID != 0 {
 			item.ParentKind = models.SiteNetboxKindLocation
@@ -152,7 +194,7 @@ func fetchDCIMTreeItem(nb *netboxtool.NetboxClient, kind string, id uint) (*dcim
 		if err != nil || row == nil {
 			return nil, err
 		}
-		item := dcimTreeItem{Kind: kind, ID: row.ID, Name: row.Name, Slug: row.Slug}
+		item := dcimTreeItem{Kind: kind, ID: row.ID, Name: row.Name, Slug: row.Slug, Description: row.Description}
 		if row.Parent != nil && row.Parent.ID != 0 {
 			item.ParentKind = models.SiteNetboxKindRegion
 			item.ParentID = row.Parent.ID
@@ -166,7 +208,23 @@ func fetchDCIMTreeItem(nb *netboxtool.NetboxClient, kind string, id uint) (*dcim
 		if isDefaultSiteName(row.Name) {
 			return nil, nil
 		}
-		item := dcimTreeItem{Kind: kind, ID: row.ID, Name: row.Name, Slug: row.Slug}
+		item := dcimTreeItem{
+			Kind:            kind,
+			ID:              row.ID,
+			Name:            row.Name,
+			Slug:            row.Slug,
+			Status:          string(row.Status),
+			Facility:        row.Facility,
+			Description:     row.Description,
+			PhysicalAddress: row.PhysicalAddress,
+			ShippingAddress: row.ShippingAddress,
+			Comments:        row.Comments,
+			Tenant:          named(row.Tenant),
+			ASNs:            joinASNs(row.ASNs),
+		}
+		if row.TimeZone != nil {
+			item.TimeZone = *row.TimeZone
+		}
 		if row.Latitude != nil {
 			item.Latitude = *row.Latitude
 		}
@@ -183,7 +241,16 @@ func fetchDCIMTreeItem(nb *netboxtool.NetboxClient, kind string, id uint) (*dcim
 		if err != nil || row == nil {
 			return nil, err
 		}
-		item := dcimTreeItem{Kind: kind, ID: row.ID, Name: row.Name, Slug: row.Slug}
+		item := dcimTreeItem{
+			Kind:        kind,
+			ID:          row.ID,
+			Name:        row.Name,
+			Slug:        row.Slug,
+			Status:      string(row.Status),
+			Facility:    row.Facility,
+			Description: row.Description,
+			Tenant:      named(row.Tenant),
+		}
 		if row.Parent != nil && row.Parent.ID != 0 {
 			item.ParentKind = models.SiteNetboxKindLocation
 			item.ParentID = row.Parent.ID
@@ -230,13 +297,22 @@ func upsertNetboxNode(db *gorm.DB, item dcimTreeItem, setParent bool) (created, 
 
 	if isNew {
 		row := models.Site{
-			Name:       item.Name,
-			Slug:       item.Slug,
-			Source:     models.SiteSourceNetbox,
-			NetboxKind: item.Kind,
-			NetboxID:   item.ID,
-			Latitude:   item.Latitude,
-			Longitude:  item.Longitude,
+			Name:            item.Name,
+			Slug:            item.Slug,
+			Source:          models.SiteSourceNetbox,
+			NetboxKind:      item.Kind,
+			NetboxID:        item.ID,
+			Latitude:        item.Latitude,
+			Longitude:       item.Longitude,
+			Status:          item.Status,
+			Facility:        item.Facility,
+			TimeZone:        item.TimeZone,
+			Description:     item.Description,
+			PhysicalAddress: item.PhysicalAddress,
+			ShippingAddress: item.ShippingAddress,
+			Comments:        item.Comments,
+			Tenant:          item.Tenant,
+			ASNs:            item.ASNs,
 		}
 		if setParent {
 			row.ParentID = parentID
@@ -248,12 +324,21 @@ func upsertNetboxNode(db *gorm.DB, item dcimTreeItem, setParent bool) (created, 
 	}
 
 	changes := map[string]any{
-		"name":        item.Name,
-		"slug":        item.Slug,
-		"source":      models.SiteSourceNetbox,
-		"netbox_kind": item.Kind,
-		"latitude":    item.Latitude,
-		"longitude":   item.Longitude,
+		"name":             item.Name,
+		"slug":             item.Slug,
+		"source":           models.SiteSourceNetbox,
+		"netbox_kind":      item.Kind,
+		"latitude":         item.Latitude,
+		"longitude":        item.Longitude,
+		"status":           item.Status,
+		"facility":         item.Facility,
+		"time_zone":        item.TimeZone,
+		"description":      item.Description,
+		"physical_address": item.PhysicalAddress,
+		"shipping_address": item.ShippingAddress,
+		"comments":         item.Comments,
+		"tenant":           item.Tenant,
+		"asns":             item.ASNs,
 	}
 	if setParent {
 		if parentID == nil {
@@ -422,4 +507,17 @@ func SyncDCIMTreeItem(db *gorm.DB, kind string, netboxID uint, reporter jobevent
 	}
 	reporter.Emit(jobevent.Info, "Netbox site sync: %d new, %d updated, %d deleted", created, updated, deleted)
 	return nil
+}
+
+func joinASNs(rows []struct {
+	ASN int64 `json:"asn"`
+}) string {
+	if len(rows) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(rows))
+	for _, row := range rows {
+		parts = append(parts, strconv.FormatInt(row.ASN, 10))
+	}
+	return strings.Join(parts, ", ")
 }

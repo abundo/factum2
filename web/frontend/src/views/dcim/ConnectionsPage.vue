@@ -7,7 +7,7 @@ import { Background } from '@vue-flow/background'
 import { Controls } from '@vue-flow/controls'
 import '@vue-flow/core/dist/style.css'
 import '@vue-flow/core/dist/theme-default.css'
-import { getConnectionGraph, getConnectionLayout, saveConnectionLayout } from '@/api/connections'
+import { getConnectionGraph, getConnectionLayout, saveConnectionLayout, traceConnection } from '@/api/connections'
 import { getDevices } from '@/api/devices'
 import { getRacks } from '@/api/racks'
 import { getSites } from '@/api/sites'
@@ -43,6 +43,7 @@ const filters = ref({
 })
 
 function defaultView() {
+  if (route.query.view === 'trace') return 'trace'
   if (route.query.view === 'graph' || route.query.site_id || route.query.rack_id) return 'graph'
   return 'pair'
 }
@@ -78,7 +79,33 @@ const deviceIds = ref(readDeviceIds())
 const viewItems = [
   { label: 'Between devices', value: 'pair' },
   { label: 'Graph', value: 'graph' },
+  { label: 'Trace', value: 'trace' },
 ]
+const traceInterface = ref('')
+const traceResult = ref(null)
+const traceError = ref(null)
+const traceLoading = ref(false)
+
+function runTrace() {
+  const id = Number(traceInterface.value)
+  if (!id) {
+    traceError.value = 'Interface id is required.'
+    return
+  }
+  traceLoading.value = true
+  traceError.value = null
+  traceConnection(id)
+    .then((data) => {
+      traceResult.value = data
+    })
+    .catch((err) => {
+      traceResult.value = null
+      traceError.value = err?.response?.data?.error ?? 'Trace failed.'
+    })
+    .finally(() => {
+      traceLoading.value = false
+    })
+}
 
 const deviceItems = computed(() =>
   devices.value.map((d) => ({
@@ -266,7 +293,24 @@ watch(
       />
     </div>
 
-    <template v-else>
+    <div v-else-if="view === 'trace'" class="flex min-h-0 flex-1 flex-col gap-3 overflow-auto">
+      <div class="flex flex-wrap items-end gap-3">
+        <UFormField label="Interface id" help="Factum interface id. The walk follows cables, then optical cross-connects.">
+          <UInput v-model="traceInterface" class="w-40 font-mono" />
+        </UFormField>
+        <UButton label="Trace" size="sm" :loading="traceLoading" @click="runTrace" />
+      </div>
+      <div v-if="traceError" class="text-error text-sm">{{ traceError }}</div>
+      <ol v-if="traceResult?.hops?.length" class="list-decimal pl-5 text-sm">
+        <li v-for="(hop, i) in traceResult.hops" :key="i">
+          <span v-if="hop.kind === 'interface'">{{ hop.device_name }} {{ hop.interface_name }}</span>
+          <span v-else-if="hop.kind === 'cable'">cable {{ hop.cable_label || hop.connection_id }} {{ hop.cable_type }}</span>
+          <span v-else>optical cross-connect {{ hop.xconnect_id }}</span>
+        </li>
+      </ol>
+    </div>
+
+    <template v-else-if="view === 'graph'">
       <div class="flex flex-wrap items-end gap-3 shrink-0">
         <UFormField label="Site">
           <USelect v-model="filters.site_id" :items="siteItems" class="w-48" />
@@ -290,7 +334,7 @@ watch(
         <InfoPopover label="About connections">
           <ul>
             <li>Direct interface-to-interface cables only.</li>
-            <li>This is not a trace through patch panels or power.</li>
+            <li>Patch panels and power are not drawn. Trace follows cables and optical cross-connects.</li>
             <li>Moving nodes on the graph does not change inventory.</li>
           </ul>
         </InfoPopover>

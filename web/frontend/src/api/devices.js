@@ -24,6 +24,18 @@ export function getDevice(id) {
   return http.get(`/device/${id}`).then((res) => res.data)
 }
 
+export function getDeviceJournals(id) {
+  return http.get(`/device/${id}/journals`).then((res) => res.data ?? [])
+}
+
+export function createDeviceJournal(id, payload) {
+  return http.post(`/device/${id}/journals`, payload).then((res) => res.data)
+}
+
+export function deleteDeviceJournal(id, journalId) {
+  return http.delete(`/device/${id}/journals/${journalId}`)
+}
+
 export function getDeviceImpact(id) {
   return http.get(`/device/${id}/impact`).then((res) => res.data)
 }

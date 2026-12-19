@@ -22,10 +22,39 @@ type Device struct {
 	// never globally - see internal/netbox.syncDevice.
 	// Local (Factum-created) devices keep NetboxID=0; uniqueness is a
 	// partial index WHERE netbox_id <> 0 so many local rows can coexist.
-	VM             bool   `json:"vm"`
-	NetboxID       uint   `json:"netbox_id"`
-	Name           string `json:"name" gorm:"type:varchar(255)"`
-	Comments       string `json:"comments" gorm:"type:varchar(255)"`
+	VM       bool   `json:"vm"`
+	NetboxID uint   `json:"netbox_id"`
+	Name     string `json:"name" gorm:"type:varchar(255)"`
+	Comments string `json:"comments" gorm:"type:text"`
+	// Description is NetBox's short description, distinct from Comments.
+	Description string `json:"description" gorm:"type:text"`
+	// Serial, AssetTag, and Airflow are physical-device fields. Empty on a VM
+	// unless NetBox stored a serial on the virtual machine.
+	Serial   string `json:"serial" gorm:"type:varchar(255)"`
+	AssetTag string `json:"asset_tag" gorm:"type:varchar(255)"`
+	Airflow  string `json:"airflow" gorm:"type:varchar(64)"`
+	// OOBIP is the out-of-band management address. Empty when unset.
+	OOBIP string `json:"oob_ip" gorm:"column:oob_ip;type:varchar(80)"`
+	// LocationName is the NetBox location. Empty when the device has none.
+	LocationName     string `json:"location_name" gorm:"type:varchar(255)"`
+	LocationNetboxID uint   `json:"location_netbox_id"`
+	// RackName, RackFace, and RackPosition mirror the NetBox rack placement.
+	// The authoritative mount for Factum is device_placements.
+	RackName     string  `json:"rack_name" gorm:"type:varchar(255)"`
+	RackFace     string  `json:"rack_face" gorm:"type:varchar(16)"`
+	RackPosition float64 `json:"rack_position"`
+	// Cluster fields are set on a virtual machine. Empty on a physical device.
+	ClusterNetboxID uint   `json:"cluster_netbox_id"`
+	ClusterName     string `json:"cluster_name" gorm:"type:varchar(255)"`
+	ClusterType     string `json:"cluster_type" gorm:"type:varchar(255)"`
+	ClusterGroup    string `json:"cluster_group" gorm:"type:varchar(255)"`
+	// HostNetboxID is the NetBox device that runs this VM. HostDeviceID is
+	// the matching Factum device, 0 when that host is not in inventory.
+	HostNetboxID uint   `json:"host_netbox_id"`
+	HostDeviceID uint   `json:"host_device_id" gorm:"index"`
+	HostName     string `json:"host_name" gorm:"type:varchar(255)"`
+	// Tenant is the NetBox tenant name. Empty when unset.
+	Tenant         string `json:"tenant" gorm:"type:varchar(255)"`
 	Enabled        bool   `json:"enabled"`
 	Manufacturer   string `json:"manufacturer" gorm:"type:varchar(255)"`
 	ManufacturerID uint   `json:"manufacturer_id"`
@@ -172,6 +201,15 @@ type Interface struct {
 	// drivers.Interface.SwitchportMode - only meaningful on global-VLAN
 	// platforms (EOS, VRP, Cisco SMB), "" if not a switchport or unknown.
 	SwitchportMode string `json:"switchport_mode" gorm:"type:varchar(255)"`
+	// MACAddress, MTU, Speed, Duplex, and WWN are copied from NetBox.
+	// Speed is kbps, matching NetBox. 0 means unset.
+	MACAddress    string `json:"mac_address" gorm:"column:mac_address;type:varchar(32)"`
+	MTU           int    `json:"mtu" gorm:"column:mtu"`
+	Speed         int    `json:"speed"`
+	Duplex        string `json:"duplex" gorm:"type:varchar(16)"`
+	WWN           string `json:"wwn" gorm:"column:wwn;type:varchar(32)"`
+	MgmtOnly      bool   `json:"mgmt_only"`
+	MarkConnected bool   `json:"mark_connected"`
 
 	LibrenmsID uint `json:"librenms_id"`
 
@@ -240,10 +278,15 @@ type InterfaceServiceRef struct {
 
 type Address struct {
 	FactumModel
-	AddressID   uint   `json:"address_id"`
+	AddressID uint `json:"address_id"`
+	// InterfaceID is the port this address is assigned to. 0 means the
+	// address is not connected to a device.
 	InterfaceID uint   `json:"interface_id" gorm:"index"`
 	NetboxID    uint   `json:"netbox_id"`
 	Address     string `json:"address" gorm:"type:varchar(80)"`
+	Status      string `json:"status" gorm:"type:varchar(64)"`
+	Description string `json:"description" gorm:"type:varchar(255)"`
+	Comments    string `json:"comments" gorm:"type:text"`
 	// PrefixID is the most-specific allocated ipam_prefixes row that
 	// contains this address. Prefix length and VRF are read from that
 	// row rather than parsed from Address / the denormalized VRF name.
@@ -268,6 +311,9 @@ type AddressCreateDTO struct {
 	VRF         string `json:"vrf"`
 	Role        string `json:"role"`
 	PrefixID    *uint  `json:"prefix_id"`
+	Status      string `json:"status"`
+	Description string `json:"description"`
+	Comments    string `json:"comments"`
 	// Management, when set, assigns or clears this address as the device's
 	// primary IPv4 or IPv6 (Device.PrimaryIPv4ID / PrimaryIPv6ID). nil
 	// leaves the existing primary assignment unchanged (aside from
@@ -292,14 +338,32 @@ type Connection struct {
 	DeviceBID    uint   `json:"device_b_id" gorm:"index"`
 	InterfaceBID uint   `json:"interface_b_id" gorm:"index"`
 	Label        string `json:"label" gorm:"type:varchar(255)"`
+	// Cable attributes copied from NetBox. Front and rear ports and patch
+	// panels are not stored: a connection is one interface-to-interface cable.
+	CableType   string  `json:"cable_type" gorm:"column:cable_type;type:varchar(64)"`
+	Status      string  `json:"status" gorm:"type:varchar(32)"`
+	Color       string  `json:"color" gorm:"type:varchar(16)"`
+	Length      float64 `json:"length"`
+	LengthUnit  string  `json:"length_unit" gorm:"type:varchar(8)"`
+	Description string  `json:"description" gorm:"type:varchar(255)"`
+	Comments    string  `json:"comments" gorm:"type:text"`
+	Tenant      string  `json:"tenant" gorm:"type:varchar(255)"`
 }
 
 // ConnectionWriteDTO is the body for POST/PUT /api/dcim/connections.
 // Device IDs are taken from the chosen interfaces, not the client.
 type ConnectionWriteDTO struct {
-	InterfaceAID uint   `json:"interface_a_id"`
-	InterfaceBID uint   `json:"interface_b_id"`
-	Label        string `json:"label"`
+	InterfaceAID uint    `json:"interface_a_id"`
+	InterfaceBID uint    `json:"interface_b_id"`
+	Label        string  `json:"label"`
+	CableType    string  `json:"cable_type"`
+	Status       string  `json:"status"`
+	Color        string  `json:"color"`
+	Length       float64 `json:"length"`
+	LengthUnit   string  `json:"length_unit"`
+	Description  string  `json:"description"`
+	Comments     string  `json:"comments"`
+	Tenant       string  `json:"tenant"`
 }
 
 const (
@@ -321,14 +385,24 @@ const (
 // The same hierarchy is mirrored into the config tree for Provisioning.
 type Site struct {
 	FactumModel
-	ParentID   *uint   `json:"parent_id" gorm:"index"`
-	Name       string  `json:"name" gorm:"type:varchar(255);not null"`
-	Slug       string  `json:"slug" gorm:"type:varchar(255)"`
-	Source     string  `json:"source" gorm:"type:varchar(32)"`
-	NetboxKind string  `json:"netbox_kind" gorm:"type:varchar(32)"`
-	NetboxID   uint    `json:"netbox_id"`
-	Latitude   float64 `json:"latitude"`
-	Longitude  float64 `json:"longitude"`
+	ParentID        *uint   `json:"parent_id" gorm:"index"`
+	Name            string  `json:"name" gorm:"type:varchar(255);not null"`
+	Slug            string  `json:"slug" gorm:"type:varchar(255)"`
+	Source          string  `json:"source" gorm:"type:varchar(32)"`
+	NetboxKind      string  `json:"netbox_kind" gorm:"type:varchar(32)"`
+	NetboxID        uint    `json:"netbox_id"`
+	Latitude        float64 `json:"latitude"`
+	Longitude       float64 `json:"longitude"`
+	Status          string  `json:"status" gorm:"type:varchar(64)"`
+	Facility        string  `json:"facility" gorm:"type:varchar(255)"`
+	TimeZone        string  `json:"time_zone" gorm:"type:varchar(64)"`
+	Description     string  `json:"description" gorm:"type:varchar(255)"`
+	PhysicalAddress string  `json:"physical_address" gorm:"type:text"`
+	ShippingAddress string  `json:"shipping_address" gorm:"type:text"`
+	Comments        string  `json:"comments" gorm:"type:text"`
+	Tenant          string  `json:"tenant" gorm:"type:varchar(255)"`
+	// ASNs is a comma-separated list of ASN numbers assigned to the site.
+	ASNs string `json:"asns" gorm:"column:asns;type:text"`
 }
 
 // SiteDTO is the create/update body for /api/sites. Source/NetboxKind/
@@ -337,12 +411,21 @@ type Site struct {
 // in NetBox as well. A child of a site that already exists in NetBox is
 // always created there, whether or not Netbox is set.
 type SiteDTO struct {
-	ID        uint    `json:"id"`
-	ParentID  *uint   `json:"parent_id"`
-	Name      string  `json:"name"`
-	Latitude  float64 `json:"latitude"`
-	Longitude float64 `json:"longitude"`
-	Netbox    bool    `json:"netbox"`
+	ID              uint    `json:"id"`
+	ParentID        *uint   `json:"parent_id"`
+	Name            string  `json:"name"`
+	Latitude        float64 `json:"latitude"`
+	Longitude       float64 `json:"longitude"`
+	Netbox          bool    `json:"netbox"`
+	Status          string  `json:"status"`
+	Facility        string  `json:"facility"`
+	TimeZone        string  `json:"time_zone"`
+	Description     string  `json:"description"`
+	PhysicalAddress string  `json:"physical_address"`
+	ShippingAddress string  `json:"shipping_address"`
+	Comments        string  `json:"comments"`
+	Tenant          string  `json:"tenant"`
+	ASNs            string  `json:"asns"`
 }
 
 func (s *Site) BeforeCreate(tx *gorm.DB) error {
@@ -512,6 +595,12 @@ type InterfaceCreateDTO struct {
 	Description string `json:"description"`
 	VRF         string `json:"vrf"`
 	Enabled     *bool  `json:"enabled"`
+	MACAddress  string `json:"mac_address"`
+	MTU         *int   `json:"mtu"`
+	Speed       *int   `json:"speed"`
+	Duplex      string `json:"duplex"`
+	WWN         string `json:"wwn"`
+	MgmtOnly    *bool  `json:"mgmt_only"`
 }
 
 // Platform is the shared DCIM catalog (NetBox dcim.Platform).
@@ -715,6 +804,11 @@ type DeviceCreateDTO struct {
 	PrimaryIPv4 string `json:"primary_ipv4"`
 	PrimaryIPv6 string `json:"primary_ipv6"`
 	Comments    string `json:"comments"`
+	Description string `json:"description"`
+	Serial      string `json:"serial"`
+	AssetTag    string `json:"asset_tag"`
+	Airflow     string `json:"airflow"`
+	Tenant      string `json:"tenant"`
 	Enabled     *bool  `json:"enabled"`
 	// VM is set when this device is a virtual machine. Nil on create means
 	// a physical device. A virtual machine has no device type. An update
@@ -728,6 +822,10 @@ type DeviceCreateDTO struct {
 	VCPUs             *float64 `json:"vcpus"`
 	Memory            *int     `json:"memory"`
 	Disk              *int     `json:"disk"`
+	ClusterName       string   `json:"cluster_name"`
+	ClusterType       string   `json:"cluster_type"`
+	ClusterGroup      string   `json:"cluster_group"`
+	HostDeviceID      uint     `json:"host_device_id"`
 	CfLocation        string   `json:"cf_location"`
 	CfMonitorIcinga   *bool    `json:"cf_monitor_icinga"`
 	CfMonitorLibrenms *bool    `json:"cf_monitor_librenms"`

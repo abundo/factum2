@@ -3,6 +3,8 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useToast } from '@nuxt/ui/composables'
 import { deleteRack, getRackElevation, placeDevice, unmountDevice } from '@/api/racks'
+import { getAttachments } from '@/api/dcim'
+import { mediaSrc } from '@/utils/media'
 import { useConfirm } from '@/composables/useConfirm'
 import RackElevation from '@/components/dcim/RackElevation.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -27,6 +29,7 @@ const saving = ref(false)
 const deleting = ref(false)
 
 const rack = computed(() => elevation.value?.rack || {})
+const rackImages = ref([])
 const importedHint = computed(() => {
   if (!rack.value.read_only) return ''
   if (rack.value.netbox_id) {
@@ -55,6 +58,15 @@ function load() {
     .then((data) => {
       elevation.value = data
       error.value = null
+      if (data?.rack?.id) {
+        getAttachments('rack', data.rack.id)
+          .then((rows) => {
+            rackImages.value = rows ?? []
+          })
+          .catch(() => {
+            rackImages.value = []
+          })
+      }
       if (selected.value) {
         selected.value =
           (data.placements || []).find((p) => p.device_id === selected.value.device_id) || null
@@ -237,6 +249,16 @@ onMounted(load)
           <span v-if="rack.unknown_dimensions" class="ml-2 text-sm text-warning"
             >{{ rack.unknown_dimensions }} device(s) missing height</span
           >
+        </div>
+
+        <div v-if="rackImages.length" class="flex flex-wrap gap-3">
+          <img
+            v-for="img in rackImages"
+            :key="img.id"
+            :src="mediaSrc(img.image_url)"
+            :alt="img.name || 'Rack image'"
+            class="max-h-40 rounded border border-default"
+          />
         </div>
 
         <div v-if="selected" class="flex flex-col gap-2">

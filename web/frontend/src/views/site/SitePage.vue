@@ -3,6 +3,8 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useToast } from '@nuxt/ui/composables'
 import { createSite, deleteSite, getSites, updateSite } from '@/api/sites'
+import { getAttachments } from '@/api/dcim'
+import { mediaSrc } from '@/utils/media'
 import FormModal from '@/components/FormModal.vue'
 import InfoPopover from '@/components/InfoPopover.vue'
 import PageFormBar from '@/components/PageFormBar.vue'
@@ -39,6 +41,7 @@ function pageDirty() {
 }
 useUnsaved(pageDirty)
 const menu = ref({ open: false, x: 0, y: 0, node: null })
+const siteImages = ref([])
 
 const canWrite = computed(() => authStore.canWrite)
 const isLocal = computed(() => selected.value && selected.value.source !== 'netbox')
@@ -70,7 +73,22 @@ const parentItems = computed(() => {
 const menuItems = computed(() => itemsFor(menu.value.node))
 
 function emptyForm() {
-  return { name: '', parent_id: null, latitude: '', longitude: '', netbox: false }
+  return {
+    name: '',
+    parent_id: null,
+    latitude: '',
+    longitude: '',
+    netbox: false,
+    status: '',
+    facility: '',
+    time_zone: '',
+    description: '',
+    physical_address: '',
+    shipping_address: '',
+    comments: '',
+    tenant: '',
+    asns: '',
+  }
 }
 
 function errMsg(err, fallback) {
@@ -115,6 +133,16 @@ async function onSelect(node) {
   }
   selected.value = node
   fillForm(node)
+  siteImages.value = []
+  if (node?.id) {
+    getAttachments('site', node.id)
+      .then((rows) => {
+        siteImages.value = rows ?? []
+      })
+      .catch(() => {
+        siteImages.value = []
+      })
+  }
 }
 
 function fillForm(node) {
@@ -123,12 +151,22 @@ function fillForm(node) {
     markSaved()
     return
   }
+  const row = sites.value.find((s) => s.id === node.id) || node
   form.value = {
-    name: node.title || node.name || '',
-    parent_id: node.parent_id || 0,
-    latitude: node.latitude || '',
-    longitude: node.longitude || '',
-    netbox: node.source === 'netbox' || !!node.netbox_id,
+    name: row.name || node.title || node.name || '',
+    parent_id: row.parent_id || node.parent_id || 0,
+    latitude: row.latitude || node.latitude || '',
+    longitude: row.longitude || node.longitude || '',
+    netbox: row.source === 'netbox' || node.source === 'netbox' || !!row.netbox_id || !!node.netbox_id,
+    status: row.status || '',
+    facility: row.facility || '',
+    time_zone: row.time_zone || '',
+    description: row.description || '',
+    physical_address: row.physical_address || '',
+    shipping_address: row.shipping_address || '',
+    comments: row.comments || '',
+    tenant: row.tenant || '',
+    asns: row.asns || '',
   }
   markSaved()
 }
@@ -137,6 +175,7 @@ function loadSites() {
   return getSites()
     .then((data) => {
       sites.value = data ?? []
+      if (selected.value && !pageDirty()) fillForm(selected.value)
     })
     .catch(() => {
       sites.value = []
@@ -193,6 +232,15 @@ function payloadFromForm() {
     latitude: parseCoord(form.value.latitude),
     longitude: parseCoord(form.value.longitude),
     netbox: !!form.value.netbox || parentInNetbox.value,
+    status: (form.value.status || '').trim(),
+    facility: (form.value.facility || '').trim(),
+    time_zone: (form.value.time_zone || '').trim(),
+    description: (form.value.description || '').trim(),
+    physical_address: (form.value.physical_address || '').trim(),
+    shipping_address: (form.value.shipping_address || '').trim(),
+    comments: (form.value.comments || '').trim(),
+    tenant: (form.value.tenant || '').trim(),
+    asns: (form.value.asns || '').trim(),
   }
 }
 
@@ -364,6 +412,42 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
             <UFormField label="Longitude">
               <UInput v-model="form.longitude" :disabled="!canSave" class="w-full" />
             </UFormField>
+            <UFormField label="Status">
+              <UInput v-model="form.status" :disabled="!canSave" class="w-full" />
+            </UFormField>
+            <UFormField label="Facility">
+              <UInput v-model="form.facility" :disabled="!canSave" class="w-full" />
+            </UFormField>
+            <UFormField label="Time zone">
+              <UInput v-model="form.time_zone" :disabled="!canSave" class="w-full" />
+            </UFormField>
+            <UFormField label="Description">
+              <UInput v-model="form.description" :disabled="!canSave" class="w-full" />
+            </UFormField>
+            <UFormField label="Physical address">
+              <UTextarea v-model="form.physical_address" :disabled="!canSave" class="w-full" :rows="2" />
+            </UFormField>
+            <UFormField label="Shipping address">
+              <UTextarea v-model="form.shipping_address" :disabled="!canSave" class="w-full" :rows="2" />
+            </UFormField>
+            <UFormField label="Tenant">
+              <UInput v-model="form.tenant" :disabled="!canSave" class="w-full" />
+            </UFormField>
+            <UFormField label="ASNs">
+              <UInput v-model="form.asns" :disabled="!canSave" class="w-full" />
+            </UFormField>
+            <UFormField label="Comments">
+              <UTextarea v-model="form.comments" :disabled="!canSave" class="w-full" :rows="2" />
+            </UFormField>
+            <div v-if="siteImages.length" class="flex flex-wrap gap-3">
+              <img
+                v-for="img in siteImages"
+                :key="img.id"
+                :src="mediaSrc(img.image_url)"
+                :alt="img.name || 'Site image'"
+                class="max-h-40 rounded border border-default"
+              />
+            </div>
             <div class="flex flex-wrap gap-2">
               <UButton
                 label="Floor plans"
@@ -449,6 +533,18 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
         </UFormField>
         <UFormField label="Longitude">
           <UInput v-model="form.longitude" class="w-full" />
+        </UFormField>
+        <UFormField label="Status">
+          <UInput v-model="form.status" class="w-full" />
+        </UFormField>
+        <UFormField label="Facility">
+          <UInput v-model="form.facility" class="w-full" />
+        </UFormField>
+        <UFormField label="Description">
+          <UInput v-model="form.description" class="w-full" />
+        </UFormField>
+        <UFormField label="Physical address">
+          <UTextarea v-model="form.physical_address" class="w-full" :rows="2" />
         </UFormField>
       </div>
     </template>

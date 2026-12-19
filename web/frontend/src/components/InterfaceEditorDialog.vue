@@ -112,6 +112,24 @@ watch(open, (isOpen) => {
         <UFormField v-if="showDeviceFields" label="VRF">
           <UInput v-model="form.vrf" class="w-full" :disabled="fieldsLocked" />
         </UFormField>
+        <UFormField v-if="showDeviceFields" label="MAC address">
+          <UInput v-model="form.mac_address" class="w-full font-mono" :disabled="fieldsLocked" />
+        </UFormField>
+        <UFormField v-if="showDeviceFields" label="MTU">
+          <UInput v-model="form.mtu" type="number" class="w-full" :disabled="fieldsLocked" />
+        </UFormField>
+        <UFormField v-if="showDeviceFields" label="Speed (kbps)" help="NetBox stores interface speed in kbps.">
+          <UInput v-model="form.speed" type="number" class="w-full" :disabled="fieldsLocked" />
+        </UFormField>
+        <UFormField v-if="showDeviceFields" label="Duplex">
+          <UInput v-model="form.duplex" class="w-full" :disabled="fieldsLocked" />
+        </UFormField>
+        <UFormField v-if="showDeviceFields" label="WWN">
+          <UInput v-model="form.wwn" class="w-full font-mono" :disabled="fieldsLocked" />
+        </UFormField>
+        <UFormField v-if="showDeviceFields" label="Management only">
+          <USwitch v-model="form.mgmt_only" :disabled="fieldsLocked" />
+        </UFormField>
         <UFormField v-if="showDeviceFields" label="Enabled">
           <USwitch v-model="form.enabled" :disabled="fieldsLocked" />
         </UFormField>

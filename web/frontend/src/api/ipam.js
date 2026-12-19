@@ -84,6 +84,19 @@ export function deleteASN(id) {
   return http.delete(`/ipam/asns/${id}`)
 }
 
+export function listIPRanges() {
+  return http.get('/ipam/ip-ranges').then((res) => res.data ?? [])
+}
+export function createIPRange(payload) {
+  return http.post('/ipam/ip-ranges', payload).then((res) => res.data)
+}
+export function updateIPRange(id, payload) {
+  return http.put(`/ipam/ip-ranges/${id}`, payload).then((res) => res.data)
+}
+export function deleteIPRange(id) {
+  return http.delete(`/ipam/ip-ranges/${id}`)
+}
+
 export function listRouteTargets() {
   return http.get('/ipam/route-targets').then((res) => res.data ?? [])
 }

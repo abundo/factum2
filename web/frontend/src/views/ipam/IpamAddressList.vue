@@ -40,6 +40,7 @@ const columns = [
   { accessorKey: 'dns_name', header: 'DNS name' },
   { accessorKey: 'vrf', header: 'VRF' },
   { accessorKey: 'role', header: 'Role' },
+  { accessorKey: 'status', header: 'Status' },
   { accessorKey: 'source', header: 'Source' },
 ]
 
@@ -52,6 +53,8 @@ const form = ref({
   dns_name: '',
   vrf: '',
   role: '',
+  status: '',
+  description: '',
 })
 const editingId = ref(null)
 const saving = ref(false)
@@ -116,6 +119,8 @@ function openNew() {
     dns_name: '',
     vrf: '',
     role: '',
+    status: 'active',
+    description: '',
     netbox: authStore.netboxEnabled,
   }
   dialog.value = true
@@ -131,27 +136,27 @@ function openEdit(row) {
     dns_name: row.dns_name ?? '',
     vrf: row.vrf ?? '',
     role: row.role ?? '',
+    status: row.status ?? '',
+    description: row.description ?? '',
     netbox: row.source === 'netbox' || !!row.netbox_id,
   }
   dialog.value = true
 }
 
 function save() {
-  if (!form.value.interface_id) {
-    toast.add({ color: 'error', title: 'Interface is required' })
-    return
-  }
   if (!form.value.address.trim()) {
     toast.add({ color: 'error', title: 'Address is required' })
     return
   }
   saving.value = true
   const payload = {
-    interface_id: form.value.interface_id,
+    interface_id: form.value.interface_id || 0,
     address: form.value.address.trim(),
     dns_name: form.value.dns_name.trim(),
     vrf: form.value.vrf.trim(),
     role: form.value.role.trim(),
+    status: (form.value.status || '').trim(),
+    description: (form.value.description || '').trim(),
     netbox: !!form.value.netbox || netboxLocked.value,
   }
   const req = editingId.value ? updateAddress(editingId.value, payload) : createAddress(payload)
@@ -315,7 +320,7 @@ onMounted(() => {
           :disabled="netboxLocked"
           label="Also create in NetBox"
         />
-        <UFormField label="Device">
+        <UFormField label="Device" help="Leave empty for an address that is not connected to a device.">
           <USelect
             v-model="form.device_id"
             :items="deviceItems"
@@ -364,6 +369,12 @@ onMounted(() => {
         </UFormField>
         <UFormField label="Role">
           <UInput v-model="form.role" class="w-full" :disabled="!!editingId && !editingLocal" />
+        </UFormField>
+        <UFormField label="Status">
+          <UInput v-model="form.status" class="w-full" />
+        </UFormField>
+        <UFormField label="Description">
+          <UInput v-model="form.description" class="w-full" />
         </UFormField>
       </div>
     </template>
